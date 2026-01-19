@@ -1,0 +1,193 @@
+# Class with high level API interface for Elasticsearch clusters
+# Uses official elasticsearch-py client
+
+import os
+from elasticsearch import Elasticsearch
+from typing import Optional, Union, Tuple, Dict, Any
+import urllib3
+import requests
+
+# Suppress InsecureRequestWarning when verify_certs=False
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+class ElasticCluster:
+
+    def __init__(
+        self,
+        url: str,
+        # Basic auth
+        username: Optional[str] = None,
+        password: Optional[str] = None,
+        # API key auth (encoded string or tuple (id, api_key))
+        api_key: Optional[Union[str, Tuple[str, str]]] = None,
+        # Bearer token auth
+        bearer_token: Optional[str] = None,
+        # SSL/TLS options
+        verify_certs: bool = True,
+        ca_certs: Optional[str] = None,
+        client_cert: Optional[str] = None,
+        client_key: Optional[str] = None,
+        ssl_show_warn: bool = False,
+        # Other options
+        timeout: int = 30
+    ):
+        """
+        Initialize Elasticsearch cluster client.
+        Auto-detects cluster version and configures client accordingly.
+
+        Auth options (mutually exclusive, first match wins):
+        - username + password  -> basic auth
+        - api_key              -> API key auth (string or tuple)
+        - bearer_token         -> Bearer token auth
+        - client_cert + client_key -> mTLS (can combine with basic/api_key)
+
+        SSL options:
+        - verify_certs=True (default): verify server cert against system CA or ca_certs
+        - verify_certs=False: accept self-signed (insecure)
+        - ca_certs="/path/to/ca.pem": custom CA bundle
+        """
+
+        self.url = url.rstrip("/")
+        self.node_ids = []
+        self.cluster_version: Optional[str] = None
+        self.cluster_major_version: Optional[int] = None
+        self.cluster_name: Optional[str] = None
+
+        # Store auth/ssl params for version detection
+        self._username = username
+        self._password = password
+        self._api_key = api_key
+        self._bearer_token = bearer_token
+        self._verify_certs = verify_certs
+        self._ca_certs = ca_certs
+        self._client_cert = client_cert
+        self._client_key = client_key
+        self._ssl_show_warn = ssl_show_warn
+        self._timeout = timeout
+
+        # Detect cluster version first
+        self._detect_cluster_version()
+
+        # Build client kwargs
+        client_kwargs: Dict[str, Any] = {
+            "hosts": [self.url],
+            "request_timeout": timeout,
+            "ssl_show_warn": ssl_show_warn,
+        }
+
+        # SSL / TLS
+        if not verify_certs:
+            client_kwargs["verify_certs"] = False
+        else:
+            client_kwargs["verify_certs"] = True
+            if ca_certs:
+                client_kwargs["ca_certs"] = ca_certs
+
+        # mTLS (client cert)
+        if client_cert and client_key:
+            client_kwargs["client_cert"] = client_cert
+            client_kwargs["client_key"] = client_key
+
+        # Auth (priority: basic > api_key > bearer_token)
+        if username and password:
+            client_kwargs["basic_auth"] = (username, password)
+        elif api_key:
+            client_kwargs["api_key"] = api_key
+        elif bearer_token:
+            client_kwargs["bearer_auth"] = bearer_token
+
+        # Version compatibility
+        if self.cluster_major_version:
+            # For elasticsearch-py 8.x client connecting to 8.x cluster
+            # For elasticsearch-py 9.x client, use compatible_with to talk to 8.x
+            if self.cluster_major_version == 8:
+                client_kwargs["headers"] = {
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                }
+
+        self.client = Elasticsearch(**client_kwargs)
+
+    def _detect_cluster_version(self) -> None:
+        """Detect cluster version via low-level request (before client init)."""
+        try:
+            auth = None
+            headers = {"Accept": "application/json"}
+
+            if self._username and self._password:
+                auth = (self._username, self._password)
+            elif self._api_key:
+                if isinstance(self._api_key, tuple):
+                    import base64
+                    encoded = base64.b64encode(
+                        f"{self._api_key[0]}:{self._api_key[1]}".encode()
+                    ).decode()
+                    headers["Authorization"] = f"ApiKey {encoded}"
+                else:
+                    headers["Authorization"] = f"ApiKey {self._api_key}"
+            elif self._bearer_token:
+                headers["Authorization"] = f"Bearer {self._bearer_token}"
+
+            verify = self._ca_certs if self._ca_certs else self._verify_certs
+            cert = None
+            if self._client_cert and self._client_key:
+                cert = (self._client_cert, self._client_key)
+
+            resp = requests.get(
+                self.url,
+                auth=auth,
+                headers=headers,
+                verify=verify,
+                cert=cert,
+                timeout=self._timeout,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+
+            self.cluster_version = data.get("version", {}).get("number")
+            self.cluster_name = data.get("cluster_name")
+            if self.cluster_version:
+                self.cluster_major_version = int(self.cluster_version.split(".")[0])
+
+        except Exception as e:
+            print(f"Warning: Could not detect cluster version: {e}")
+            self.cluster_version = None
+            self.cluster_major_version = None
+            self.cluster_name = None
+
+    # ------------------------------------------------------------------
+    # Cluster info / health
+    # ------------------------------------------------------------------
+
+    def ping(self) -> bool:
+        """Check cluster connectivity."""
+        return self.client.ping()
+
+    def info(self) -> dict:
+        """Get cluster info."""
+        return self.client.info()
+
+    def health(self) -> dict:
+        """Get cluster health."""
+        return self.client.cluster.health()
+
+    def get_version(self) -> Tuple[Optional[str], Optional[int]]:
+        """Return detected cluster version (full string, major int)."""
+        return self.cluster_version, self.cluster_major_version
+
+
+# Example usage
+if __name__ == "__main__":
+    password = os.environ.get("ES_PASSWORD", "changeme")
+
+    cl = ElasticCluster(
+        url="https://siem.es.soa.sn.six-group.net:9243",
+        username="tK765",
+        password=password,
+        verify_certs=False,
+    )
+
+    print(f"Cluster version: {cl.cluster_version} (major: {cl.cluster_major_version})")
+    print(f"Ping: {cl.ping()}")
+    print(f"Health: {cl.health()}")
