@@ -1,6 +1,7 @@
 # Elmo
 
 Tool to view stats from Elastic clusters, manage tasks.
+The backend and frontend will be containerized.
 
 # Description
 
@@ -24,8 +25,11 @@ The obtained groups can be then used to authorize users.
 
 ### Backend using FastAPI
 
-This contains the main logic and serve as a backend for the Angular frontend. 
-The backend interacts with Elastic cluster using regular HTTPS calls, while the frontend is served using async calls.
+This contains the main logic to interact with Elasticsearch clusters, and serve as a backend for the Angular frontend. 
+The backend interacts with Elastic cluster using synchronous HTTPS calls, while the frontend is served using async calls.
 The compiled Angular frontend is served by this backend as well.
 The endpoints are protected and can be accessed by authenticated users. The authentication providers are local (json), local (sqlite), ldap. Default user is local (json) and username/pwd is admin/admin.
 The responses of this API have a standard format, defined by a model.
+
+Users can add, modify and delete Elasticsearch clusters. The credentials are stored encrypted using an application encryption key, which is defined with an environment variable.  
+
