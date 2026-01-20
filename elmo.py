@@ -3,11 +3,11 @@
 # Logger defined here but the elastic_cluster.py should use it as well
 
 # Configure logging example
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s'
-)
-logger = logging.getLogger(__name__)
+# logging.basicConfig(
+#     level=logging.INFO,
+#     format='%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s'
+# )
+# logger = logging.getLogger(__name__)
 
 import logging
 import json
