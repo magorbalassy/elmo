@@ -12,16 +12,17 @@
 import logging
 import json
 import os
-from typing import Dict, Optional, List, Any
+from typing import Dict, List
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Body
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 
 from elastic_cluster import ElasticCluster
+from models import ClusterConfig, StandardResponse, LoginRequest, LoginResponse, User
+from local_auth import LocalAuth, generate_token
 
 # Configure logging
 logging.basicConfig(
@@ -32,25 +33,10 @@ logger = logging.getLogger(__name__)
 
 CONFIG_FILE = "cluster_configs.json"
 
-# --- Data Models ---
-class ClusterConfig(BaseModel):
-    cluster_uuid: Optional[str] = None  # Set after successful connection
-    name: Optional[str] = None
-    url: str
-    username: Optional[str] = None
-    password: Optional[str] = None
-    api_key: Optional[str] = None
-    verify_certs: bool = True
-
-class StandardResponse(BaseModel):
-    success: bool
-    message: Optional[str] = None
-    data: Optional[Any] = None
-    error: Optional[str] = None
-
 # --- Global State ---
-# Map cluster_uuid -> ElasticCluster instance
 active_clusters: Dict[str, ElasticCluster] = {}
+active_sessions: Dict[str, User] = {}  # token -> User
+local_auth = LocalAuth()
 
 # --- Helpers ---
 def load_configs() -> List[ClusterConfig]:
@@ -66,11 +52,10 @@ def load_configs() -> List[ClusterConfig]:
 
 def save_config(config: ClusterConfig):
     configs = load_configs()
-    # Remove existing if cluster_uuid matches (update)
     configs = [c for c in configs if c.cluster_uuid != config.cluster_uuid]
     configs.append(config)
     with open(CONFIG_FILE, 'w') as f:
-        json.dump([c.dict() for c in configs], f, indent=2)
+        json.dump([c.model_dump() for c in configs], f, indent=2)
 
 def init_cluster(config: ClusterConfig) -> ElasticCluster:
     logger.info(f"Initializing cluster: {config.name} at {config.url}")
@@ -82,6 +67,11 @@ def init_cluster(config: ClusterConfig) -> ElasticCluster:
         verify_certs=config.verify_certs
     )
 
+def get_current_user(token: str) -> User:
+    """Validate session token and return user."""
+    if token not in active_sessions:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return active_sessions[token]
 
 # --- Lifecycle ---
 @asynccontextmanager
@@ -107,6 +97,7 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
     active_clusters.clear()
+    active_sessions.clear()
 
 
 app = FastAPI(lifespan=lifespan, title="Elmo API")
@@ -154,14 +145,49 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# --- Auth Endpoints ---
+@app.post("/login", response_model=LoginResponse)
+async def login(request: LoginRequest):
+    """Authenticate user and return session token."""
+    user = local_auth.authenticate(request.username, request.password)
+    if not user:
+        return LoginResponse(success=False, error="Invalid username or password")
+    
+    token = generate_token()
+    active_sessions[token] = user
+    logger.info(f"User {user.username} logged in")
+    
+    return LoginResponse(success=True, user=user, token=token)
+
+
+@app.post("/logout", response_model=StandardResponse)
+async def logout(token: str):
+    """Logout and invalidate session."""
+    if token in active_sessions:
+        user = active_sessions.pop(token)
+        logger.info(f"User {user.username} logged out")
+    return StandardResponse(success=True, message="Logged out")
+
+
+@app.get("/me", response_model=StandardResponse)
+async def get_me(token: str):
+    """Get current user info."""
+    try:
+        user = get_current_user(token)
+        return StandardResponse(success=True, data=user.model_dump())
+    except HTTPException as e:
+        return StandardResponse(success=False, error=e.detail)
+
+
+# --- Cluster Endpoints ---
 @app.get("/clusters", response_model=StandardResponse)
 async def list_clusters():
-    """Return list of configured clusters and their status for the UI."""
+    """Return list of configured clusters and their status."""
     results = []
     configs = load_configs()
 
     for cluster_uuid, cluster in active_clusters.items():
-        # Find matching config for name
         cfg = next((c for c in configs if c.cluster_uuid == cluster_uuid), None)
         name = cfg.name if cfg else "Unknown"
 
@@ -186,10 +212,7 @@ async def list_clusters():
 
     return StandardResponse(
         success=True,
-        data={
-            "config_exists": os.path.exists(CONFIG_FILE),
-            "clusters": results
-        }
+        data={"config_exists": os.path.exists(CONFIG_FILE), "clusters": results}
     )
 
 
@@ -199,69 +222,41 @@ async def add_cluster(config: ClusterConfig):
     try:
         logger.info(f"Testing connection to {config.name}...")
         new_cluster = init_cluster(config)
-
-        # Get cluster info to extract UUID
         info = new_cluster.info()
         cluster_uuid = info.get("cluster_uuid")
 
         if not cluster_uuid:
-            return StandardResponse(
-                success=False,
-                error="Could not retrieve cluster_uuid from Elasticsearch"
+            return StandardResponse(success=False, error="Could not retrieve cluster_uuid from Elasticsearch")
 
-            )
-
-        # Check if cluster already exists
         if cluster_uuid in active_clusters:
-            return StandardResponse(
-                success=False,
-                error=f"Cluster with UUID {cluster_uuid} already configured"
+            return StandardResponse(success=False, error=f"Cluster with UUID {cluster_uuid} already configured")
 
-            )
-
-        # Update config with UUID
         config.cluster_uuid = cluster_uuid
 
     except Exception as e:
         logger.error(f"Connection failed for {config.name}: {e}")
-        return StandardResponse(
-            success=False,
-            error=f"Connection failed: {str(e)}"
-        )
+        return StandardResponse(success=False, error=f"Connection failed: {str(e)}")
 
     save_config(config)
     active_clusters[cluster_uuid] = new_cluster
     return StandardResponse(
         success=True,
         message=f"Cluster {config.name} added successfully",
-        data={
-            "cluster_uuid": cluster_uuid,
-            "name": config.name,
-            "cluster_name": info.get("cluster_name")
-        }
+        data={"cluster_uuid": cluster_uuid, "name": config.name, "cluster_name": info.get("cluster_name")}
     )
 
 
 @app.get("/clusters/{cluster_uuid}/info", response_model=StandardResponse)
 async def get_cluster_info(cluster_uuid: str):
     if cluster_uuid not in active_clusters:
-        return StandardResponse(
-            success=False,
-            error="Cluster not found"
-        )
+        return StandardResponse(success=False, error="Cluster not found")
 
     try:
         info = active_clusters[cluster_uuid].info()
-        return StandardResponse(
-            success=True,
-            data=info
-        )
+        return StandardResponse(success=True, data=info)
     except Exception as e:
         logger.error(f"Failed to get info for {cluster_uuid}: {e}")
-        return StandardResponse(
-            success=False,
-            error=str(e)
-        )
+        return StandardResponse(success=False, error=str(e))
 
 
 if __name__ == "__main__":
