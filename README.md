@@ -5,6 +5,12 @@ The backend and frontend will be containerized.
 
 # Description
 
+## DEV container
+
+In order to have a consistent dev environment, we can spin up the dev container.  
+Install Python3 in it : `apk add --no-cache python3 py3-pip`
+
+
 ## Backend
 
 Python backend with several components: 
