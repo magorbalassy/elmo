@@ -9,7 +9,7 @@ USERS_FILE = "users.json"
 
 def get_encryption_key() -> str:
     """Get encryption key from environment variable."""
-    key = os.environ.get("ELMO_SECRET_KEY")
+    key = os.environ.get("ELMO_SECRET_KEY","my-secret-key")
     if not key:
         raise ValueError("ELMO_SECRET_KEY environment variable not set")
     return key

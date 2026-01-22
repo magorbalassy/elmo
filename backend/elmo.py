@@ -12,10 +12,10 @@
 import logging
 import json
 import os
-from typing import Dict, List
+from typing import Dict, List, Optional
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -35,8 +35,27 @@ CONFIG_FILE = "cluster_configs.json"
 
 # --- Global State ---
 active_clusters: Dict[str, ElasticCluster] = {}
-active_sessions: Dict[str, User] = {}  # token -> User
+active_sessions: Dict[str, User] = {}
 local_auth = LocalAuth()
+
+
+# --- Auth Dependency ---
+async def get_current_user(authorization: Optional[str] = Header(None)) -> User:
+    """Validate session token from Authorization header and return user."""
+    if not authorization:
+        raise HTTPException(status_code=401, detail="Authorization header missing")
+    
+    # Expect "Bearer <token>"
+    parts = authorization.split()
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Invalid authorization header format")
+    
+    token = parts[1]
+    if token not in active_sessions:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    
+    return active_sessions[token]
+
 
 # --- Helpers ---
 def load_configs() -> List[ClusterConfig]:
@@ -67,16 +86,10 @@ def init_cluster(config: ClusterConfig) -> ElasticCluster:
         verify_certs=config.verify_certs
     )
 
-def get_current_user(token: str) -> User:
-    """Validate session token and return user."""
-    if token not in active_sessions:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    return active_sessions[token]
 
 # --- Lifecycle ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Load configs and connect
     if not os.path.exists(CONFIG_FILE):
         logger.warning(f"Config file '{CONFIG_FILE}' not found. Starting with 0 clusters.")
         configs = []
@@ -102,6 +115,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan, title="Elmo API")
 
+# CORS middleware - must be added BEFORE other middleware/routes
+app.add_middleware(
+    CORSMiddleware,
+        allow_origins=[
+        "http://localhost:4200",
+        "http://192.0.2.5:4200",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Global exception handlers for StandardResponse format
 @app.exception_handler(RequestValidationError)
@@ -114,14 +138,9 @@ async def validation_exception_handler(request, exc):
             "msg": error.get("msg", ""),
             "type": error.get("type", "")
         })
-
     return JSONResponse(
         status_code=422,
-        content={
-            "success": False,
-            "error": "Validation error",
-            "data": {"details": errors}
-        }
+        content={"success": False, "error": "Validation error", "data": {"details": errors}}
     )
 
 
@@ -129,24 +148,14 @@ async def validation_exception_handler(request, exc):
 async def http_exception_handler(request, exc):
     return JSONResponse(
         status_code=exc.status_code,
-        content={
-            "success": False,
-            "error": exc.detail
-        }
+        content={"success": False, "error": exc.detail}
     )
 
 
-# Allow CORS for Angular dev server
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:4200"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# =============================================================================
+# PUBLIC ENDPOINTS (no auth required)
+# =============================================================================
 
-
-# --- Auth Endpoints ---
 @app.post("/login", response_model=LoginResponse)
 async def login(request: LoginRequest):
     """Authenticate user and return session token."""
@@ -161,28 +170,37 @@ async def login(request: LoginRequest):
     return LoginResponse(success=True, user=user, token=token)
 
 
+@app.get("/health", response_model=StandardResponse)
+async def health():
+    """Health check endpoint."""
+    return StandardResponse(success=True, message="OK")
+
+
+# =============================================================================
+# PROTECTED ENDPOINTS (auth required)
+# =============================================================================
+
 @app.post("/logout", response_model=StandardResponse)
-async def logout(token: str):
+async def logout(
+    authorization: Optional[str] = Header(None),
+    current_user: User = Depends(get_current_user)
+):
     """Logout and invalidate session."""
+    token = authorization.split()[1]
     if token in active_sessions:
-        user = active_sessions.pop(token)
-        logger.info(f"User {user.username} logged out")
+        active_sessions.pop(token)
+        logger.info(f"User {current_user.username} logged out")
     return StandardResponse(success=True, message="Logged out")
 
 
 @app.get("/me", response_model=StandardResponse)
-async def get_me(token: str):
+async def get_me(current_user: User = Depends(get_current_user)):
     """Get current user info."""
-    try:
-        user = get_current_user(token)
-        return StandardResponse(success=True, data=user.model_dump())
-    except HTTPException as e:
-        return StandardResponse(success=False, error=e.detail)
+    return StandardResponse(success=True, data=current_user.model_dump())
 
 
-# --- Cluster Endpoints ---
 @app.get("/clusters", response_model=StandardResponse)
-async def list_clusters():
+async def list_clusters(current_user: User = Depends(get_current_user)):
     """Return list of configured clusters and their status."""
     results = []
     configs = load_configs()
@@ -217,7 +235,7 @@ async def list_clusters():
 
 
 @app.post("/clusters", response_model=StandardResponse)
-async def add_cluster(config: ClusterConfig):
+async def add_cluster(config: ClusterConfig, current_user: User = Depends(get_current_user)):
     """Add and persist a new cluster configuration."""
     try:
         logger.info(f"Testing connection to {config.name}...")
@@ -239,6 +257,7 @@ async def add_cluster(config: ClusterConfig):
 
     save_config(config)
     active_clusters[cluster_uuid] = new_cluster
+    logger.info(f"User {current_user.username} added cluster {config.name}")
     return StandardResponse(
         success=True,
         message=f"Cluster {config.name} added successfully",
@@ -247,7 +266,8 @@ async def add_cluster(config: ClusterConfig):
 
 
 @app.get("/clusters/{cluster_uuid}/info", response_model=StandardResponse)
-async def get_cluster_info(cluster_uuid: str):
+async def get_cluster_info(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """Get cluster info."""
     if cluster_uuid not in active_clusters:
         return StandardResponse(success=False, error="Cluster not found")
 
@@ -257,6 +277,25 @@ async def get_cluster_info(cluster_uuid: str):
     except Exception as e:
         logger.error(f"Failed to get info for {cluster_uuid}: {e}")
         return StandardResponse(success=False, error=str(e))
+
+
+@app.delete("/clusters/{cluster_uuid}", response_model=StandardResponse)
+async def delete_cluster(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """Remove a cluster configuration."""
+    if cluster_uuid not in active_clusters:
+        return StandardResponse(success=False, error="Cluster not found")
+
+    # Remove from active clusters
+    del active_clusters[cluster_uuid]
+
+    # Remove from config file
+    configs = load_configs()
+    configs = [c for c in configs if c.cluster_uuid != cluster_uuid]
+    with open(CONFIG_FILE, 'w') as f:
+        json.dump([c.model_dump() for c in configs], f, indent=2)
+
+    logger.info(f"User {current_user.username} deleted cluster {cluster_uuid}")
+    return StandardResponse(success=True, message="Cluster removed")
 
 
 if __name__ == "__main__":
