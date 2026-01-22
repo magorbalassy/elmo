@@ -6,6 +6,10 @@ __pycache__/
 # C extensions
 *.so
 
+# Config / user files
+users.json
+cluster_configs.json
+
 # Distribution / packaging
 .Python
 build/
