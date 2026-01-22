@@ -5,12 +5,13 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { PasswordModule } from 'primeng/password';
 import { CardModule } from 'primeng/card';
+import { FloatLabelModule } from 'primeng/floatlabel';
 import { BackendService } from '../../services/backend.service';
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [FormsModule, ButtonModule, InputTextModule, PasswordModule, CardModule],
+  imports: [FormsModule, ButtonModule, InputTextModule, PasswordModule, CardModule, FloatLabelModule],
   templateUrl: './login.html',
   styleUrl: './login.scss'
 })
@@ -21,7 +22,6 @@ export class LoginComponent {
   error = signal('');
 
   constructor(private backend: BackendService, private router: Router) {
-    // Redirect if already logged in
     if (this.backend.isLoggedIn()) {
       this.router.navigate(['/clusters']);
     }

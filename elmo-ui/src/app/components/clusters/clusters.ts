@@ -1,4 +1,4 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
@@ -7,6 +7,7 @@ import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { BackendService } from '../../services/backend.service';
+import { ClusterAddComponent } from '../cluster-add/cluster-add';
 
 interface Cluster {
   cluster_uuid: string;
@@ -21,11 +22,21 @@ interface Cluster {
 @Component({
   selector: 'app-clusters',
   standalone: true,
-  imports: [CommonModule, ButtonModule, CardModule, TableModule, TagModule, ProgressSpinnerModule],
+  imports: [
+    CommonModule,
+    ButtonModule,
+    CardModule,
+    TableModule,
+    TagModule,
+    ProgressSpinnerModule,
+    ClusterAddComponent
+  ],
   templateUrl: './clusters.html',
   styleUrl: './clusters.scss'
 })
 export class ClustersComponent implements OnInit {
+  @ViewChild(ClusterAddComponent) clusterAddDialog!: ClusterAddComponent;
+
   clusters = signal<Cluster[]>([]);
   loading = signal(true);
   error = signal('');
@@ -49,7 +60,7 @@ export class ClustersComponent implements OnInit {
           this.error.set(response.error || 'Failed to load clusters');
         }
       },
-      error: (err) => {
+      error: () => {
         this.loading.set(false);
         this.error.set('Failed to connect to backend');
       }
@@ -57,7 +68,7 @@ export class ClustersComponent implements OnInit {
   }
 
   addCluster(): void {
-    this.router.navigate(['/clusters/add']);
+    this.clusterAddDialog.open();
   }
 
   viewCluster(cluster: Cluster): void {

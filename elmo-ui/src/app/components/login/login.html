@@ -5,8 +5,16 @@
         <div class="error">{{ error() }}</div>
       }
 
-      <input pInputText [(ngModel)]="username" placeholder="Username" />
-      <p-password [(ngModel)]="password" placeholder="Password" [feedback]="false" [toggleMask]="true" />
+      <p-floatlabel variant="on" pSize="large">
+        <input pInputText id="username" [(ngModel)]="username" />
+        <label for="username">Username</label>
+      </p-floatlabel>
+
+      <p-floatlabel variant="on" pSize="large">
+        <p-password id="password" [(ngModel)]="password" [feedback]="false" [toggleMask]="true" />
+        <label for="password">Password</label>
+      </p-floatlabel>
+
       <p-button label="Login" [loading]="loading()" (onClick)="login()" />
     </div>
   </p-card>
