@@ -1,0 +1,13 @@
+<div class="app-container">
+  <app-toolbar [(sidebarCollapsed)]="sidebarCollapsed" />
+
+  <div class="app-content">
+    @if (isLoggedIn()) {
+      <app-sidebar [collapsed]="sidebarCollapsed()" />
+    }
+
+    <main class="body">
+      <router-outlet />
+    </main>
+  </div>
+</div>

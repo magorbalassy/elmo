@@ -1,0 +1,118 @@
+import { Injectable, signal, computed } from '@angular/core';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Router } from '@angular/router';
+import { Observable, tap, catchError, throwError } from 'rxjs';
+
+export interface User {
+  username: string;
+  name?: string;
+  email?: string;
+  groups?: string[];
+}
+
+export interface LoginResponse {
+  success: boolean;
+  user?: User;
+  token?: string;
+  error?: string;
+}
+
+export interface StandardResponse {
+  success: boolean;
+  message?: string;
+  data?: any;
+  error?: string;
+}
+
+@Injectable({
+  providedIn: 'root'
+})
+export class BackendService {
+  private baseUrl = 'http://localhost:8000';
+  private currentUser = signal<User | null>(null);
+  private token = signal<string | null>(null);
+
+  isLoggedIn = computed(() => this.currentUser() !== null);
+  user = computed(() => this.currentUser());
+
+  constructor(private http: HttpClient, private router: Router) {
+    this.checkSession();
+  }
+
+  private checkSession(): void {
+    const storedToken = localStorage.getItem('token');
+    const storedUser = localStorage.getItem('user');
+    if (storedToken && storedUser) {
+      this.token.set(storedToken);
+      this.currentUser.set(JSON.parse(storedUser));
+    }
+  }
+
+  private getHeaders(includeAuth = true): HttpHeaders {
+    let headers = new HttpHeaders({ 'Content-Type': 'application/json' });
+    const token = this.token();
+    if (includeAuth && token) {
+      headers = headers.set('Authorization', `Bearer ${token}`);
+    }
+    return headers;
+  }
+
+  private handleError(error: any): Observable<never> {
+    if (error.status === 401) {
+      this.clearSession();
+      this.router.navigate(['/login']);
+    }
+    return throwError(() => error);
+  }
+
+  private clearSession(): void {
+    this.token.set(null);
+    this.currentUser.set(null);
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+  }
+
+  login(username: string, password: string): Observable<LoginResponse> {
+    return this.http.post<LoginResponse>(
+      `${this.baseUrl}/login`,
+      { username, password },
+      { headers: this.getHeaders(false) }
+    ).pipe(
+      tap(response => {
+        if (response.success && response.user && response.token) {
+          this.token.set(response.token);
+          this.currentUser.set(response.user);
+          localStorage.setItem('token', response.token);
+          localStorage.setItem('user', JSON.stringify(response.user));
+        }
+      })
+    );
+  }
+
+  logout(): void {
+    const token = this.token();
+    if (token) {
+      this.http.post<StandardResponse>(
+        `${this.baseUrl}/logout`,
+        {},
+        { headers: this.getHeaders() }
+      ).subscribe();
+    }
+    this.clearSession();
+    this.router.navigate(['/login']);
+  }
+
+  getMe(): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(
+      `${this.baseUrl}/me`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
+  }
+
+  getClusters(): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(
+      `${this.baseUrl}/clusters`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
+  }
+}

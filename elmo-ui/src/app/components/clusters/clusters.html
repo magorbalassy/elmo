@@ -1,0 +1,62 @@
+<div class="clusters-container">
+  @if (loading()) {
+    <div class="loading">
+      <p-progressSpinner />
+    </div>
+  } @else if (error()) {
+    <p-card>
+      <div class="error-message">
+        <i class="pi pi-exclamation-triangle"></i>
+        <p>{{ error() }}</p>
+        <p-button label="Retry" icon="pi pi-refresh" (onClick)="loadClusters()" />
+      </div>
+    </p-card>
+  } @else if (clusters().length === 0) {
+    <p-card>
+      <div class="no-clusters">
+        <i class="pi pi-server"></i>
+        <h2>No Clusters Configured</h2>
+        <p>Add your first Elasticsearch cluster to get started.</p>
+        <p-button label="Add Cluster" icon="pi pi-plus" (onClick)="addCluster()" />
+      </div>
+    </p-card>
+  } @else {
+    <div class="clusters-header">
+      <h2>Clusters</h2>
+      <p-button label="Add Cluster" icon="pi pi-plus" (onClick)="addCluster()" />
+    </div>
+
+    <p-table [value]="clusters()" [tableStyle]="{ 'min-width': '50rem' }">
+      <ng-template #header>
+        <tr>
+          <th>Name</th>
+          <th>Cluster Name</th>
+          <th>URL</th>
+          <th>Version</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </ng-template>
+      <ng-template #body let-cluster>
+        <tr>
+          <td>{{ cluster.name }}</td>
+          <td>{{ cluster.cluster_name || '-' }}</td>
+          <td>{{ cluster.url }}</td>
+          <td>{{ cluster.version || '-' }}</td>
+          <td>
+            <p-tag [value]="cluster.status" [severity]="getStatusSeverity(cluster.status)" />
+          </td>
+          <td>
+            <p-button 
+              icon="pi pi-eye" 
+              [rounded]="true" 
+              [text]="true" 
+              (onClick)="viewCluster(cluster)" 
+              pTooltip="View Details"
+            />
+          </td>
+        </tr>
+      </ng-template>
+    </p-table>
+  }
+</div>

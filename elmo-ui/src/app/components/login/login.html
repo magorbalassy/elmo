@@ -1,0 +1,13 @@
+<div class="login-container">
+  <p-card header="Login">
+    <div class="form">
+      @if (error()) {
+        <div class="error">{{ error() }}</div>
+      }
+
+      <input pInputText [(ngModel)]="username" placeholder="Username" />
+      <p-password [(ngModel)]="password" placeholder="Password" [feedback]="false" [toggleMask]="true" />
+      <p-button label="Login" [loading]="loading()" (onClick)="login()" />
+    </div>
+  </p-card>
+</div>
