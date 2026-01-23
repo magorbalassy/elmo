@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, signal, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
@@ -7,6 +7,8 @@ import { SelectModule } from 'primeng/select';
 import { FloatLabelModule } from 'primeng/floatlabel';
 import { CheckboxModule } from 'primeng/checkbox';
 import { PasswordModule } from 'primeng/password';
+import { MessageModule } from 'primeng/message';
+import { BackendService, ClusterConfig } from '../../services/backend.service';
 
 type AuthMethod = 'userpass' | 'apikey' | 'mtls';
 
@@ -26,7 +28,8 @@ interface AuthOption {
     SelectModule,
     FloatLabelModule,
     CheckboxModule,
-    PasswordModule
+    PasswordModule,
+    MessageModule
   ],
   templateUrl: './cluster-add.html',
   styleUrl: './cluster-add.scss'
@@ -34,6 +37,9 @@ interface AuthOption {
 export class ClusterAddComponent {
   visible = signal(false);
   loading = signal(false);
+  error = signal('');
+
+  clusterAdded = output<void>();
 
   name = '';
   url = '';
@@ -50,6 +56,8 @@ export class ClusterAddComponent {
     { label: 'API Key', value: 'apikey' },
     { label: 'mTLS Certificate', value: 'mtls' }
   ];
+
+  constructor(private backend: BackendService) {}
 
   open(): void {
     this.reset();
@@ -70,6 +78,7 @@ export class ClusterAddComponent {
     this.certFile = '';
     this.keyFile = '';
     this.skipVerify = false;
+    this.error.set('');
   }
 
   isValid(): boolean {
@@ -91,19 +100,42 @@ export class ClusterAddComponent {
     if (!this.isValid()) return;
 
     this.loading.set(true);
+    this.error.set('');
 
-    // TODO: Call backend service
-    console.log('Saving cluster:', {
-      name: this.name,
+    const config: ClusterConfig = {
+      name: this.name || undefined,
       url: this.url,
-      authMethod: this.authMethod,
-      skipVerify: this.skipVerify
-    });
+      verify_certs: !this.skipVerify
+    };
 
-    // Simulate save
-    setTimeout(() => {
-      this.loading.set(false);
-      this.close();
-    }, 1000);
+    switch (this.authMethod) {
+      case 'userpass':
+        config.username = this.username;
+        config.password = this.password;
+        break;
+      case 'apikey':
+        config.api_key = this.apiKey;
+        break;
+      case 'mtls':
+        config.cert_file = this.certFile;
+        config.key_file = this.keyFile;
+        break;
+    }
+
+    this.backend.addCluster(config).subscribe({
+      next: (response) => {
+        this.loading.set(false);
+        if (response.success) {
+          this.clusterAdded.emit();
+          this.close();
+        } else {
+          this.error.set(response.error || 'Failed to add cluster');
+        }
+      },
+      error: (err) => {
+        this.loading.set(false);
+        this.error.set(err.error?.error || 'Failed to connect to backend');
+      }
+    });
   }
 }

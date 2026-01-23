@@ -24,6 +24,17 @@ export interface StandardResponse {
   error?: string;
 }
 
+export interface ClusterConfig {
+  name?: string;
+  url: string;
+  username?: string;
+  password?: string;
+  api_key?: string;
+  cert_file?: string;
+  key_file?: string;
+  verify_certs: boolean;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -112,6 +123,21 @@ export class BackendService {
   getClusters(): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(
       `${this.baseUrl}/clusters`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
+  }
+
+  addCluster(config: ClusterConfig): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(
+      `${this.baseUrl}/clusters`,
+      config,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
+  }
+
+  deleteCluster(clusterUuid: string): Observable<StandardResponse> {
+    return this.http.delete<StandardResponse>(
+      `${this.baseUrl}/clusters/${clusterUuid}`,
       { headers: this.getHeaders() }
     ).pipe(catchError(err => this.handleError(err)));
   }

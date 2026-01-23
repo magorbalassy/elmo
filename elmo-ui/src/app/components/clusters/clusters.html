@@ -26,39 +26,58 @@
       <p-button label="Add Cluster" icon="pi pi-plus" (onClick)="addCluster()" />
     </div>
 
-    <p-table [value]="clusters()" [tableStyle]="{ 'min-width': '50rem' }">
-      <ng-template #header>
-        <tr>
-          <th>Name</th>
-          <th>Cluster Name</th>
-          <th>URL</th>
-          <th>Version</th>
-          <th>Status</th>
-          <th>Actions</th>
-        </tr>
-      </ng-template>
-      <ng-template #body let-cluster>
-        <tr>
-          <td>{{ cluster.name }}</td>
-          <td>{{ cluster.cluster_name || '-' }}</td>
-          <td>{{ cluster.url }}</td>
-          <td>{{ cluster.version || '-' }}</td>
-          <td>
-            <p-tag [value]="cluster.status" [severity]="getStatusSeverity(cluster.status)" />
-          </td>
-          <td>
-            <p-button 
-              icon="pi pi-eye" 
-              [rounded]="true" 
-              [text]="true" 
-              (onClick)="viewCluster(cluster)" 
-              pTooltip="View Details"
-            />
-          </td>
-        </tr>
-      </ng-template>
-    </p-table>
+    <div class="clusters-grid">
+      @for (cluster of clusters(); track cluster.cluster_uuid) {
+        <p-card class="cluster-card" (click)="viewCluster(cluster)">
+          <ng-template #header>
+            <div class="card-header">
+              <div class="health-indicator" [class]="'health-' + (cluster.health || 'unknown')"></div>
+              <span class="cluster-name">{{ cluster.name || cluster.cluster_name || 'Unnamed' }}</span>
+              <p-button 
+                icon="pi pi-trash" 
+                [rounded]="true" 
+                [text]="true" 
+                severity="danger"
+                (onClick)="deleteCluster(cluster, $event)"
+                pTooltip="Delete cluster"
+              />
+            </div>
+          </ng-template>
+
+          <div class="card-content">
+            <div class="info-row">
+              <span class="label">Cluster Name:</span>
+              <span class="value">{{ cluster.cluster_name || '-' }}</span>
+            </div>
+            <div class="info-row">
+              <span class="label">URL:</span>
+              <span class="value url">{{ cluster.url }}</span>
+            </div>
+            <div class="info-row">
+              <span class="label">Version:</span>
+              <span class="value">{{ cluster.version || '-' }}</span>
+            </div>
+            <div class="info-row">
+              <span class="label">Status:</span>
+              <p-tag [value]="cluster.status" [severity]="getStatusSeverity(cluster.status)" />
+            </div>
+            @if (cluster.health) {
+              <div class="info-row">
+                <span class="label">Health:</span>
+                <p-tag [value]="cluster.health" [severity]="getHealthSeverity(cluster.health)" />
+              </div>
+            }
+            @if (cluster.error) {
+              <div class="info-row error">
+                <span class="label">Error:</span>
+                <span class="value">{{ cluster.error }}</span>
+              </div>
+            }
+          </div>
+        </p-card>
+      }
+    </div>
   }
 </div>
 
-<app-cluster-add />
+<app-cluster-add (clusterAdded)="onClusterAdded()" />

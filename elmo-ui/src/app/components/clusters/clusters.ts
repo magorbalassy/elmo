@@ -3,19 +3,20 @@ import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
-import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
+import { TooltipModule } from 'primeng/tooltip';
 import { BackendService } from '../../services/backend.service';
 import { ClusterAddComponent } from '../cluster-add/cluster-add';
 
-interface Cluster {
+export interface Cluster {
   cluster_uuid: string;
   name: string;
   url: string;
   version?: string;
   cluster_name?: string;
   status: string;
+  health?: 'green' | 'yellow' | 'red';
   error?: string;
 }
 
@@ -26,9 +27,9 @@ interface Cluster {
     CommonModule,
     ButtonModule,
     CardModule,
-    TableModule,
     TagModule,
     ProgressSpinnerModule,
+    TooltipModule,
     ClusterAddComponent
   ],
   templateUrl: './clusters.html',
@@ -71,11 +72,35 @@ export class ClustersComponent implements OnInit {
     this.clusterAddDialog.open();
   }
 
+  onClusterAdded(): void {
+    this.loadClusters();
+  }
+
   viewCluster(cluster: Cluster): void {
     this.router.navigate(['/clusters', cluster.cluster_uuid]);
   }
 
-  getStatusSeverity(status: string): "success" | "secondary" | "info" | "warn" | "danger" | "contrast" | undefined {
+  deleteCluster(cluster: Cluster, event: Event): void {
+    event.stopPropagation();
+    this.backend.deleteCluster(cluster.cluster_uuid).subscribe({
+      next: (response) => {
+        if (response.success) {
+          this.loadClusters();
+        }
+      }
+    });
+  }
+
+  getHealthSeverity(health?: string): "success" | "warn" | "danger" | "secondary" {
+    switch (health) {
+      case 'green': return 'success';
+      case 'yellow': return 'warn';
+      case 'red': return 'danger';
+      default: return 'secondary';
+    }
+  }
+
+  getStatusSeverity(status: string): "success" | "danger" | "secondary" {
     switch (status) {
       case 'connected': return 'success';
       case 'error': return 'danger';

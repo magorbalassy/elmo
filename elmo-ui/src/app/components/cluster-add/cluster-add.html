@@ -7,6 +7,10 @@
   [style]="{ width: '450px' }"
 >
   <div class="form">
+    @if (error()) {
+      <p-message severity="error" [text]="error()" />
+    }
+
     <p-floatlabel variant="on">
       <input pInputText id="name" [(ngModel)]="name" />
       <label for="name">Name (optional)</label>
