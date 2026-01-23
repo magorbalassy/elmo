@@ -9,6 +9,7 @@ __pycache__/
 # Config / user files
 users.json
 cluster_configs.json
+sessions.json
 
 # Distribution / packaging
 .Python

@@ -22,7 +22,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from elastic_cluster import ElasticCluster
 from models import ClusterConfig, StandardResponse, LoginRequest, LoginResponse, User
-from local_auth import LocalAuth, generate_token
+from local_auth import LocalAuth
+from session_store import SessionStore
 
 # Configure logging
 logging.basicConfig(
@@ -35,8 +36,8 @@ CONFIG_FILE = "cluster_configs.json"
 
 # --- Global State ---
 active_clusters: Dict[str, ElasticCluster] = {}
-active_sessions: Dict[str, User] = {}
 local_auth = LocalAuth()
+session_store = SessionStore()
 
 
 # --- Auth Dependency ---
@@ -45,16 +46,17 @@ async def get_current_user(authorization: Optional[str] = Header(None)) -> User:
     if not authorization:
         raise HTTPException(status_code=401, detail="Authorization header missing")
     
-    # Expect "Bearer <token>"
     parts = authorization.split()
     if len(parts) != 2 or parts[0].lower() != "bearer":
         raise HTTPException(status_code=401, detail="Invalid authorization header format")
     
     token = parts[1]
-    if token not in active_sessions:
+    user_data = session_store.get(token)
+    
+    if not user_data:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
     
-    return active_sessions[token]
+    return User(**user_data)
 
 
 # --- Helpers ---
@@ -69,12 +71,14 @@ def load_configs() -> List[ClusterConfig]:
         logger.error(f"Failed to load configs: {e}")
         return []
 
+
 def save_config(config: ClusterConfig):
     configs = load_configs()
     configs = [c for c in configs if c.cluster_uuid != config.cluster_uuid]
     configs.append(config)
     with open(CONFIG_FILE, 'w') as f:
         json.dump([c.model_dump() for c in configs], f, indent=2)
+
 
 def init_cluster(config: ClusterConfig) -> ElasticCluster:
     logger.info(f"Initializing cluster: {config.name} at {config.url}")
@@ -90,6 +94,9 @@ def init_cluster(config: ClusterConfig) -> ElasticCluster:
 # --- Lifecycle ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Cleanup expired sessions on startup
+    session_store.cleanup_expired()
+    
     if not os.path.exists(CONFIG_FILE):
         logger.warning(f"Config file '{CONFIG_FILE}' not found. Starting with 0 clusters.")
         configs = []
@@ -108,17 +115,15 @@ async def lifespan(app: FastAPI):
             logger.error(f"Could not initialize cluster {cfg.name}: {e}")
 
     yield
-    # Shutdown
     active_clusters.clear()
-    active_sessions.clear()
 
 
 app = FastAPI(lifespan=lifespan, title="Elmo API")
 
-# CORS middleware - must be added BEFORE other middleware/routes
+# CORS - MUST be first middleware
 app.add_middleware(
     CORSMiddleware,
-        allow_origins=[
+    allow_origins=[
         "http://localhost:4200",
         "http://192.0.2.5:4200",
     ],
@@ -127,10 +132,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global exception handlers for StandardResponse format
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request, exc):
-    # Convert pydantic errors to JSON-serializable format
     errors = []
     for error in exc.errors():
         errors.append({
@@ -153,7 +157,7 @@ async def http_exception_handler(request, exc):
 
 
 # =============================================================================
-# PUBLIC ENDPOINTS (no auth required)
+# PUBLIC ENDPOINTS
 # =============================================================================
 
 @app.post("/login", response_model=LoginResponse)
@@ -163,8 +167,7 @@ async def login(request: LoginRequest):
     if not user:
         return LoginResponse(success=False, error="Invalid username or password")
     
-    token = generate_token()
-    active_sessions[token] = user
+    token = session_store.create(user.model_dump())
     logger.info(f"User {user.username} logged in")
     
     return LoginResponse(success=True, user=user, token=token)
@@ -177,7 +180,7 @@ async def health():
 
 
 # =============================================================================
-# PROTECTED ENDPOINTS (auth required)
+# PROTECTED ENDPOINTS
 # =============================================================================
 
 @app.post("/logout", response_model=StandardResponse)
@@ -187,9 +190,8 @@ async def logout(
 ):
     """Logout and invalidate session."""
     token = authorization.split()[1]
-    if token in active_sessions:
-        active_sessions.pop(token)
-        logger.info(f"User {current_user.username} logged out")
+    session_store.delete(token)
+    logger.info(f"User {current_user.username} logged out")
     return StandardResponse(success=True, message="Logged out")
 
 
@@ -198,6 +200,8 @@ async def get_me(current_user: User = Depends(get_current_user)):
     """Get current user info."""
     return StandardResponse(success=True, data=current_user.model_dump())
 
+
+# --- Cluster Endpoints (Protected) ---
 
 @app.get("/clusters", response_model=StandardResponse)
 async def list_clusters(current_user: User = Depends(get_current_user)):
@@ -210,14 +214,18 @@ async def list_clusters(current_user: User = Depends(get_current_user)):
         name = cfg.name if cfg else "Unknown"
 
         try:
+            health_info = cluster.health()
+            health = health_info.get("status", "unknown")
             ver, _ = cluster.get_version()
+            
             results.append({
                 "cluster_uuid": cluster_uuid,
                 "name": name,
                 "url": cluster.url,
                 "version": ver,
                 "cluster_name": cluster.cluster_name,
-                "status": "connected"
+                "status": "connected",
+                "health": health
             })
         except Exception as e:
             results.append({
@@ -240,8 +248,7 @@ async def add_cluster(config: ClusterConfig, current_user: User = Depends(get_cu
     try:
         logger.info(f"Testing connection to {config.name}...")
         new_cluster = init_cluster(config)
-        info = new_cluster.info()
-        cluster_uuid = info.get("cluster_uuid")
+        cluster_uuid = new_cluster.client.info().get("cluster_uuid")
 
         if not cluster_uuid:
             return StandardResponse(success=False, error="Could not retrieve cluster_uuid from Elasticsearch")
@@ -261,7 +268,7 @@ async def add_cluster(config: ClusterConfig, current_user: User = Depends(get_cu
     return StandardResponse(
         success=True,
         message=f"Cluster {config.name} added successfully",
-        data={"cluster_uuid": cluster_uuid, "name": config.name, "cluster_name": info.get("cluster_name")}
+        data={"cluster_uuid": cluster_uuid, "name": config.name, "cluster_name": new_cluster.cluster_name}
     )
 
 
@@ -272,8 +279,10 @@ async def get_cluster_info(cluster_uuid: str, current_user: User = Depends(get_c
         return StandardResponse(success=False, error="Cluster not found")
 
     try:
-        info = active_clusters[cluster_uuid].info()
-        return StandardResponse(success=True, data=info)
+        cluster = active_clusters[cluster_uuid]
+        info = cluster.info()
+        health = cluster.health()
+        return StandardResponse(success=True, data={**info, "health": health})
     except Exception as e:
         logger.error(f"Failed to get info for {cluster_uuid}: {e}")
         return StandardResponse(success=False, error=str(e))
@@ -285,10 +294,8 @@ async def delete_cluster(cluster_uuid: str, current_user: User = Depends(get_cur
     if cluster_uuid not in active_clusters:
         return StandardResponse(success=False, error="Cluster not found")
 
-    # Remove from active clusters
     del active_clusters[cluster_uuid]
 
-    # Remove from config file
     configs = load_configs()
     configs = [c for c in configs if c.cluster_uuid != cluster_uuid]
     with open(CONFIG_FILE, 'w') as f:

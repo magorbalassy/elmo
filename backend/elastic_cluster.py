@@ -2,13 +2,16 @@
 # Uses official elasticsearch-py client
 
 import os
-from elasticsearch import Elasticsearch
 from typing import Optional, Union, Tuple, Dict, Any
+from elasticsearch import Elasticsearch
+import logging
 import urllib3
 import requests
 
-# Suppress InsecureRequestWarning when verify_certs=False
+# Suppress SSL warnings when verify_certs=False
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+logger = logging.getLogger(__name__)
 
 
 class ElasticCluster:
@@ -97,15 +100,14 @@ class ElasticCluster:
         elif bearer_token:
             client_kwargs["bearer_auth"] = bearer_token
 
-        # Version compatibility
-        if self.cluster_major_version:
-            # For elasticsearch-py 8.x client connecting to 8.x cluster
-            # For elasticsearch-py 9.x client, use compatible_with to talk to 8.x
-            if self.cluster_major_version == 8:
-                client_kwargs["headers"] = {
-                    "Accept": "application/json",
-                    "Content-Type": "application/json",
-                }
+        # Version compatibility - ES 8.x client works with 7.x and 8.x clusters natively
+        # For 9.x clusters, we disable version checking
+        if self.cluster_major_version and self.cluster_major_version >= 9:
+            client_kwargs["meta_header"] = False
+            client_kwargs["headers"] = {
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            }
 
         self.client = Elasticsearch(**client_kwargs)
 
@@ -175,6 +177,18 @@ class ElasticCluster:
     def get_version(self) -> Tuple[Optional[str], Optional[int]]:
         """Return detected cluster version (full string, major int)."""
         return self.cluster_version, self.cluster_major_version
+
+    def get_indices(self) -> list:
+        """Get list of indices."""
+        return self.client.cat.indices(format="json")
+
+    def get_nodes(self) -> list:
+        """Get list of nodes."""
+        return self.client.cat.nodes(format="json")
+
+    def get_shards(self) -> list:
+        """Get list of shards."""
+        return self.client.cat.shards(format="json")
 
 
 # Example usage

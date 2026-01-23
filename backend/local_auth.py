@@ -1,18 +1,16 @@
 import os
 import json
 import hashlib
-import secrets
 from typing import Optional, List
 from models import User, UserInDB, UserCreate
 
 USERS_FILE = "users.json"
 
+
 def get_encryption_key() -> str:
     """Get encryption key from environment variable."""
-    key = os.environ.get("ELMO_SECRET_KEY","my-secret-key")
-    if not key:
-        raise ValueError("ELMO_SECRET_KEY environment variable not set")
-    return key
+    return os.environ.get("ELMO_SECRET_KEY", "my-secret-key")
+
 
 def hash_password(password: str) -> str:
     """Hash password with encryption key."""
@@ -20,13 +18,11 @@ def hash_password(password: str) -> str:
     salted = f"{key}:{password}"
     return hashlib.sha256(salted.encode()).hexdigest()
 
+
 def verify_password(password: str, password_hash: str) -> bool:
     """Verify password against hash."""
     return hash_password(password) == password_hash
 
-def generate_token() -> str:
-    """Generate a random session token."""
-    return secrets.token_urlsafe(32)
 
 class LocalAuth:
     def __init__(self):
@@ -95,7 +91,6 @@ class LocalAuth:
         """Create a new user."""
         users = self._load_users()
         
-        # Check if user already exists
         if any(u.username == user_create.username for u in users):
             return None
         
