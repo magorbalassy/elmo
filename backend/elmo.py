@@ -288,6 +288,21 @@ async def get_cluster_info(cluster_uuid: str, current_user: User = Depends(get_c
         return StandardResponse(success=False, error=str(e))
 
 
+@app.get("/clusters/{cluster_uuid}/nodes/stats", response_model=StandardResponse)
+async def get_nodes_stats(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """Get nodes stats from Elasticsearch _nodes/stats endpoint."""
+    if cluster_uuid not in active_clusters:
+        return StandardResponse(success=False, error="Cluster not found")
+
+    try:
+        cluster = active_clusters[cluster_uuid]
+        stats = cluster.get_nodes_stats()
+        return StandardResponse(success=True, data=stats)
+    except Exception as e:
+        logger.error(f"Failed to get nodes stats for {cluster_uuid}: {e}")
+        return StandardResponse(success=False, error=str(e))
+
+
 @app.delete("/clusters/{cluster_uuid}", response_model=StandardResponse)
 async def delete_cluster(cluster_uuid: str, current_user: User = Depends(get_current_user)):
     """Remove a cluster configuration."""

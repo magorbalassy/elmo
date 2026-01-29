@@ -190,6 +190,10 @@ class ElasticCluster:
         """Get list of shards."""
         return self.client.cat.shards(format="json")
 
+    def get_nodes_stats(self) -> dict:
+        """Get nodes stats from _nodes/stats endpoint."""
+        return self.client.nodes.stats()
+
 
 # Example usage
 if __name__ == "__main__":
