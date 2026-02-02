@@ -1,0 +1,122 @@
+.cluster-detail {
+    max-width: 1400px;
+    margin: 0 auto;
+}
+pre {
+    background: #1e1e1e;
+    padding: 1rem;
+    border-radius: 4px;
+    overflow-x: auto;
+    font-size: 0.8rem;
+}
+
+.detail-container {
+  padding: 1.5rem;
+}
+
+.header {
+  margin-bottom: 2rem;
+  
+  .title-section {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    
+    h1 {
+      margin: 0;
+      font-size: 1.5rem;
+    }
+  }
+}
+
+.loading-state {
+  display: flex;
+  justify-content: center;
+  padding: 3rem;
+}
+
+.nodes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(650px, 1fr));
+  gap: 1.5rem;
+}
+
+::ng-deep .node-card {
+  .p-card-body {
+    padding: 1rem;
+  }
+}
+
+.card-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem;
+    border-bottom: 1px solid var(--p-content-border-color);
+    background: var(--p-surface-ground);
+
+    .node-name {
+        font-weight: 700;
+        font-size: 1.1rem;
+    }
+
+    .node-ip {
+        color: var(--p-text-muted-color);
+        font-size: 0.9rem;
+        margin-left: auto;
+    }
+    
+    .text-primary {
+        color: var(--p-primary-color);
+    }
+}
+
+.card-content {
+    padding-top: 0.5rem;
+}
+
+.stats-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 1.5rem;
+    padding: 0.5rem 0;
+}
+
+.divider {
+    width: 1px;
+    height: 24px;
+    background-color: var(--p-content-border-color);
+}
+
+.stat-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    
+    .icon {
+        font-size: 1.2rem;
+        color: var(--p-text-muted-color);
+    }
+    
+    .values {
+        display: flex;
+        align-items: baseline;
+        gap: 0.25rem;
+        font-family: monospace;
+        font-weight: 600;
+        font-size: 1.05rem;
+        
+        .separator {
+            color: var(--p-text-muted-color);
+            margin: 0 2px;
+            font-weight: 400;
+        }
+        
+        .sub-value {
+             font-size: 0.85rem;
+             color: var(--p-text-muted-color);
+             margin-left: 0.25rem;
+        }
+    }
+}

@@ -141,4 +141,15 @@ export class BackendService {
       { headers: this.getHeaders() }
     ).pipe(catchError(err => this.handleError(err)));
   }
+
+  getNodesStats(clusterUuid: string, metric?: string): Observable<StandardResponse> {
+    let params: any = {};
+    if (metric) {
+      params['metric'] = metric;
+    }
+    return this.http.get<StandardResponse>(
+      `${this.baseUrl}/clusters/${clusterUuid}/nodes/stats`,
+      { headers: this.getHeaders(), params }
+    ).pipe(catchError(err => this.handleError(err)));
+  }
 }
