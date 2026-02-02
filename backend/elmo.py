@@ -8,7 +8,6 @@
 #     format='%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s'
 # )
 # logger = logging.getLogger(__name__)
-
 import logging
 import json
 import os
@@ -289,14 +288,18 @@ async def get_cluster_info(cluster_uuid: str, current_user: User = Depends(get_c
 
 
 @app.get("/clusters/{cluster_uuid}/nodes/stats", response_model=StandardResponse)
-async def get_nodes_stats(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+async def get_nodes_stats(
+    cluster_uuid: str, 
+    metric: Optional[str] = None,
+    current_user: User = Depends(get_current_user)
+):
     """Get nodes stats from Elasticsearch _nodes/stats endpoint."""
     if cluster_uuid not in active_clusters:
         return StandardResponse(success=False, error="Cluster not found")
 
     try:
         cluster = active_clusters[cluster_uuid]
-        stats = cluster.get_nodes_stats()
+        stats = cluster.get_nodes_stats(metric=metric)
         return StandardResponse(success=True, data=stats)
     except Exception as e:
         logger.error(f"Failed to get nodes stats for {cluster_uuid}: {e}")

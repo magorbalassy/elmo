@@ -2,7 +2,7 @@
 # Uses official elasticsearch-py client
 
 import os
-from typing import Optional, Union, Tuple, Dict, Any
+from typing import Optional, Union, Tuple, Dict, Any, List
 from elasticsearch import Elasticsearch
 import logging
 import urllib3
@@ -190,9 +190,25 @@ class ElasticCluster:
         """Get list of shards."""
         return self.client.cat.shards(format="json")
 
-    def get_nodes_stats(self) -> dict:
-        """Get nodes stats from _nodes/stats endpoint."""
-        return self.client.nodes.stats()
+    def get_nodes_stats(self, metric: Optional[str] = None) -> Dict[str, Any]:
+        """Get node stats."""
+        # Use official client method
+        response = self.client.nodes.stats(metric=metric)
+        
+        # Convert ObjectApiResponse to dict for Pydantic serialization
+        if hasattr(response, "body"):
+            return response.body
+        return response
+
+    def get_aliases(self, index: str = "*") -> List[Dict[str, Any]]:
+        """Get index aliases."""
+        # Use official client method
+        response = self.client.cat.aliases(name=index, format="json")
+        
+        # Convert ObjectApiResponse to dict for Pydantic serialization
+        if hasattr(response, "body"):
+            return response.body
+        return response
 
 
 # Example usage
