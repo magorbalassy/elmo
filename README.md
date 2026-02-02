@@ -60,7 +60,7 @@ The home page when opening the app and authenticated, contains cards with the ad
 This will contain card with the cluster health and cards with nodes with various information.
 Cluster health means:
 - health data from `GET _cluster/health`
-- swap data from `GET _nodes/stats/os`
+- Average OS metrics data from `GET _nodes/stats/os` (cpu load, memory usage)
 - JVM compressed pointers information from `GET _nodes/jvm` the value of `using_compressed_ordinary_object_pointers` field.
 
 The node cards/tiles can be tiered per data tier by clicking an icon (list), or the tile will show the nodes all-in-one, default is tiered view.  
@@ -72,7 +72,7 @@ The node cards have different (opaque) colors:
 - frozen : white
 - master, coordinating, ingest : green
 
-The tiles will contain other details, like:  
-- CPU load on node (1,5,15 mins)
+The tiles per node will contain other details, like:  
+- CPU load on node (1,5,15 mins), memory and swap info
 - disk usage / available in GB and percentage
 - JVM heap usage 
