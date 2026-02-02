@@ -39,3 +39,40 @@ The responses of this API have a standard format, defined by a model.
 
 Users can add, modify and delete Elasticsearch clusters. The credentials are stored encrypted using an application encryption key, which is defined with an environment variable.  
 
+### Models
+
+Contains the model definitions.
+
+## UI
+
+A description of the UI functionalities.
+
+### Login page
+
+The entry / user landing point when unauthenticated.
+
+### Clusters page
+
+The home page when opening the app and authenticated, contains cards with the added clusters.
+
+### Cluster health page
+
+This will contain card with the cluster health and cards with nodes with various information.
+Cluster health means:
+- health data from `GET _cluster/health`
+- swap data from `GET _nodes/stats/os`
+- JVM compressed pointers information from `GET _nodes/jvm` the value of `using_compressed_ordinary_object_pointers` field.
+
+The node cards/tiles can be tiered per data tier by clicking an icon (list), or the tile will show the nodes all-in-one, default is tiered view.  
+
+The node cards have different (opaque) colors:
+- hot: red
+- warm : orange
+- cold : blue
+- frozen : white
+- master, coordinating, ingest : green
+
+The tiles will contain other details, like:  
+- CPU load on node (1,5,15 mins)
+- disk usage / available in GB and percentage
+- JVM heap usage 
