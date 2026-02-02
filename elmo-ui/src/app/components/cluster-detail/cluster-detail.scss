@@ -14,6 +14,24 @@ pre {
   padding: 1.5rem;
 }
 
+// Health Card Spacing
+::ng-deep .health-card {
+    margin-bottom: 2rem; // Increased space between health card and nodes grid
+}
+
+// Status Colors
+.status-icon {
+    font-size: 0.9rem;
+    &.status-green { color: var(--p-green-500); }
+    &.status-yellow { color: var(--p-yellow-500); }
+    &.status-red { color: var(--p-red-500); }
+}
+
+.capitalize {
+    text-transform: capitalize;
+}
+
+// Reuse existing styles for consistency
 .header {
   margin-bottom: 2rem;
   
@@ -117,6 +135,19 @@ pre {
              font-size: 0.85rem;
              color: var(--p-text-muted-color);
              margin-left: 0.25rem;
+             font-weight: 400;
+        }
+
+        .disabled {
+            color: var(--p-text-muted-color);
+            font-size: 0.9rem;
+        }
+    } // <--- Added closing brace for .values
+
+    // Error state for stats
+    &.error {
+        .icon, .value {
+            color: var(--p-red-500);
         }
     }
 }

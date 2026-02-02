@@ -152,4 +152,18 @@ export class BackendService {
       { headers: this.getHeaders(), params }
     ).pipe(catchError(err => this.handleError(err)));
   }
+
+  getNodesJvm(clusterUuid: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(
+      `${this.baseUrl}/clusters/${clusterUuid}/nodes/jvm`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
+  }
+
+  getClusterHealth(clusterUuid: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(
+      `${this.baseUrl}/clusters/${clusterUuid}/health`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
+  }
 }

@@ -5,8 +5,9 @@ import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
+import { TagModule } from 'primeng/tag'; // Add TagModule
 import { BackendService } from '../../services/backend.service';
-import { Subscription, timer, switchMap, retry } from 'rxjs';
+import { Subscription, timer, switchMap, retry, forkJoin } from 'rxjs';
 
 @Component({
   selector: 'app-cluster-detail',
@@ -16,7 +17,8 @@ import { Subscription, timer, switchMap, retry } from 'rxjs';
     ButtonModule, 
     CardModule, 
     TooltipModule,
-    ProgressSpinnerModule
+    ProgressSpinnerModule,
+    TagModule
   ],
   templateUrl: './cluster-detail.html',
   styleUrl: './cluster-detail.scss'
@@ -26,6 +28,10 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
   clusterName = signal<string>(''); 
   loading = signal<boolean>(true);
   osStats = signal<any>(null);
+  health = signal<any>(null);
+  
+  // New signal for JVM status
+  jvmStatus = signal<{ color: string, tooltip: string } | null>(null);
   
   private poller!: Subscription;
 
@@ -54,6 +60,36 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
     }
     this.clusterUuid.set(uuid);
     this.startPolling(uuid);
+    
+    // Fetch JVM info once (static info)
+    this.loadJvmInfo(uuid);
+  }
+
+  loadJvmInfo(uuid: string): void {
+      this.backend.getNodesJvm(uuid).subscribe(res => {
+          if (res.success && res.data?.nodes) {
+              const nodes = Object.values(res.data.nodes) as any[];
+              const total = nodes.length;
+              
+              // Find nodes NOT using compressed pointers
+              const uncompressed = nodes.filter(n => {
+                  const val = n.jvm?.using_compressed_ordinary_object_pointers;
+                  return val === false || val === 'false';
+              });
+              
+              if (uncompressed.length === 0) {
+                  // All Good
+                  this.jvmStatus.set({ color: 'green', tooltip: 'Compressed JVM pointers: True' });
+              } else if (uncompressed.length === total) {
+                  // All Bad
+                  this.jvmStatus.set({ color: 'red', tooltip: 'Compressed JVM pointers: False (all nodes)' });
+              } else {
+                  // Mixed
+                  const names = uncompressed.map(n => n.name).join(', ');
+                  this.jvmStatus.set({ color: 'yellow', tooltip: `Compressed JVM pointers: False (${names})` });
+              }
+          }
+      });
   }
 
   ngOnDestroy(): void {
@@ -63,18 +99,30 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
   }
 
   startPolling(uuid: string): void {
-    // Poll every 5 seconds
+    // Poll every 5 seconds for Stats AND Health
     this.poller = timer(0, 5000).pipe(
-      switchMap(() => this.backend.getNodesStats(uuid, 'os')),
+      switchMap(() => forkJoin({
+        stats: this.backend.getNodesStats(uuid, 'os'),
+        health: this.backend.getClusterHealth(uuid)
+      })),
       retry(3) 
     ).subscribe({
-      next: (response) => {
+      next: ({ stats, health }) => {
         this.loading.set(false);
-        if (response.success) {
-            this.osStats.set(response.data);
+        
+        if (stats.success) {
+            this.osStats.set(stats.data);
             // Get cluster name from the stats response
-            if (!this.clusterName() && response.data.cluster_name) {
-                this.clusterName.set(response.data.cluster_name);
+            if (!this.clusterName() && stats.data.cluster_name) {
+                this.clusterName.set(stats.data.cluster_name);
+            }
+        }
+        
+        if (health.success) {
+            this.health.set(health.data);
+            // Get cluster name from the health response
+            if (!this.clusterName() && health.data.cluster_name) {
+                this.clusterName.set(health.data.cluster_name);
             }
         }
       },
@@ -92,5 +140,10 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+  }
+
+  toGB(bytes: any): string {
+    if (!bytes || isNaN(bytes)) return '0 GB';
+    return (Number(bytes) / (1024 * 1024 * 1024)).toFixed(1) + ' GB';
   }
 }

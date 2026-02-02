@@ -2,7 +2,6 @@
   <div class="header">
     <div class="title-section">
         <p-button icon="pi pi-arrow-left" [text]="true" [rounded]="true" (onClick)="back()" />
-        <!-- Show cluster name or UUID if name not yet loaded -->
         <h1>{{ clusterName() || 'Loading...' }}</h1>
     </div>
   </div>
@@ -12,6 +11,85 @@
       <p-progressSpinner />
     </div>
   } @else {
+    
+    <!-- NEW: Cluster Health Card -->
+    @if (health(); as h) {
+        <p-card styleClass="health-card">
+            <ng-template #header>
+                <div class="card-header">
+                    <i class="pi pi-heart text-primary"></i>
+                    <span class="node-name">Cluster Health</span>
+                </div>
+            </ng-template>
+            <div class="card-content">
+                <div class="stats-row">
+                    
+                    <!-- Status -->
+                    <div class="stat-item" pTooltip="Cluster Status" tooltipPosition="top">
+                        <!-- Colored Circle Icon -->
+                        <i class="pi pi-circle-fill status-icon" 
+                           [class.status-green]="h.status === 'green'"
+                           [class.status-yellow]="h.status === 'yellow'"
+                           [class.status-red]="h.status === 'red'">
+                        </i>
+                        <div class="values">
+                            <span class="value capitalize">{{ h.status }}</span>
+                        </div>
+                    </div>
+
+                    <div class="divider"></div>
+
+                    <!-- Nodes -->
+                    <div class="stat-item" pTooltip="Nodes: Total (Data)" tooltipPosition="top">
+                        <i class="pi pi-server icon"></i>
+                        <div class="values">
+                            <span class="value">{{ h.number_of_nodes }}</span>
+                            <span class="sub-value">({{ h.number_of_data_nodes }})</span>
+                        </div>
+                    </div>
+
+                    <div class="divider"></div>
+
+                    <!-- Shards -->
+                    <div class="stat-item" pTooltip="Shards: Primary / Total" tooltipPosition="top">
+                        <i class="pi pi-database icon"></i>
+                        <div class="values">
+                            <span class="value">{{ h.active_primary_shards }}</span>
+                            <span class="separator">/</span>
+                            <span class="value">{{ h.active_shards }}</span>
+                        </div>
+                    </div>
+
+                    <!-- Unassigned Shards -->
+                    @if (h.unassigned_shards > 0) {
+                        <div class="divider"></div>
+                        <div class="stat-item error" pTooltip="Unassigned Shards" tooltipPosition="top">
+                            <i class="pi pi-exclamation-triangle icon"></i>
+                            <div class="values">
+                                <span class="value">{{ h.unassigned_shards }}</span>
+                            </div>
+                        </div>
+                    }
+
+                    <!-- JVM Pointers Status -->
+                    @if (jvmStatus(); as jvm) {
+                        <div class="divider"></div>
+                        <div class="stat-item" [pTooltip]="jvm.tooltip" tooltipPosition="top">
+                            <!-- Using arrows-h to symbolize compression/pointers -->
+                            <i class="pi pi-arrows-h status-icon" 
+                               [class.status-green]="jvm.color === 'green'"
+                               [class.status-yellow]="jvm.color === 'yellow'"
+                               [class.status-red]="jvm.color === 'red'"
+                               style="font-size: 1.2rem;">
+                            </i>
+                        </div>
+                    }
+                </div>
+            </div>
+        </p-card>
+    }
+
+    <!-- Existing OS Metrics Cards -->
     <div class="nodes-grid">
       @for (node of nodes(); track node.id) {
         <p-card styleClass="node-card">
@@ -24,11 +102,9 @@
           </ng-template>
           
           <div class="card-content">
-            <!-- Row: CPU | Memory | Swap -->
             <div class="stats-row">
-                
                 <!-- CPU -->
-                <div class="stat-item" pTooltip="CPU Load (1m / 5m / 15m)" tooltipPosition="top">
+                <div class="stat-item" pTooltip="CPU Load (1m/5m/15m)" tooltipPosition="top">
                     <i class="pi pi-microchip icon"></i>
                     <div class="values load-avg">
                         <span>{{ node.os?.cpu?.load_average?.['1m'] ?? 0 }}</span>
@@ -42,11 +118,12 @@
                 <div class="divider"></div>
 
                 <!-- Memory -->
-                <div class="stat-item" pTooltip="Memory Used" tooltipPosition="top">
+                <div class="stat-item" pTooltip="Memory: Used / Total" tooltipPosition="top">
                     <i class="pi pi-box icon"></i>
                     <div class="values">
-                        <span>{{ node.os?.mem?.used_percent ?? 0 }}%</span>
-                        <span class="sub-value">({{ formatBytes(node.os?.mem?.used_in_bytes) }})</span>
+                        <span>{{ toGB(node.os?.mem?.used_in_bytes) }}</span>
+                        <span class="separator">/</span>
+                        <span class="sub-value">{{ toGB(node.os?.mem?.total_in_bytes) }}</span>
                     </div>
                 </div>
 
