@@ -306,6 +306,37 @@ async def get_nodes_stats(
         return StandardResponse(success=False, error=str(e))
 
 
+@app.get("/clusters/{cluster_uuid}/nodes/jvm", response_model=StandardResponse)
+async def get_nodes_jvm(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """Get nodes JVM info for static details like compressed pointers."""
+    if cluster_uuid not in active_clusters:
+        return StandardResponse(success=False, error="Cluster not found")
+
+    try:
+        cluster = active_clusters[cluster_uuid]
+        data = cluster.get_nodes_jvm()
+        return StandardResponse(success=True, data=data)
+    except Exception as e:
+        logger.error(f"Failed to get JVM info for {cluster_uuid}: {e}")
+        return StandardResponse(success=False, error=str(e))
+
+
+@app.get("/clusters/{cluster_uuid}/health", response_model=StandardResponse)
+async def get_cluster_health(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """Get cluster health from _cluster/health."""
+    if cluster_uuid not in active_clusters:
+        return StandardResponse(success=False, error="Cluster not found")
+
+    try:
+        cluster = active_clusters[cluster_uuid]
+        # Uses existing .health() method from ElasticCluster class
+        health = cluster.health()
+        return StandardResponse(success=True, data=health)
+    except Exception as e:
+        logger.error(f"Failed to get health for {cluster_uuid}: {e}")
+        return StandardResponse(success=False, error=str(e))
+
+
 @app.delete("/clusters/{cluster_uuid}", response_model=StandardResponse)
 async def delete_cluster(cluster_uuid: str, current_user: User = Depends(get_current_user)):
     """Remove a cluster configuration."""

@@ -53,8 +53,9 @@ class ElasticCluster:
 
         self.url = url.rstrip("/")
         self.node_ids = []
-        self.cluster_version: Optional[str] = None
-        self.cluster_major_version: Optional[int] = None
+        # RESTORED: original attribute names
+        self.version: Optional[str] = None
+        self.major_version: Optional[int] = None
         self.cluster_name: Optional[str] = None
 
         # Store auth/ssl params for version detection
@@ -102,7 +103,8 @@ class ElasticCluster:
 
         # Version compatibility - ES 8.x client works with 7.x and 8.x clusters natively
         # For 9.x clusters, we disable version checking
-        if self.cluster_major_version and self.cluster_major_version >= 9:
+        # RESTORED: use self.major_version
+        if self.major_version and self.major_version >= 9:
             client_kwargs["meta_header"] = False
             client_kwargs["headers"] = {
                 "Accept": "application/json",
@@ -147,15 +149,16 @@ class ElasticCluster:
             resp.raise_for_status()
             data = resp.json()
 
-            self.cluster_version = data.get("version", {}).get("number")
+            # RESTORED: use self.version and self.major_version
+            self.version = data.get("version", {}).get("number")
             self.cluster_name = data.get("cluster_name")
-            if self.cluster_version:
-                self.cluster_major_version = int(self.cluster_version.split(".")[0])
+            if self.version:
+                self.major_version = int(self.version.split(".")[0])
 
         except Exception as e:
             print(f"Warning: Could not detect cluster version: {e}")
-            self.cluster_version = None
-            self.cluster_major_version = None
+            self.version = None
+            self.major_version = None
             self.cluster_name = None
 
     # ------------------------------------------------------------------
@@ -170,13 +173,17 @@ class ElasticCluster:
         """Get cluster info."""
         return self.client.info()
 
-    def health(self) -> dict:
+    def health(self) -> Dict[str, Any]:
         """Get cluster health."""
-        return self.client.cluster.health()
+        response = self.client.cluster.health()
+        # Convert ObjectApiResponse to dict for Pydantic serialization
+        if hasattr(response, "body"):
+            return response.body
+        return response
 
-    def get_version(self) -> Tuple[Optional[str], Optional[int]]:
-        """Return detected cluster version (full string, major int)."""
-        return self.cluster_version, self.cluster_major_version
+    def get_version(self) -> Tuple[str, int]:
+        """Return (version_string, major_version_int)."""
+        return self.version, self.major_version
 
     def get_indices(self) -> list:
         """Get list of indices."""
@@ -196,6 +203,14 @@ class ElasticCluster:
         response = self.client.nodes.stats(metric=metric)
         
         # Convert ObjectApiResponse to dict for Pydantic serialization
+        if hasattr(response, "body"):
+            return response.body
+        return response
+
+    def get_nodes_jvm(self) -> Dict[str, Any]:
+        """Get nodes JVM info (flags, compressed pointers, etc)."""
+        # _nodes/jvm corresponds to nodes.info with metric='jvm'
+        response = self.client.nodes.info(metric="jvm")
         if hasattr(response, "body"):
             return response.body
         return response
