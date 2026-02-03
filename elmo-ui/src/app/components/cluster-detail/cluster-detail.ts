@@ -1,11 +1,13 @@
 import { Component, OnInit, signal, computed, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
+import { FormsModule } from '@angular/forms'; // Added
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
-import { TagModule } from 'primeng/tag'; // Add TagModule
+import { TagModule } from 'primeng/tag';
+import { SelectModule } from 'primeng/select'; // Added
 import { BackendService } from '../../services/backend.service';
 import { Subscription, timer, switchMap, retry, forkJoin } from 'rxjs';
 
@@ -13,12 +15,14 @@ import { Subscription, timer, switchMap, retry, forkJoin } from 'rxjs';
   selector: 'app-cluster-detail',
   standalone: true,
   imports: [
-    CommonModule, 
+    CommonModule,
+    FormsModule, // Added
     ButtonModule, 
     CardModule, 
     TooltipModule,
     ProgressSpinnerModule,
-    TagModule
+    TagModule,
+    SelectModule // Added
   ],
   templateUrl: './cluster-detail.html',
   styleUrl: './cluster-detail.scss'
@@ -31,6 +35,17 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
   health = signal<any>(null);
   jvmStatus = signal<{ color: string, tooltip: string } | null>(null);
   swapStatus = signal<{ color: string, tooltip: string } | null>(null);
+
+  // New State for UI controls
+  refreshRate = signal<number>(5);
+  viewMode = signal<'tiered' | 'list'>('tiered');
+  
+  refreshOptions = [
+    { label: '5s', value: 5 },
+    { label: '10s', value: 10 },
+    { label: '30s', value: 30 },
+    { label: '60s', value: 60 }
+  ];
 
   private poller!: Subscription;
 
@@ -59,8 +74,6 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
     }
     this.clusterUuid.set(uuid);
     this.startPolling(uuid);
-    
-    // Fetch JVM info once (static info)
     this.loadJvmInfo(uuid);
   }
 
@@ -97,11 +110,27 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
     }
   }
 
+  // Handle Dropdown Change
+  onRefreshRateChange(): void {
+    if (this.clusterUuid()) {
+      this.startPolling(this.clusterUuid());
+    }
+  }
+
+  toggleViewMode(): void {
+    this.viewMode.update(m => m === 'tiered' ? 'list' : 'tiered');
+  }
+
   startPolling(uuid: string): void {
-    // Poll every 5 seconds for Stats AND Health
-    this.poller = timer(0, 5000).pipe(
+    if (this.poller) {
+      this.poller.unsubscribe();
+    }
+
+    // Poll every X seconds for Stats AND Health
+    this.poller = timer(0, this.refreshRate() * 1000).pipe(
       switchMap(() => forkJoin({
-        stats: this.backend.getNodesStats(uuid, 'os'),
+        // Fetch OS, FS, and JVM stats for node tiles
+        stats: this.backend.getNodesStats(uuid, 'os,fs,jvm'),
         health: this.backend.getClusterHealth(uuid)
       })),
       retry(3) 
@@ -114,7 +143,7 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
             if (!this.clusterName() && stats.data.cluster_name) {
                 this.clusterName.set(stats.data.cluster_name);
             }
-            
+
             // Calculate Aggregate Swap Status
             if (stats.data?.nodes) {
                 const nodes = Object.values(stats.data.nodes) as any[];
@@ -122,13 +151,10 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
                 const withSwap = nodes.filter(n => n.os?.swap?.total_in_bytes > 0);
                 
                 if (withSwap.length === 0) {
-                   // All Good (0 nodes have swap enabled)
                    this.swapStatus.set({ color: 'green', tooltip: 'Swap: Disabled (all nodes)' });
                 } else if (withSwap.length === total) {
-                   // All Bad
                    this.swapStatus.set({ color: 'red', tooltip: 'Swap: Enabled (all nodes)' });
                 } else {
-                   // Mixed
                    const names = withSwap.map(n => n.name).join(', ');
                    this.swapStatus.set({ color: 'yellow', tooltip: `Swap: Enabled on ${names}` });
                 }
@@ -148,14 +174,6 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
 
   back(): void {
     this.router.navigate(['/clusters']);
-  }
-
-  formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
   }
 
   toGB(bytes: any): string {

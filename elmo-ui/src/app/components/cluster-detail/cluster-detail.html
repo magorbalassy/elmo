@@ -100,49 +100,79 @@
         </p-card>
     }
 
-    <!-- Nodes Section -->
-    <h2 class="section-title">Nodes</h2>
-    <div class="nodes-grid">
-      @for (node of nodes(); track node.id) {
-        <p-card styleClass="node-card">
-          <ng-template #header>
-            <div class="card-header">
+    <!-- NEW Nodes Card -->
+    <p-card styleClass="h-full">
+        <ng-template pTemplate="header">
+                <div class="card-header" style="width: 100%;">
                 <i class="pi pi-server text-primary"></i>
-                <span class="node-name">{{ node.name }}</span>
-                <span class="node-ip" *ngIf="node.ip">{{ node.ip }}</span>
-            </div>
-          </ng-template>
-          
-          <div class="card-content">
-            <div class="stats-row">
-                <!-- CPU -->
-                <div class="stat-item" pTooltip="CPU Load (1m/5m/15m)" tooltipPosition="top">
-                    <i class="pi pi-microchip icon"></i>
-                    <div class="values load-avg">
-                        <span>{{ node.os?.cpu?.load_average?.['1m'] ?? 0 }}</span>
-                        <span class="separator">/</span>
-                        <span>{{ node.os?.cpu?.load_average?.['5m'] ?? 0 }}</span>
-                        <span class="separator">/</span>
-                        <span>{{ node.os?.cpu?.load_average?.['15m'] ?? 0 }}</span>
-                    </div>
+                <span class="node-name">Nodes</span>
+                
+                    <span class="text-sm" style="margin-left: auto;">Refresh:</span>
+                    <p-select 
+                        [options]="refreshOptions" 
+                        [(ngModel)]="refreshRate" 
+                        (onChange)="onRefreshRateChange()"
+                        optionLabel="label" 
+                        optionValue="value"
+                        size="small"
+                        [style]="{'width': '80px'}"
+                    />
+                </div>            
+        </ng-template>
+        
+        <!-- Content will be added here later -->
+        <div class="p-3">
+                <div class="nodes-grid">
+                    @for (node of nodes(); track node.id) {
+                        <p-card styleClass="node-card node-tile">
+                        <ng-template #header>
+                            <div class="card-header">
+                                <i class="pi pi-server text-primary"></i>
+                                <span class="node-name">{{ node.name }}</span>
+                            </div>
+                        </ng-template>
+                        
+                        <div class="card-content">
+                            <!-- IP -->
+                            <div class="stats-row">
+                                <div class="stat-item">
+                                    <i class="pi pi-globe icon"></i>
+                                    <div class="values">
+                                        <span>{{ node.ip }}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- CPU -->
+                            <div class="stats-row">
+                                <div class="stat-item" pTooltip="CPU Load (1m/5m/15m)" tooltipPosition="top">
+                                    <i class="pi pi-microchip icon"></i>
+                                    <div class="values load-avg">
+                                        <span>{{ node.os?.cpu?.load_average?.['1m'] ?? 0 }}</span>
+                                        <span class="separator">/</span>
+                                        <span>{{ node.os?.cpu?.load_average?.['5m'] ?? 0 }}</span>
+                                        <span class="separator">/</span>
+                                        <span>{{ node.os?.cpu?.load_average?.['15m'] ?? 0 }}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Memory -->
+                            <div class="stats-row">
+                                <div class="stat-item" pTooltip="Memory: Used / Total" tooltipPosition="top">
+                                    <i class="pi pi-box icon"></i>
+                                    <div class="values">
+                                        <span>{{ toGB(node.os?.mem?.used_in_bytes) }}</span>
+                                        <span class="separator">/</span>
+                                        <span class="sub-value">{{ toGB(node.os?.mem?.total_in_bytes) }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        </p-card>
+                    }
                 </div>
-
-                <div class="divider"></div>
-
-                <!-- Memory -->
-                <div class="stat-item" pTooltip="Memory: Used / Total" tooltipPosition="top">
-                    <i class="pi pi-box icon"></i>
-                    <div class="values">
-                        <span>{{ toGB(node.os?.mem?.used_in_bytes) }}</span>
-                        <span class="separator">/</span>
-                        <span class="sub-value">{{ toGB(node.os?.mem?.total_in_bytes) }}</span>
-                    </div>
-                </div>
-
-            </div>
-          </div>
-        </p-card>
-      }
-    </div>
+        </div>
+    </p-card>
   }
 </div>
