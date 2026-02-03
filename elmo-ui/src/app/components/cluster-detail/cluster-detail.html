@@ -105,7 +105,7 @@
         <ng-template pTemplate="header">
                 <div class="card-header" style="width: 100%;">
                 <i class="pi pi-server text-primary"></i>
-                <span class="node-name">Nodes</span>
+                <span class="node-name">Elasticsearch Nodes</span>
                 
                     <span class="text-sm" style="margin-left: auto;">Refresh:</span>
                     <p-select 
@@ -167,7 +167,7 @@
                                     <div class="values">
                                         <span>{{ toGB(node.os?.mem?.used_in_bytes) }}</span>
                                         <span class="separator">/</span>
-                                        <span class="sub-value">{{ toGB(node.os?.mem?.total_in_bytes) }}</span>
+                                        <span>{{ toGB(node.os?.mem?.total_in_bytes) }}</span>
                                     </div>
                                 </div>
                             </div>
