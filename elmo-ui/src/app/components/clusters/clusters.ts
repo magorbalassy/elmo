@@ -1,6 +1,6 @@
 import { Component, OnInit, signal, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { TagModule } from 'primeng/tag';
@@ -42,10 +42,23 @@ export class ClustersComponent implements OnInit {
   loading = signal(true);
   error = signal('');
 
-  constructor(private backend: BackendService, private router: Router) {}
+  constructor(
+    private backend: BackendService, 
+    private router: Router,
+    private route: ActivatedRoute
+  ) {}
 
   ngOnInit(): void {
     this.loadClusters();
+    
+    // Check for 'add' action in query params
+    this.route.queryParams.subscribe(params => {
+      if (params['action'] === 'add') {
+        // Clear the query param and open dialog
+        this.router.navigate([], { queryParams: {} });
+        setTimeout(() => this.clusterAddDialog.open(), 0);
+      }
+    });
   }
 
   loadClusters(): void {

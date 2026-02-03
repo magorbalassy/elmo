@@ -1,25 +1,38 @@
 <p-toolbar>
   <div class="p-toolbar-group-start">
     <span class="title">{{ title }}</span>
-    
-    @if (isLoggedIn()) {
-      <p-button 
-        [icon]="sidebarCollapsed() ? 'pi pi-chevron-right' : 'pi pi-chevron-left'" 
-        [rounded]="true" 
-        [outlined]="true" 
-        (onClick)="toggleSidebar()" 
-      />
 
-      <p-menu #clustersMenu [model]="clusterMenuItems" [popup]="true" />
-      <p-button label="Clusters" icon="pi pi-server" [outlined]="true" (onClick)="clustersMenu.toggle($event)" />
+    @if (isLoggedIn()) {
+    <p-button
+      [icon]="sidebarCollapsed() ? 'pi pi-chevron-right' : 'pi pi-chevron-left'"
+      [rounded]="true"
+      [outlined]="true"
+      (onClick)="toggleSidebar()"
+    />
+
+    <p-menu #clustersMenu [model]="clusterMenuItems()" [popup]="true" />
+    <p-button
+      [label]="activeClusterName()"
+      icon="pi pi-database"
+      [outlined]="true"
+      (onClick)="clustersMenu.toggle($event)"
+    />
     }
   </div>
 
   <div class="p-toolbar-group-end">
     @if (isLoggedIn()) {
-      <p-button icon="pi pi-bell" [rounded]="true" [outlined]="true" />
-      <p-button icon="pi pi-cog" [rounded]="true" [outlined]="true" />
-      <p-button icon="pi pi-sign-out" [rounded]="true" [outlined]="true" (onClick)="logout()" />
+    <p-button
+      icon="pi pi-server"
+      [rounded]="true"
+      [outlined]="true"
+      routerLink="/clusters"
+      pTooltip="Manage Clusters"
+      tooltipPosition="bottom"
+    />
+    <p-button icon="pi pi-bell" [rounded]="true" [outlined]="true" />
+    <p-button icon="pi pi-cog" [rounded]="true" [outlined]="true" />
+    <p-button icon="pi pi-sign-out" [rounded]="true" [outlined]="true" (onClick)="logout()" />
     }
   </div>
 </p-toolbar>

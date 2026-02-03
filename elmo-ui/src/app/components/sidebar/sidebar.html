@@ -1,14 +1,36 @@
 <aside class="sidebar" [class.collapsed]="collapsed()">
-  <div class="sidebar-item" [pTooltip]="collapsed() ? 'Health' : ''" tooltipPosition="right">
-    <i class="pi pi-wave-pulse"></i>
-    <span class="sidebar-label">Health</span>
-  </div>
-  <div class="sidebar-item" [pTooltip]="collapsed() ? 'Indices' : ''" tooltipPosition="right">
-    <i class="pi pi-database"></i>
-    <span class="sidebar-label">Indices</span>
-  </div>
-  <div class="sidebar-item" [pTooltip]="collapsed() ? 'Snapshots' : ''" tooltipPosition="right">
-    <i class="pi pi-camera"></i>
-    <span class="sidebar-label">Snapshots</span>
-  </div>
+  @if (hasActiveCluster()) {
+    <div
+      class="sidebar-item"
+      [routerLink]="getLink('health')"
+      routerLinkActive="active-link"
+      [pTooltip]="collapsed() ? 'Health' : ''"
+      tooltipPosition="right"
+    >
+      <i class="pi pi-wave-pulse"></i>
+      <span class="sidebar-label">Health</span>
+    </div>
+
+    <div
+      class="sidebar-item"
+      [routerLink]="getLink('indices')"
+      routerLinkActive="active-link"
+      [pTooltip]="collapsed() ? 'Indices' : ''"
+      tooltipPosition="right"
+    >
+      <i class="pi pi-database"></i>
+      <span class="sidebar-label">Indices</span>
+    </div>
+
+    <div
+      class="sidebar-item"
+      [routerLink]="getLink('snapshots')"
+      routerLinkActive="active-link"
+      [pTooltip]="collapsed() ? 'Snapshots' : ''"
+      tooltipPosition="right"
+    >
+      <i class="pi pi-camera"></i>
+      <span class="sidebar-label">Snapshots</span>
+    </div>
+  }
 </aside>
