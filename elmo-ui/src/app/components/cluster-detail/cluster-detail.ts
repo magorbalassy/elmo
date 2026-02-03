@@ -29,10 +29,9 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
   loading = signal<boolean>(true);
   osStats = signal<any>(null);
   health = signal<any>(null);
-  
-  // New signal for JVM status
   jvmStatus = signal<{ color: string, tooltip: string } | null>(null);
-  
+  swapStatus = signal<{ color: string, tooltip: string } | null>(null);
+
   private poller!: Subscription;
 
   // Transform the object response into an array of nodes
@@ -112,15 +111,32 @@ export class ClusterDetailComponent implements OnInit, OnDestroy {
         
         if (stats.success) {
             this.osStats.set(stats.data);
-            // Get cluster name from the stats response
             if (!this.clusterName() && stats.data.cluster_name) {
                 this.clusterName.set(stats.data.cluster_name);
+            }
+            
+            // Calculate Aggregate Swap Status
+            if (stats.data?.nodes) {
+                const nodes = Object.values(stats.data.nodes) as any[];
+                const total = nodes.length;
+                const withSwap = nodes.filter(n => n.os?.swap?.total_in_bytes > 0);
+                
+                if (withSwap.length === 0) {
+                   // All Good (0 nodes have swap enabled)
+                   this.swapStatus.set({ color: 'green', tooltip: 'Swap: Disabled (all nodes)' });
+                } else if (withSwap.length === total) {
+                   // All Bad
+                   this.swapStatus.set({ color: 'red', tooltip: 'Swap: Enabled (all nodes)' });
+                } else {
+                   // Mixed
+                   const names = withSwap.map(n => n.name).join(', ');
+                   this.swapStatus.set({ color: 'yellow', tooltip: `Swap: Enabled on ${names}` });
+                }
             }
         }
         
         if (health.success) {
             this.health.set(health.data);
-            // Get cluster name from the health response
             if (!this.clusterName() && health.data.cluster_name) {
                 this.clusterName.set(health.data.cluster_name);
             }

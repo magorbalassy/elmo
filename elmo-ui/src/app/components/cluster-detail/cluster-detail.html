@@ -12,7 +12,7 @@
     </div>
   } @else {
     
-    <!-- NEW: Cluster Health Card -->
+    <!-- Cluster Health Card -->
     @if (health(); as h) {
         <p-card styleClass="health-card">
             <ng-template #header>
@@ -26,7 +26,6 @@
                     
                     <!-- Status -->
                     <div class="stat-item" pTooltip="Cluster Status" tooltipPosition="top">
-                        <!-- Colored Circle Icon -->
                         <i class="pi pi-circle-fill status-icon" 
                            [class.status-green]="h.status === 'green'"
                            [class.status-yellow]="h.status === 'yellow'"
@@ -75,13 +74,25 @@
                     @if (jvmStatus(); as jvm) {
                         <div class="divider"></div>
                         <div class="stat-item" [pTooltip]="jvm.tooltip" tooltipPosition="top">
-                            <!-- Using arrows-h to symbolize compression/pointers -->
                             <i class="pi pi-arrows-h status-icon" 
                                [class.status-green]="jvm.color === 'green'"
                                [class.status-yellow]="jvm.color === 'yellow'"
                                [class.status-red]="jvm.color === 'red'"
                                style="font-size: 1.2rem;">
-                            </i>
+                            </i> Compressed pointers
+                        </div>
+                    }
+
+                    <!-- Swap Status (Aggregate) -->
+                    @if (swapStatus(); as swap) {
+                        <div class="divider"></div>
+                        <div class="stat-item" [pTooltip]="swap.tooltip" tooltipPosition="top">
+                            <i class="pi pi-file status-icon" 
+                               [class.status-green]="swap.color === 'green'"
+                               [class.status-yellow]="swap.color === 'yellow'"
+                               [class.status-red]="swap.color === 'red'"
+                               style="font-size: 1.2rem;">
+                            </i> Swap Off
                         </div>
                     }
                 </div>
@@ -89,7 +100,8 @@
         </p-card>
     }
 
-    <!-- Existing OS Metrics Cards -->
+    <!-- Nodes Section -->
+    <h2 class="section-title">Nodes</h2>
     <div class="nodes-grid">
       @for (node of nodes(); track node.id) {
         <p-card styleClass="node-card">
@@ -124,20 +136,6 @@
                         <span>{{ toGB(node.os?.mem?.used_in_bytes) }}</span>
                         <span class="separator">/</span>
                         <span class="sub-value">{{ toGB(node.os?.mem?.total_in_bytes) }}</span>
-                    </div>
-                </div>
-
-                <div class="divider"></div>
-
-                <!-- Swap -->
-                <div class="stat-item" pTooltip="Swap Used" tooltipPosition="top">
-                    <i class="pi pi-file icon"></i>
-                    <div class="values">
-                         @if (node.os?.swap?.total_in_bytes > 0) {
-                            <span>{{ formatBytes(node.os.swap.used_in_bytes) }}</span>
-                         } @else {
-                            <span class="disabled">Off</span>
-                         }
                     </div>
                 </div>
 
