@@ -62,10 +62,10 @@
                     <!-- Unassigned Shards -->
                     @if (h.unassigned_shards > 0) {
                         <div class="divider"></div>
-                        <div class="stat-item error" pTooltip="Unassigned Shards" tooltipPosition="top">
-                            <i class="pi pi-exclamation-triangle icon"></i>
+                        <div class="stat-item" pTooltip="Unassigned Shards" tooltipPosition="top">
+                            <i class="pi pi-exclamation-triangle" style="color: #ef4444; font-size: 1.2rem;"></i>
                             <div class="values">
-                                <span class="value">{{ h.unassigned_shards }}</span>
+                                <span class="value" style="color: #ef4444;">{{ h.unassigned_shards }}</span>
                             </div>
                         </div>
                     }
