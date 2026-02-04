@@ -1,4 +1,4 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, isDevMode } from '@angular/core'; // <--- Import isDevMode
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, tap, catchError, throwError } from 'rxjs';
@@ -39,7 +39,8 @@ export interface ClusterConfig {
   providedIn: 'root'
 })
 export class BackendService {
-  private baseUrl = 'http://localhost:8000';
+  private baseUrl = isDevMode() ? 'http://localhost:8000' : '';
+
   private currentUser = signal<User | null>(null);
   private token = signal<string | null>(null);
 
