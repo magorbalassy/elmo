@@ -23,7 +23,7 @@ COPY backend/ .
 # Copy Compiled Frontend from Stage 1
 # Note: Angular 17+ often builds to dist/project-name/browser. 
 # Adjust 'elmo-ui/browser' if your version builds straight to dist/elmo-ui.
-COPY --from=frontend-builder /app/ui/dist/elmo-ui/browser ./ui_build
+COPY --from=frontend-builder /app/ui/dist/elmo-ui/browser ./ui
 
 # Expose port (internal container port)
 EXPOSE 8000
