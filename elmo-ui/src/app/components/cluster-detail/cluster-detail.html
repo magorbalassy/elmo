@@ -167,7 +167,21 @@
                                     <div class="values">
                                         <span>{{ toGB(node.os?.mem?.used_in_bytes) }}</span>
                                         <span class="separator">/</span>
-                                        <span>{{ toGB(node.os?.mem?.total_in_bytes) }}</span>
+                                        <span >{{ toGB(node.os?.mem?.total_in_bytes) }}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Disk -->
+                            <div class="stats-row">
+                                <div class="stat-item" pTooltip="Disk: Used % (Used / Free)" tooltipPosition="top">
+                                    <i class="pi pi-database icon"></i>
+                                    <div class="values">
+                                        <!-- Calculate Used percentage -->
+                                        <span>{{ ((node.fs?.total?.total_in_bytes - node.fs?.total?.available_in_bytes) / node.fs?.total?.total_in_bytes * 100) | number:'1.0-0' }}% :
+                                        
+                                            {{ toGB(node.fs?.total?.total_in_bytes - node.fs?.total?.available_in_bytes) }} / {{ toGB(node.fs?.total?.available_in_bytes) }}
+                                        </span>
                                     </div>
                                 </div>
                             </div>
