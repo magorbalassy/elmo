@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, ViewChild } from '@angular/core';
+import { Component, OnInit, signal, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
@@ -7,6 +7,7 @@ import { TagModule } from 'primeng/tag';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TooltipModule } from 'primeng/tooltip';
 import { BackendService } from '../../services/backend.service';
+import { ClusterService } from '../../services/cluster.service';
 import { ClusterAddComponent } from '../cluster-add/cluster-add';
 
 export interface Cluster {
@@ -37,6 +38,9 @@ export interface Cluster {
 })
 export class ClustersComponent implements OnInit {
   @ViewChild(ClusterAddComponent) clusterAddDialog!: ClusterAddComponent;
+  
+  // Inject ClusterService to keep Toolbar/Sidebar in sync
+  private clusterService = inject(ClusterService);
 
   clusters = signal<Cluster[]>([]);
   loading = signal(true);
@@ -87,10 +91,11 @@ export class ClustersComponent implements OnInit {
 
   onClusterAdded(): void {
     this.loadClusters();
+    this.clusterService.loadClusters();
   }
 
   viewCluster(cluster: Cluster): void {
-    this.router.navigate(['/clusters', cluster.cluster_uuid]);
+    this.clusterService.setActiveCluster(cluster.cluster_uuid);
   }
 
   deleteCluster(cluster: Cluster, event: Event): void {
@@ -98,7 +103,14 @@ export class ClustersComponent implements OnInit {
     this.backend.deleteCluster(cluster.cluster_uuid).subscribe({
       next: (response) => {
         if (response.success) {
+          // Refresh local list AND global service
           this.loadClusters();
+          this.clusterService.loadClusters();
+          
+          // If deleted cluster was active, clear it
+          if (this.clusterService.activeCluster()?.cluster_uuid === cluster.cluster_uuid) {
+            this.clusterService.clearActiveCluster();
+          }
         }
       }
     });
