@@ -1,16 +1,32 @@
-FROM node:20-alpine
+# Stage 1: Build Angular Frontend
+FROM node:20-alpine AS frontend-builder
+WORKDIR /app/ui
+# Copy frontend deps
+COPY elmo-ui/package*.json ./
+RUN npm ci
+# Copy source and build
+COPY elmo-ui/ .
+# Adjust output path if your regular build uses a different subfolder
+RUN npm run build -- --configuration production
 
-# Install Python (Alpine 3.20+ provides Python 3.12 as python3 package)
-USER root
-RUN apk add --no-cache python3 py3-pip su-exec
+# Stage 2: Python Backend & Final Image
+FROM python:3.11-slim
+WORKDIR /app
 
-# Optional (nice for Angular workflows)
-RUN npm install -g @angular/cli
+# Install Backend Deps
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-WORKDIR /workspace
+# Copy Backend Code
+COPY backend/ .
 
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
+# Copy Compiled Frontend from Stage 1
+# Note: Angular 17+ often builds to dist/project-name/browser. 
+# Adjust 'elmo-ui/browser' if your version builds straight to dist/elmo-ui.
+COPY --from=frontend-builder /app/ui/dist/elmo-ui/browser ./ui_build
 
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["sh", "-lc", "tail -f /dev/null"]
+# Expose port (internal container port)
+EXPOSE 8000
+
+# Run FastAPI
+CMD ["uvicorn", "elmo:app", "--host", "0.0.0.0", "--port", "8000"]

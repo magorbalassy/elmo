@@ -16,8 +16,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Depends, Header
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from elastic_cluster import ElasticCluster
 from models import ClusterConfig, StandardResponse, LoginRequest, LoginResponse, User
@@ -357,3 +358,16 @@ async def delete_cluster(cluster_uuid: str, current_user: User = Depends(get_cur
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000, reload=True)
+
+# Define the path to the compiled UI (we will copy it here in Docker)
+ui_path = "ui"
+
+if os.path.exists(ui_path):
+    # Mount the UI build to serve static assets (js, css, etc.)
+    app.mount("/", StaticFiles(directory=ui_path, html=True), name="ui")
+
+    # Catch-all route for SPA (Single Page Application) support
+    # This allows refreshing pages like /clusters without getting a 404
+    @app.exception_handler(404)
+    async def not_found_handler(request, exc):
+        return FileResponse(f"{ui_path}/index.html")
