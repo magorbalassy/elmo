@@ -17,8 +17,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Depends, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRouter # Add import
 
 from elastic_cluster import ElasticCluster
 from models import ClusterConfig, StandardResponse, LoginRequest, LoginResponse, User
@@ -120,6 +121,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan, title="Elmo API")
 
+# Create API Router to scope backend routes under /api
+api_router = APIRouter(prefix="/api")
+
 # CORS - MUST be first middleware
 app.add_middleware(
     CORSMiddleware,
@@ -160,10 +164,10 @@ async def http_exception_handler(request, exc):
 # PUBLIC ENDPOINTS
 # =============================================================================
 
-@app.post("/login", response_model=LoginResponse)
-async def login(request: LoginRequest):
+@api_router.post("/login", response_model=LoginResponse)
+async def login(credentials: LoginRequest):
     """Authenticate user and return session token."""
-    user = local_auth.authenticate(request.username, request.password)
+    user = local_auth.authenticate(credentials.username, credentials.password)
     if not user:
         return LoginResponse(success=False, error="Invalid username or password")
     
@@ -173,7 +177,7 @@ async def login(request: LoginRequest):
     return LoginResponse(success=True, user=user, token=token)
 
 
-@app.get("/health", response_model=StandardResponse)
+@api_router.get("/health", response_model=StandardResponse)
 async def health():
     """Health check endpoint."""
     return StandardResponse(success=True, message="OK")
@@ -183,7 +187,7 @@ async def health():
 # PROTECTED ENDPOINTS
 # =============================================================================
 
-@app.post("/logout", response_model=StandardResponse)
+@api_router.post("/logout", response_model=StandardResponse)
 async def logout(
     authorization: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user)
@@ -195,7 +199,7 @@ async def logout(
     return StandardResponse(success=True, message="Logged out")
 
 
-@app.get("/me", response_model=StandardResponse)
+@api_router.get("/me", response_model=StandardResponse)
 async def get_me(current_user: User = Depends(get_current_user)):
     """Get current user info."""
     return StandardResponse(success=True, data=current_user.model_dump())
@@ -203,8 +207,8 @@ async def get_me(current_user: User = Depends(get_current_user)):
 
 # --- Cluster Endpoints (Protected) ---
 
-@app.get("/clusters", response_model=StandardResponse)
-async def list_clusters(current_user: User = Depends(get_current_user)):
+@api_router.get("/clusters", response_model=StandardResponse)
+async def get_clusters_list(current_user: User = Depends(get_current_user)):
     """Return list of configured clusters and their status."""
     results = []
     configs = load_configs()
@@ -242,7 +246,7 @@ async def list_clusters(current_user: User = Depends(get_current_user)):
     )
 
 
-@app.post("/clusters", response_model=StandardResponse)
+@api_router.post("/clusters", response_model=StandardResponse)
 async def add_cluster(config: ClusterConfig, current_user: User = Depends(get_current_user)):
     """Add and persist a new cluster configuration."""
     try:
@@ -272,7 +276,7 @@ async def add_cluster(config: ClusterConfig, current_user: User = Depends(get_cu
     )
 
 
-@app.get("/clusters/{cluster_uuid}/info", response_model=StandardResponse)
+@api_router.get("/clusters/{cluster_uuid}/info", response_model=StandardResponse)
 async def get_cluster_info(cluster_uuid: str, current_user: User = Depends(get_current_user)):
     """Get cluster info."""
     if cluster_uuid not in active_clusters:
@@ -288,7 +292,7 @@ async def get_cluster_info(cluster_uuid: str, current_user: User = Depends(get_c
         return StandardResponse(success=False, error=str(e))
 
 
-@app.get("/clusters/{cluster_uuid}/nodes/stats", response_model=StandardResponse)
+@api_router.get("/clusters/{cluster_uuid}/nodes/stats", response_model=StandardResponse)
 async def get_nodes_stats(
     cluster_uuid: str, 
     metric: Optional[str] = None,
@@ -307,7 +311,7 @@ async def get_nodes_stats(
         return StandardResponse(success=False, error=str(e))
 
 
-@app.get("/clusters/{cluster_uuid}/nodes/jvm", response_model=StandardResponse)
+@api_router.get("/clusters/{cluster_uuid}/nodes/jvm", response_model=StandardResponse)
 async def get_nodes_jvm(cluster_uuid: str, current_user: User = Depends(get_current_user)):
     """Get nodes JVM info for static details like compressed pointers."""
     if cluster_uuid not in active_clusters:
@@ -322,8 +326,8 @@ async def get_nodes_jvm(cluster_uuid: str, current_user: User = Depends(get_curr
         return StandardResponse(success=False, error=str(e))
 
 
-@app.get("/clusters/{cluster_uuid}/health", response_model=StandardResponse)
-async def get_cluster_health(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+@api_router.get("/clusters/{cluster_uuid}/health", response_model=StandardResponse)
+async def get_cluster_health_endpoint(cluster_uuid: str, current_user: User = Depends(get_current_user)):
     """Get cluster health from _cluster/health."""
     if cluster_uuid not in active_clusters:
         return StandardResponse(success=False, error="Cluster not found")
@@ -338,8 +342,8 @@ async def get_cluster_health(cluster_uuid: str, current_user: User = Depends(get
         return StandardResponse(success=False, error=str(e))
 
 
-@app.delete("/clusters/{cluster_uuid}", response_model=StandardResponse)
-async def delete_cluster(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+@api_router.delete("/clusters/{cluster_uuid}", response_model=StandardResponse)
+async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends(get_current_user)):
     """Remove a cluster configuration."""
     if cluster_uuid not in active_clusters:
         return StandardResponse(success=False, error="Cluster not found")
@@ -354,10 +358,8 @@ async def delete_cluster(cluster_uuid: str, current_user: User = Depends(get_cur
     logger.info(f"User {current_user.username} deleted cluster {cluster_uuid}")
     return StandardResponse(success=True, message="Cluster removed")
 
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000, reload=True)
+# Register the API Router
+app.include_router(api_router)
 
 # Define the path to the compiled UI (we will copy it here in Docker)
 ui_path = "ui"
@@ -370,4 +372,10 @@ if os.path.exists(ui_path):
     # This allows refreshing pages like /clusters without getting a 404
     @app.exception_handler(404)
     async def not_found_handler(request, exc):
+        if request.url.path.startswith("/api"):
+            return JSONResponse({"error": "API endpoint not found"}, status_code=404)
         return FileResponse(f"{ui_path}/index.html")
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000, reload=True)
