@@ -39,6 +39,13 @@
     background: var(--p-highlight-background);
   }
 
+  &.disabled {
+    opacity: 0.5;
+    pointer-events: none;
+    cursor: default;
+    filter: grayscale(100%);
+  }
+
   i {
     font-size: 1.25rem;
     min-width: 24px;

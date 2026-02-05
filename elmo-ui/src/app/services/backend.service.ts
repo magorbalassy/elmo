@@ -39,7 +39,7 @@ export interface ClusterConfig {
   providedIn: 'root'
 })
 export class BackendService {
-  private baseUrl = isDevMode() ? 'http://localhost:8000' : '';
+  private baseUrl = isDevMode() ? 'http://localhost:8000/api' : '/api';
 
   private currentUser = signal<User | null>(null);
   private token = signal<string | null>(null);

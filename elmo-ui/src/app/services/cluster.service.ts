@@ -1,5 +1,4 @@
-import { Injectable, signal, inject, computed } from '@angular/core';
-import { Router } from '@angular/router';
+import { Injectable, signal, computed, inject } from '@angular/core';
 import { BackendService } from './backend.service';
 
 export interface Cluster {
@@ -17,11 +16,12 @@ export interface Cluster {
 })
 export class ClusterService {
   private backend = inject(BackendService);
-  private router = inject(Router);
 
+  // State Signals
   private clustersState = signal<Cluster[]>([]);
-  private activeClusterUuid = signal<string | null>(localStorage.getItem('activeClusterUuid'));
+  public activeClusterUuid = signal<string | null>(null);
 
+  // Computed / Public Signals
   clusters = this.clustersState.asReadonly();
   
   activeCluster = computed(() => 
@@ -33,16 +33,21 @@ export class ClusterService {
   }
 
   loadClusters(): void {
-    this.backend.getClusters().subscribe(response => {
-      if (response.success && response.data?.clusters) {
-        this.clustersState.set(response.data.clusters);
-      }
+    this.backend.getClusters().subscribe({
+      next: (response) => {
+        if (response.success && response.data?.clusters) {
+          this.clustersState.set(response.data.clusters);
+        }
+      },
+      error: (err) => console.error('Failed to load clusters for global service', err)
     });
   }
 
-  setActiveCluster(uuid: string): void {
+  setActiveCluster(uuid: string | null): void {
     this.activeClusterUuid.set(uuid);
-    localStorage.setItem('activeClusterUuid', uuid);
-    this.router.navigate(['/clusters', uuid, 'health']);
+  }
+
+  clearActiveCluster(): void {
+    this.activeClusterUuid.set(null);
   }
 }
