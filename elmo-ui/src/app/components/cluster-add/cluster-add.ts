@@ -102,6 +102,9 @@ export class ClusterAddComponent {
     this.loading.set(true);
     this.error.set('');
 
+    // Trim whitespace here
+    this.url = this.url.trim();
+
     const config: ClusterConfig = {
       name: this.name || undefined,
       url: this.url,
