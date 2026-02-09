@@ -96,6 +96,7 @@ export class ClustersComponent implements OnInit {
 
   viewCluster(cluster: Cluster): void {
     this.clusterService.setActiveCluster(cluster.cluster_uuid);
+    this.router.navigate(['/clusters', cluster.cluster_uuid, 'health']);
   }
 
   deleteCluster(cluster: Cluster, event: Event): void {
