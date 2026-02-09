@@ -198,10 +198,15 @@ class ElasticCluster:
         return self.client.cat.shards(format="json")
 
     def get_nodes_stats(self, metric: Optional[str] = None) -> Dict[str, Any]:
-        """Get node stats."""
+        """Get node stats.
+
+        Values are _all, _none, indices, os, process, jvm, thread_pool, fs,
+        transport, http, breaker, script, discovery, ingest, adaptive_selection,
+        script_cache, indexing_pressure, repositories, or allocations.
+        """
         # Use official client method
         response = self.client.nodes.stats(metric=metric)
-        
+
         # Convert ObjectApiResponse to dict for Pydantic serialization
         if hasattr(response, "body"):
             return response.body
@@ -219,7 +224,7 @@ class ElasticCluster:
         """Get index aliases."""
         # Use official client method
         response = self.client.cat.aliases(name=index, format="json")
-        
+
         # Convert ObjectApiResponse to dict for Pydantic serialization
         if hasattr(response, "body"):
             return response.body
