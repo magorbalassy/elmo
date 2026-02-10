@@ -162,8 +162,9 @@ export class BackendService {
   }
 
   getClusterIndexingPressure(clusterUuid: string): Observable<StandardResponse> {
+    // Request both 'indexing_pressure' and 'jvm' metrics
     return this.http.get<StandardResponse>(
-      `${this.baseUrl}/clusters/${clusterUuid}/nodes/stats?metric=indexing_pressure`,
+      `${this.baseUrl}/clusters/${clusterUuid}/nodes/stats?metric=indexing_pressure,jvm`,
       { headers: this.getHeaders() }
     ).pipe(catchError(err => this.handleError(err)));
   }
