@@ -34,4 +34,16 @@
     <i class="pi pi-camera"></i>
     <span class="sidebar-label">Snapshots</span>
   </div>
+
+  <div
+    class="sidebar-item"
+    [class.disabled]="!hasActiveCluster()"
+    [routerLink]="hasActiveCluster() ? getLink('indexing-pressure') : null"
+    routerLinkActive="active-link"
+    [pTooltip]="collapsed() ? 'Indexing Pressure' : ''"
+    tooltipPosition="right"
+  >
+    <i class="pi pi-align-left"></i>
+    <span class="sidebar-label">Indexing Pressure</span>
+  </div>
 </aside>

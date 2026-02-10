@@ -2,10 +2,11 @@ import { Component } from '@angular/core';
 
 @Component({
   selector: 'app-cluster-indexing-pressure',
+  standalone: true,
   imports: [],
   templateUrl: './cluster-indexing-pressure.html',
-  styleUrl: './cluster-indexing-pressure.scss',
+  styleUrl: './cluster-indexing-pressure.scss'
 })
-export class ClusterIndexingPressure {
+export class ClusterIndexingPressureComponent {
 
 }

@@ -161,6 +161,13 @@ export class BackendService {
     ).pipe(catchError(err => this.handleError(err)));
   }
 
+  getClusterIndexingPressure(clusterUuid: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(
+      `${this.baseUrl}/clusters/${clusterUuid}/nodes/stats?metric=indexing_pressure`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
+  }
+
   getClusterHealth(clusterUuid: string): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(
       `${this.baseUrl}/clusters/${clusterUuid}/health`,
