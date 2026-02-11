@@ -1,7 +1,14 @@
 import { Component, OnInit, signal, inject } from '@angular/core'; // Added imports
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
-import { BackendService } from '../../services/backend.service'; // Adjust path if needed
+import { CardModule } from 'primeng/card';
+import { ProgressBarModule } from 'primeng/progressbar';
+import { TagModule } from 'primeng/tag';
+import { TooltipModule } from 'primeng/tooltip';
+import { MeterGroupModule } from 'primeng/metergroup';
+import { KnobModule } from 'primeng/knob';
+import { FormsModule } from '@angular/forms';
+import { BackendService } from '../../services/backend.service';
 
 // Shape for our processed metrics
 interface NodePressureStats {
@@ -31,7 +38,16 @@ interface NodePressureStats {
 @Component({
   selector: 'app-cluster-indexing-pressure',
   standalone: true,
-  imports: [CommonModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    CardModule,
+    ProgressBarModule,
+    TagModule,
+    TooltipModule,
+    MeterGroupModule,
+    KnobModule
+  ],
   templateUrl: './cluster-indexing-pressure.html',
   styleUrl: './cluster-indexing-pressure.scss'
 })
@@ -128,5 +144,23 @@ export class ClusterIndexingPressureComponent implements OnInit {
     processed.sort((a, b) => b.saturationPercentage - a.saturationPercentage);
 
     this.nodes.set(processed);
+  }
+
+  // Helper for MeterGroup
+  getBottleneckMeters(node: NodePressureStats) {
+    // Total is needed to calculate percentages for the meter group
+    const total = node.coordinating + node.primary + node.replica || 1; 
+    return [
+      { label: 'Coordinating', value: node.coordinating, color: '#3b82f6', icon: 'pi pi-share-alt' }, // Blue
+      { label: 'Primary', value: node.primary, color: '#f97316', icon: 'pi pi-file-edit' }, // Orange
+      { label: 'Replica', value: node.replica, color: '#a855f7', icon: 'pi pi-copy' } // Purple
+    ];
+  }
+
+  // Helper for saturation knob color
+  getSaturationColor(percentage: number): string {
+    if (percentage > 75) return '#ef4444';
+    if (percentage > 50) return '#f59e0b';
+    return '#22c55e';
   }
 }

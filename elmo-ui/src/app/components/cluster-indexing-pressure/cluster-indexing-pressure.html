@@ -1,1 +1,101 @@
-<p>cluster-indexing-pressure works!</p>
+<div class="p-4">
+    <div class="mb-4">
+        <h2 class="m-0">Indexing Pressure</h2>
+    </div>
+
+    @if (loading()) {
+        <p-progressBar mode="indeterminate"></p-progressBar>
+    } @else if (error()) {
+        <div class="text-red-500 font-bold border-1 border-red-500 p-3 border-round bg-red-100">{{ error() }}</div>
+    } @else {
+        <div class="grid">
+            @for (node of nodes(); track node.name) {
+                <div class="col-12 md:col-6 xl:col-3 pt-0 pb-3 px-2">
+                    <p-card styleClass="h-full">
+
+                        <!-- Node Header + Rejection Badge -->
+                        <div class="flex align-items-center justify-content-between mb-4">
+                            <span class="font-bold text">{{ node.name }}</span>
+                            @if (node.totalRejections > 0) {
+                                <p-tag severity="danger" [value]="node.totalRejections + ' rejections'"></p-tag>
+                            } @else {
+                                <p-tag severity="success" value="No rejections"></p-tag>
+                            }
+                        </div>
+
+                        <!-- Saturation Knob (Flex Layout) -->
+                        <div class="flex align-items-center gap-3 mb-4">
+                            <p-knob [(ngModel)]="node.saturationPercentage"
+                                    [readonly]="true"
+                                    [size]="90"
+                                    [strokeWidth]="8"
+                                    valueTemplate="{value}%"
+                                    [valueColor]="getSaturationColor(node.saturationPercentage)">
+                            </p-knob>
+                            <div>
+                                <div class="font-bold mb-1">Saturation</div>
+                                <div class="text-xs text-500">
+                                    {{ (node.memoryCurrent / 1024 / 1024) | number:'1.0-0' }} / {{ (node.memoryLimit / 1024 / 1024) | number:'1.0-0' }} MB
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Bottleneck Detector -->
+                        <div class="mb-4">
+                            <div class="text-sm font-medium mb-2">Pressure Distribution</div>
+                            @if ((node.coordinating + node.primary + node.replica) === 0) {
+                                <div class="surface-100 p-2 border-round text-center text-xs text-500">
+                                    No active indexing pressure (Idle)
+                                </div>
+                            } @else {
+                                <p-meterGroup [value]="getBottleneckMeters(node)">
+                                    <ng-template pTemplate="label">
+                                        <div class="flex flex-wrap gap-3 mt-2">
+                                            @for (meter of getBottleneckMeters(node); track meter.label) {
+                                                <div class="flex align-items-center gap-2">
+                                                    <i [class]="meter.icon" [style.color]="meter.color"></i>
+                                                    <span class="text-xs text-500">{{ meter.label }}</span>
+                                                </div>
+                                            }
+                                        </div>
+                                    </ng-template>
+                                </p-meterGroup>
+                            }
+                        </div>
+
+                        <!-- JVM Heap (Text inside) -->
+                        <div class="mb-4">
+                            <div class="text-sm font-medium mb-2">JVM Heap vs Indexing Buffer</div>
+
+                            <!-- JVM Bar -->
+                            <p-progressBar [value]="node.jvmHeapPercentage" [showValue]="false" [style]="{'height': '1.5rem'}" styleClass="mb-1">
+                                <ng-template pTemplate="content">
+                                    <span class="text-xs font-bold text-white pl-2">
+                                        {{ node.jvmHeapPercentage | number:'1.0-0' }}% ({{ (node.jvmHeapUsed / 1024 / 1024 / 1024) | number:'1.1-1' }} GB)
+                                    </span>
+                                </ng-template>
+                            </p-progressBar>
+
+                            <!-- Indexing Bar -->
+                            <!-- If 0%, force a min-width or use a different display strategy so text is visible -->
+                            <div class="relative w-full h-1.5rem surface-200 border-round overflow-hidden">
+                                <div class="absolute top-0 left-0 h-full flex align-items-center pl-2 text-xs font-bold text-white z-1"
+                                     style="background-color: #6366f1; white-space: nowrap;"
+                                     [style.width.%]="node.saturationPercentage || 1"> <!-- force 1% for visibility or handle 0 logic -->
+                                    {{ node.saturationPercentage | number:'1.0-0' }}% ({{ (node.memoryCurrent / 1024 / 1024) | number:'1.0-0' }} MB)
+                                </div>
+                                <!-- Text fallback if bar is too small -->
+                                @if (node.saturationPercentage < 5) {
+                                    <div class="absolute top-0 left-0 h-full flex align-items-center pl-2 text-xs font-bold text-900 z-0">
+                                        {{ node.saturationPercentage | number:'1.0-0' }}% ({{ (node.memoryCurrent / 1024 / 1024) | number:'1.0-0' }} MB)
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                    </p-card>
+                </div>
+            }
+        </div>
+    }
+</div>
