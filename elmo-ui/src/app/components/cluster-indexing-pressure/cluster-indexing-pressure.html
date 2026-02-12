@@ -67,29 +67,31 @@
                         <div class="mb-4">
                             <div class="text-sm font-medium mb-2">JVM Heap vs Indexing Buffer</div>
 
-                            <!-- JVM Bar -->
-                            <p-progressBar [value]="node.jvmHeapPercentage" [showValue]="false" [style]="{'height': '1.5rem'}" styleClass="mb-1">
-                                <ng-template pTemplate="content">
-                                    <span class="text-xs font-bold text-white pl-2">
+                            <!-- JVM Bar with Overlay Label -->
+                            <div class="relative" style="height: 1.5rem">
+                                <p-progressBar [value]="node.jvmHeapPercentage" [showValue]="false" [style]="{'height': '1.5rem'}"></p-progressBar>
+                                <div class="absolute top-0 left-0 w-full h-full flex align-items-center pl-2">
+                                    <span class="text-xs font-bold" 
+                                          [class.text-white]="node.jvmHeapPercentage > 25" 
+                                          [class.text-900]="node.jvmHeapPercentage <= 25">
                                         {{ node.jvmHeapPercentage | number:'1.0-0' }}% ({{ (node.jvmHeapUsed / 1024 / 1024 / 1024) | number:'1.1-1' }} GB)
                                     </span>
-                                </ng-template>
-                            </p-progressBar>
-
-                            <!-- Indexing Bar -->
-                            <!-- If 0%, force a min-width or use a different display strategy so text is visible -->
-                            <div class="relative w-full h-1.5rem surface-200 border-round overflow-hidden">
-                                <div class="absolute top-0 left-0 h-full flex align-items-center pl-2 text-xs font-bold text-white z-1"
-                                     style="background-color: #6366f1; white-space: nowrap;"
-                                     [style.width.%]="node.saturationPercentage || 1"> <!-- force 1% for visibility or handle 0 logic -->
-                                    {{ node.saturationPercentage | number:'1.0-0' }}% ({{ (node.memoryCurrent / 1024 / 1024) | number:'1.0-0' }} MB)
                                 </div>
-                                <!-- Text fallback if bar is too small -->
-                                @if (node.saturationPercentage < 5) {
-                                    <div class="absolute top-0 left-0 h-full flex align-items-center pl-2 text-xs font-bold text-900 z-0">
+                            </div>
+                            
+                            <!-- Spacing -->
+                            <div style="height: 4px;"></div>
+
+                            <!-- Indexing Bar with Overlay Label -->
+                            <div class="relative" style="height: 1.5rem">
+                                <p-progressBar [value]="node.saturationPercentage" [showValue]="false" color="#6366f1" [style]="{'height': '1.5rem'}"></p-progressBar>
+                                <div class="absolute top-0 left-0 w-full h-full flex align-items-center pl-2">
+                                    <span class="text-xs font-bold" 
+                                          [class.text-white]="node.saturationPercentage > 25" 
+                                          [class.text-900]="node.saturationPercentage <= 25">
                                         {{ node.saturationPercentage | number:'1.0-0' }}% ({{ (node.memoryCurrent / 1024 / 1024) | number:'1.0-0' }} MB)
-                                    </div>
-                                }
+                                    </span>
+                                </div>
                             </div>
                         </div>
 
