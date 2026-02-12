@@ -54,7 +54,13 @@ export class ClusterService {
     this.backend.getClusters().subscribe({
       next: (response) => {
         if (response.success && response.data?.clusters) {
-          this.clustersState.set(response.data.clusters);
+          const clusters = response.data.clusters;
+          this.clustersState.set(clusters);
+
+          // Auto-select if only one cluster exists and none is selected
+          if (clusters.length === 1 && !this.activeClusterUuid()) {
+            this.activeClusterUuid.set(clusters[0].cluster_uuid);
+          }
         }
       },
       error: (err) => console.error('Failed to load clusters for global service', err)
