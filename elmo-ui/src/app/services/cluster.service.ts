@@ -1,5 +1,7 @@
-import { Injectable, signal, computed, inject } from '@angular/core';
+import { Injectable, signal, computed, inject, effect } from '@angular/core';
+import { Router, NavigationEnd } from '@angular/router';
 import { BackendService } from './backend.service';
+import { filter } from 'rxjs';
 
 export interface Cluster {
   cluster_uuid: string;
@@ -16,12 +18,12 @@ export interface Cluster {
 })
 export class ClusterService {
   private backend = inject(BackendService);
+  private router = inject(Router);
 
   // State Signals
   private clustersState = signal<Cluster[]>([]);
   public activeClusterUuid = signal<string | null>(null);
 
-  // Computed / Public Signals
   clusters = this.clustersState.asReadonly();
   
   activeCluster = computed(() => 
@@ -29,7 +31,23 @@ export class ClusterService {
   );
 
   constructor() {
-    this.loadClusters();
+    effect(() => {
+      if (this.backend.isLoggedIn()) {
+        this.loadClusters();
+      } else {
+        this.clustersState.set([]);
+      }
+    });
+
+    // Listen to route changes to sync active cluster from URL (e.g. on refresh)
+    this.router.events.pipe(
+      filter(event => event instanceof NavigationEnd)
+    ).subscribe((event: any) => {
+      const match = event.urlAfterRedirects.match(/\/clusters\/([^\/]+)/);
+      if (match && match[1] && match[1] !== 'add') {
+         this.activeClusterUuid.set(match[1]);
+      }
+    });
   }
 
   loadClusters(): void {
