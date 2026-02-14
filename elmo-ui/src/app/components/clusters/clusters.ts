@@ -6,6 +6,8 @@ import { CardModule } from 'primeng/card';
 import { TagModule } from 'primeng/tag';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TooltipModule } from 'primeng/tooltip';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { ConfirmationService } from 'primeng/api';
 import { BackendService } from '../../services/backend.service';
 import { ClusterService } from '../../services/cluster.service';
 import { ClusterAddComponent } from '../cluster-add/cluster-add';
@@ -31,16 +33,18 @@ export interface Cluster {
     TagModule,
     ProgressSpinnerModule,
     TooltipModule,
-    ClusterAddComponent
+    ClusterAddComponent,
+    ConfirmDialogModule
   ],
+  providers: [ConfirmationService],
   templateUrl: './clusters.html',
   styleUrl: './clusters.scss'
 })
 export class ClustersComponent implements OnInit {
   @ViewChild(ClusterAddComponent) clusterAddDialog!: ClusterAddComponent;
   
-  // Inject ClusterService to keep Toolbar/Sidebar in sync
   private clusterService = inject(ClusterService);
+  private confirmationService = inject(ConfirmationService);
 
   clusters = signal<Cluster[]>([]);
   loading = signal(true);
@@ -55,10 +59,8 @@ export class ClustersComponent implements OnInit {
   ngOnInit(): void {
     this.loadClusters();
     
-    // Check for 'add' action in query params
     this.route.queryParams.subscribe(params => {
       if (params['action'] === 'add') {
-        // Clear the query param and open dialog
         this.router.navigate([], { queryParams: {} });
         setTimeout(() => this.clusterAddDialog.open(), 0);
       }
@@ -101,19 +103,35 @@ export class ClustersComponent implements OnInit {
 
   deleteCluster(cluster: Cluster, event: Event): void {
     event.stopPropagation();
-    this.backend.deleteCluster(cluster.cluster_uuid).subscribe({
-      next: (response) => {
-        if (response.success) {
-          // Refresh local list AND global service
-          this.loadClusters();
-          this.clusterService.loadClusters();
-          
-          // If deleted cluster was active, clear it
-          if (this.clusterService.activeCluster()?.cluster_uuid === cluster.cluster_uuid) {
-            this.clusterService.clearActiveCluster();
-          }
+    
+    this.confirmationService.confirm({
+        target: event.target as EventTarget,
+        message: `Are you sure you want to delete cluster "${cluster.name}"?`,
+        header: 'Delete Cluster',
+        icon: 'pi pi-info-circle',
+        rejectButtonProps: {
+            label: 'Cancel',
+            severity: 'secondary',
+            outlined: true
+        },
+        acceptButtonProps: {
+            label: 'Delete',
+            severity: 'danger'
+        },
+        accept: () => {
+            this.backend.deleteCluster(cluster.cluster_uuid).subscribe({
+                next: (response) => {
+                    if (response.success) {
+                        this.loadClusters();
+                        this.clusterService.loadClusters();
+                        
+                        if (this.clusterService.activeCluster()?.cluster_uuid === cluster.cluster_uuid) {
+                            this.clusterService.clearActiveCluster();
+                        }
+                    }
+                }
+            });
         }
-      }
     });
   }
 

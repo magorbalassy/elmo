@@ -135,3 +135,14 @@
     color: var(--p-red-500);
   }
 }
+
+::ng-deep .p-confirm-dialog .p-dialog-footer {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+
+  button {
+    min-width: 6rem;
+  }
+}
+
