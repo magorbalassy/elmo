@@ -1,0 +1,119 @@
+@if (loading()) {
+  <div class="loading">
+    <mat-spinner></mat-spinner>
+  </div>
+} @else if (error()) {
+  <div class="error-container">
+    <mat-icon class="error-icon">warning</mat-icon>
+    <p>{{ error() }}</p>
+  </div>
+} @else if (health()) {
+  <h2>Cluster Health</h2>
+
+  <div class="detail-grid">
+    <!-- Status Card -->
+    <mat-card>
+      <mat-card-header>
+        <mat-icon matCardAvatar [style.color]="getHealthColor(health().status)">circle</mat-icon>
+        <mat-card-title>Status</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <mat-chip [style.background-color]="getHealthColor(health().status)" class="status-chip">
+          {{ health().status }}
+        </mat-chip>
+        <div class="detail-row">
+          <span class="label">Cluster Name</span>
+          <span class="value">{{ health().cluster_name }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">UUID</span>
+          <span class="value mono">{{ health().cluster_uuid }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Timed Out</span>
+          <span class="value">{{ health().timed_out ? 'Yes' : 'No' }}</span>
+        </div>
+      </mat-card-content>
+    </mat-card>
+
+    <!-- Nodes Card -->
+    <mat-card>
+      <mat-card-header>
+        <mat-icon matCardAvatar>dns</mat-icon>
+        <mat-card-title>Nodes</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <div class="detail-row">
+          <span class="label">Total Nodes</span>
+          <span class="value">{{ health().number_of_nodes }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Data Nodes</span>
+          <span class="value">{{ health().number_of_data_nodes }}</span>
+        </div>
+      </mat-card-content>
+    </mat-card>
+
+    <!-- Shards Card -->
+    <mat-card>
+      <mat-card-header>
+        <mat-icon matCardAvatar>storage</mat-icon>
+        <mat-card-title>Shards</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <div class="shard-bar-label">
+          <span>Active Shards</span>
+          <span>{{ getActivePercent() | number:'1.0-0' }}%</span>
+        </div>
+        <mat-progress-bar mode="determinate" [value]="getActivePercent()"></mat-progress-bar>
+
+        <div class="detail-row">
+          <span class="label">Active</span>
+          <span class="value">{{ health().active_shards }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Primary</span>
+          <span class="value">{{ health().active_primary_shards }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Relocating</span>
+          <span class="value">{{ health().relocating_shards }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Initializing</span>
+          <span class="value">{{ health().initializing_shards }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Unassigned</span>
+          <span class="value" [class.warn]="health().unassigned_shards > 0">{{ health().unassigned_shards }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Delayed Unassigned</span>
+          <span class="value">{{ health().delayed_unassigned_shards }}</span>
+        </div>
+      </mat-card-content>
+    </mat-card>
+
+    <!-- Tasks Card -->
+    <mat-card>
+      <mat-card-header>
+        <mat-icon matCardAvatar>pending_actions</mat-icon>
+        <mat-card-title>Tasks</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <div class="detail-row">
+          <span class="label">Pending Tasks</span>
+          <span class="value" [class.warn]="health().number_of_pending_tasks > 0">{{ health().number_of_pending_tasks }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">In-Flight Fetch</span>
+          <span class="value">{{ health().number_of_in_flight_fetch }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Max Wait (ms)</span>
+          <span class="value">{{ health().task_max_waiting_in_queue_millis }}</span>
+        </div>
+      </mat-card-content>
+    </mat-card>
+  </div>
+}
