@@ -1,0 +1,9 @@
+.warn-icon {
+  color: var(--mat-sys-error);
+  vertical-align: middle;
+  margin-right: 0.5rem;
+}
+
+mat-dialog-actions button {
+  min-width: 6rem;
+}

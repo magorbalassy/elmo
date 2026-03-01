@@ -1,0 +1,81 @@
+@if (loading()) {
+  <div class="loading">
+    <mat-spinner></mat-spinner>
+  </div>
+} @else if (error()) {
+  <div class="error-container">
+    <mat-icon class="error-icon">warning</mat-icon>
+    <p>{{ error() }}</p>
+    <button mat-flat-button (click)="loadClusters()">
+      <mat-icon>refresh</mat-icon>
+      Retry
+    </button>
+  </div>
+} @else if (clusters().length === 0) {
+  <div class="empty-container">
+    <mat-icon class="empty-icon">dns</mat-icon>
+    <h2>No Clusters Configured</h2>
+    <p>Add your first Elasticsearch cluster to get started.</p>
+    <button mat-flat-button color="primary" (click)="addCluster()">
+      <mat-icon>add</mat-icon>
+      Add Cluster
+    </button>
+  </div>
+} @else {
+  <div class="clusters-header">
+    <h2>Clusters</h2>
+    <button mat-flat-button color="primary" (click)="addCluster()">
+      <mat-icon>add</mat-icon>
+      Add Cluster
+    </button>
+  </div>
+
+  <div class="clusters-grid">
+    @for (cluster of clusters(); track cluster.cluster_uuid) {
+      <mat-card class="cluster-card" (click)="viewCluster(cluster)">
+        <mat-card-header>
+          <div class="health-dot" [style.background-color]="getHealthColor(cluster.health)"></div>
+          <mat-card-title>{{ cluster.name || cluster.cluster_name || 'Unnamed' }}</mat-card-title>
+          <button mat-icon-button color="warn" (click)="deleteCluster(cluster, $event)" matTooltip="Delete cluster">
+            <mat-icon>delete</mat-icon>
+          </button>
+        </mat-card-header>
+
+        <mat-card-content>
+          <div class="info-row">
+            <span class="label">Cluster Name:</span>
+            <span class="value">{{ cluster.cluster_name || '-' }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">URL:</span>
+            <span class="value url">{{ cluster.url }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Version:</span>
+            <span class="value">{{ cluster.version || '-' }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Status:</span>
+            <mat-chip [style.background-color]="getStatusColor(cluster.status)" class="status-chip">
+              {{ cluster.status }}
+            </mat-chip>
+          </div>
+          @if (cluster.health) {
+            <div class="info-row">
+              <span class="label">Health:</span>
+              <mat-chip [style.background-color]="getHealthColor(cluster.health)" class="status-chip">
+                {{ cluster.health }}
+              </mat-chip>
+            </div>
+          }
+          @if (cluster.error) {
+            <div class="info-row">
+              <span class="label">Error:</span>
+              <span class="value error-text">{{ cluster.error }}</span>
+            </div>
+          }
+        </mat-card-content>
+      </mat-card>
+    }
+  </div>
+}
