@@ -1,0 +1,94 @@
+<div class="pressure-container">
+  <h2>Indexing Pressure</h2>
+
+  @if (loading()) {
+    <div class="loading">
+      <mat-spinner></mat-spinner>
+    </div>
+  } @else if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+    </div>
+  } @else {
+    <div class="nodes-grid">
+      @for (node of nodes(); track node.name) {
+        <mat-card class="node-card">
+          <!-- Header -->
+          <mat-card-header>
+            <mat-icon matCardAvatar>dns</mat-icon>
+            <mat-card-title>{{ node.name }}</mat-card-title>
+            <mat-card-subtitle>{{ node.ip }}</mat-card-subtitle>
+            @if (node.totalRejections > 0) {
+              <mat-chip class="rejection-chip">{{ node.totalRejections }} rejections</mat-chip>
+            }
+          </mat-card-header>
+
+          <mat-card-content>
+            <!-- Saturation -->
+            <div class="section">
+              <div class="section-header">
+                <span class="label">Saturation</span>
+                <span class="value">{{ node.saturationPercentage | number:'1.0-1' }}%</span>
+              </div>
+              <mat-progress-bar
+                mode="determinate"
+                [value]="node.saturationPercentage"
+                [color]="getSaturationColor(node.saturationPercentage)">
+              </mat-progress-bar>
+              <div class="section-detail">
+                {{ formatBytes(node.memoryCurrent) }} / {{ formatBytes(node.memoryLimit) }}
+              </div>
+            </div>
+
+            <!-- Pressure Distribution -->
+            <div class="section">
+              <div class="section-header">
+                <span class="label">Pressure Distribution</span>
+              </div>
+              @if ((node.coordinating + node.primary + node.replica) === 0) {
+                <div class="idle-label">No active indexing pressure (Idle)</div>
+              } @else {
+                <div class="pressure-bar">
+                  <div class="pressure-segment coordinating"
+                       [style.width.%]="(node.coordinating / getPressureMax(node)) * 100"
+                       matTooltip="Coordinating: {{ formatBytes(node.coordinating) }}">
+                  </div>
+                  <div class="pressure-segment primary-seg"
+                       [style.width.%]="(node.primary / getPressureMax(node)) * 100"
+                       matTooltip="Primary: {{ formatBytes(node.primary) }}">
+                  </div>
+                  <div class="pressure-segment replica"
+                       [style.width.%]="(node.replica / getPressureMax(node)) * 100"
+                       matTooltip="Replica: {{ formatBytes(node.replica) }}">
+                  </div>
+                </div>
+                <div class="pressure-legend">
+                  <span class="legend-item"><span class="dot coordinating"></span> Coordinating</span>
+                  <span class="legend-item"><span class="dot primary-seg"></span> Primary</span>
+                  <span class="legend-item"><span class="dot replica"></span> Replica</span>
+                </div>
+              }
+            </div>
+
+            <!-- JVM Heap -->
+            <div class="section">
+              <div class="section-header">
+                <span class="label">JVM Heap</span>
+                <span class="value">{{ node.jvmHeapPercentage | number:'1.0-0' }}%</span>
+              </div>
+              <mat-progress-bar
+                mode="determinate"
+                [value]="node.jvmHeapPercentage"
+                [color]="node.jvmHeapPercentage > 85 ? 'warn' : 'primary'">
+              </mat-progress-bar>
+              <div class="section-detail">
+                {{ formatBytes(node.jvmHeapUsed) }} / {{ formatBytes(node.jvmHeapMax) }}
+              </div>
+            </div>
+          </mat-card-content>
+        </mat-card>
+      }
+    </div>
+  }
+</div>

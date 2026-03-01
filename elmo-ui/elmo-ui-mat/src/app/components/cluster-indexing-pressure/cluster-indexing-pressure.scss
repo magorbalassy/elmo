@@ -1,0 +1,139 @@
+.pressure-container {
+  padding: 0.5rem;
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 50vh;
+}
+
+.error-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 50vh;
+  color: var(--mat-sys-on-surface-variant);
+
+  .error-icon {
+    font-size: 3rem;
+    height: 3rem;
+    width: 3rem;
+    color: var(--mat-sys-error);
+  }
+}
+
+.nodes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1.5rem;
+}
+
+.node-card {
+  .rejection-chip {
+    background: var(--mat-sys-error);
+    color: var(--mat-sys-on-error);
+    font-size: 0.75rem;
+    margin-left: auto;
+  }
+}
+
+.section {
+  margin-bottom: 1.25rem;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+
+  .label {
+    font-weight: 500;
+    font-size: 0.875rem;
+  }
+
+  .value {
+    font-weight: 600;
+    font-size: 0.875rem;
+  }
+}
+
+.section-detail {
+  font-size: 0.75rem;
+  color: var(--mat-sys-on-surface-variant);
+  margin-top: 0.25rem;
+}
+
+.idle-label {
+  background: var(--mat-sys-surface-variant);
+  padding: 0.5rem;
+  border-radius: 4px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// Stacked pressure bar
+.pressure-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--mat-sys-surface-variant);
+}
+
+.pressure-segment {
+  height: 100%;
+  transition: width 0.3s ease;
+
+  &.coordinating {
+    background: #3b82f6;
+  }
+
+  &.primary-seg {
+    background: #f97316;
+  }
+
+  &.replica {
+    background: #a855f7;
+  }
+}
+
+.pressure-legend {
+  display: flex;
+  gap: 1rem;
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+
+  &.coordinating {
+    background: #3b82f6;
+  }
+
+  &.primary-seg {
+    background: #f97316;
+  }
+
+  &.replica {
+    background: #a855f7;
+  }
+}
