@@ -1,0 +1,25 @@
+mat-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.title {
+  font-weight: bold;
+  font-size: 1.25rem;
+  margin-right: 1rem;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.cluster-select {
+  width: 250px;
+  margin-bottom: -1.25em; // compensate for mat-form-field subscript space
+}
+
+.username {
+  font-size: 0.875rem;
+  margin-right: 0.5rem;
+}

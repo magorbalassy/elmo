@@ -1,0 +1,32 @@
+<mat-toolbar>
+  <!-- App Title -->
+  <span class="title">ELMO</span>
+
+  <!-- Cluster Selector -->
+  @if (backend.isLoggedIn()) {
+    <mat-form-field appearance="outline" class="cluster-select">
+      <mat-label>Select Cluster</mat-label>
+      <mat-select [value]="clusterService.activeClusterUuid()" (selectionChange)="onClusterChange($event.value)">
+        @for (cluster of clusterService.clusters(); track cluster.cluster_uuid) {
+          <mat-option [value]="cluster.cluster_uuid">{{ cluster.name }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  }
+
+  <!-- Spacer -->
+  <span class="spacer"></span>
+
+  <!-- Dark Mode Toggle -->
+  <button mat-icon-button (click)="themeService.toggle()" matTooltip="Toggle dark mode">
+    <mat-icon>{{ themeService.isDark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
+  </button>
+
+  <!-- User + Logout -->
+  @if (backend.isLoggedIn()) {
+    <span class="username">{{ backend.currentUser()?.username }}</span>
+    <button mat-icon-button (click)="logout()" matTooltip="Logout">
+      <mat-icon>logout</mat-icon>
+    </button>
+  }
+</mat-toolbar>

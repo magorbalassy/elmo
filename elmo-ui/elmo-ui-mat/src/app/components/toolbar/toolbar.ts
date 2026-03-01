@@ -1,0 +1,48 @@
+import { Component, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { Router } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { MatToolbarModule } from '@angular/material/toolbar';
+import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
+import { MatSelectModule } from '@angular/material/select';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { BackendService } from '../../services/backend';
+import { ClusterService } from '../../services/cluster';
+import { ThemeService } from '../../services/theme';
+
+@Component({
+  selector: 'app-toolbar',
+  standalone: true,
+  imports: [
+    CommonModule,
+    FormsModule,
+    MatToolbarModule,
+    MatButtonModule,
+    MatIconModule,
+    MatSelectModule,
+    MatFormFieldModule,
+    MatTooltipModule
+  ],
+  templateUrl: './toolbar.html',
+  styleUrl: './toolbar.scss'
+})
+export class ToolbarComponent {
+  backend = inject(BackendService);
+  clusterService = inject(ClusterService);
+  themeService = inject(ThemeService);
+  private router = inject(Router);
+
+  onClusterChange(uuid: string): void {
+    this.clusterService.setActiveCluster(uuid);
+    this.router.navigate(['/clusters', uuid, 'health']);
+  }
+
+  logout(): void {
+    this.backend.logout().subscribe(() => {
+      this.clusterService.clearActiveCluster();
+      this.router.navigate(['/login']);
+    });
+  }
+}

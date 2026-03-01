@@ -1,0 +1,53 @@
+import { Component, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { Router, RouterModule } from '@angular/router';
+import { MatListModule } from '@angular/material/list';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { ClusterService } from '../../services/cluster';
+import { BackendService } from '../../services/backend';
+
+interface NavItem {
+  label: string;
+  icon: string;
+  route: string;
+}
+
+@Component({
+  selector: 'app-sidebar',
+  standalone: true,
+  imports: [
+    CommonModule,
+    RouterModule,
+    MatListModule,
+    MatIconModule,
+    MatTooltipModule
+  ],
+  templateUrl: './sidebar.html',
+  styleUrl: './sidebar.scss'
+})
+export class SidebarComponent {
+  clusterService = inject(ClusterService);
+  backend = inject(BackendService);
+  private router = inject(Router);
+
+  topNav: NavItem[] = [
+    { label: 'Clusters', icon: 'dns', route: '/clusters' }
+  ];
+
+  clusterNav: NavItem[] = [
+    { label: 'Health', icon: 'monitor_heart', route: 'health' },
+    { label: 'Indexing Pressure', icon: 'speed', route: 'indexing-pressure' }
+  ];
+
+  navigate(item: NavItem): void {
+    this.router.navigate([item.route]);
+  }
+
+  navigateCluster(item: NavItem): void {
+    const uuid = this.clusterService.activeClusterUuid();
+    if (uuid) {
+      this.router.navigate(['/clusters', uuid, item.route]);
+    }
+  }
+}
