@@ -1,0 +1,35 @@
+<h2 mat-dialog-title>
+  <mat-icon class="title-icon">add_circle</mat-icon>
+  Add Cluster
+</h2>
+
+<mat-dialog-content>
+  @if (error()) {
+    <div class="error">{{ error() }}</div>
+  }
+
+  <div class="form">
+    <mat-form-field appearance="outline">
+      <mat-label>Cluster Name</mat-label>
+      <input matInput [(ngModel)]="name" placeholder="e.g. Production" />
+      <mat-icon matPrefix>label</mat-icon>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Cluster URL</mat-label>
+      <input matInput [(ngModel)]="url" placeholder="e.g. https://es-cluster:9200" />
+      <mat-icon matPrefix>link</mat-icon>
+    </mat-form-field>
+  </div>
+</mat-dialog-content>
+
+<mat-dialog-actions align="center">
+  <button mat-stroked-button (click)="cancel()" [disabled]="loading()">Cancel</button>
+  <button mat-flat-button color="primary" (click)="save()" [disabled]="loading() || !name || !url">
+    @if (loading()) {
+      <mat-spinner diameter="20"></mat-spinner>
+    } @else {
+      Add
+    }
+  </button>
+</mat-dialog-actions>

@@ -1,0 +1,27 @@
+.title-icon {
+  vertical-align: middle;
+  margin-right: 0.5rem;
+  color: var(--mat-sys-primary);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 350px;
+
+  mat-form-field {
+    width: 100%;
+  }
+}
+
+.error {
+  color: var(--mat-sys-error);
+  text-align: center;
+  font-size: 0.875rem;
+  margin-bottom: 1rem;
+}
+
+mat-dialog-actions button {
+  min-width: 6rem;
+}
