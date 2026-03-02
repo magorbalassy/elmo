@@ -2,6 +2,20 @@ mat-toolbar {
   display: flex;
   align-items: center;
   gap: 1rem;
+  background-color: var(--mat-sys-primary) !important;
+  color: var(--mat-sys-on-primary) !important;
+
+  // ensure icons and buttons inside toolbar inherit color
+  mat-icon,
+  button,
+  span {
+    color: var(--mat-sys-on-primary);
+  }
+
+  // mat-select cluster picker
+  mat-select {
+    color: var(--mat-sys-on-primary);
+  }
 }
 
 .title {

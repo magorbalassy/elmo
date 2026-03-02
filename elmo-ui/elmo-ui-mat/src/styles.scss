@@ -1,6 +1,8 @@
 /* You can add global styles to this file, and also import other style files */
 @use '@angular/material' as mat;
 
+@include mat.core();
+
 html {
   @include mat.theme((
     color: (
@@ -8,7 +10,12 @@ html {
       primary: mat.$cyan-palette,
       tertiary: mat.$orange-palette,
     ),
+    typography: Roboto,
+    density: 0,
   ));
+
+  background-color: var(--mat-sys-background);
+  color: var(--mat-sys-on-background);
 }
 
 html.dark {
@@ -18,10 +25,22 @@ html.dark {
       primary: mat.$cyan-palette,
       tertiary: mat.$orange-palette,
     ),
+    typography: Roboto,
+    density: 0,
   ));
+
+  background-color: var(--mat-sys-background);
+  color: var(--mat-sys-on-background);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
+  padding: 0;
   font-family: Roboto, "Helvetica Neue", sans-serif;
+  background-color: var(--mat-sys-background);
+  color: var(--mat-sys-on-background);
 }
