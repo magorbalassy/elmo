@@ -1,120 +1,161 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, isDevMode, signal, computed } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, tap } from 'rxjs';
+import { Observable, tap, catchError, throwError, map } from 'rxjs';
 
 export interface User {
   username: string;
+  name?: string;
+  email?: string;
+  groups?: string[];
 }
 
 export interface LoginResponse {
   success: boolean;
   user?: User;
+  token?: string;
   error?: string;
 }
 
 export interface StandardResponse {
   success: boolean;
+  message?: string;
   data?: any;
   error?: string;
 }
 
 export interface ClusterConfig {
-  cluster_uuid: string;
-  name: string;
+  name?: string;
   url: string;
-  status: string;
+  username?: string;
+  password?: string;
+  api_key?: string;
+  cert_file?: string;
+  key_file?: string;
+  verify_certs: boolean;
 }
 
 @Injectable({
   providedIn: 'root'
 })
 export class BackendService {
-  private apiUrl = 'http://localhost:5000';
+  private baseUrl = isDevMode() ? 'http://192.0.2.5:8000/api' : '/api';
 
-  currentUser = signal<User | null>(null);
-  isLoggedIn = signal(false);
+  private token = signal<string | null>(localStorage.getItem('token'));
+  currentUser = signal<User | null>(
+    localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user') as string) : null
+  );
+
+  // computed instead of plain signal so it reacts to currentUser changes
+  isLoggedIn = computed(() => this.currentUser() !== null);
 
   constructor(private http: HttpClient) {}
 
-  private getHeaders(): HttpHeaders {
-    return new HttpHeaders({ 'Content-Type': 'application/json' });
+  private getHeaders(includeAuth = true): HttpHeaders {
+    let headers = new HttpHeaders({ 'Content-Type': 'application/json' });
+    const token = this.token();
+    if (includeAuth && token) {
+      headers = headers.set('Authorization', `Bearer ${token}`);
+    }
+    return headers;
+  }
+
+  private clearSession(): void {
+    this.token.set(null);
+    this.currentUser.set(null);
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+  }
+
+  private handleError(error: any): Observable<never> {
+    if (error?.status === 401) {
+      this.clearSession();
+    }
+    return throwError(() => error);
   }
 
   login(username: string, password: string): Observable<LoginResponse> {
+    console.log('Fucking login clicked')
     return this.http.post<LoginResponse>(
-      `${this.apiUrl}/api/login`,
+      `${this.baseUrl}/login`,
       { username, password },
-      { headers: this.getHeaders(), withCredentials: true }
+      { headers: this.getHeaders(false) }
     ).pipe(
       tap(response => {
-        if (response.success && response.user) {
+        if (response.success && response.user && response.token) {
+          this.token.set(response.token);
           this.currentUser.set(response.user);
-          this.isLoggedIn.set(true);
+          localStorage.setItem('token', response.token);
+          localStorage.setItem('user', JSON.stringify(response.user));
         }
-      })
+      }),
+      catchError(err => this.handleError(err))
     );
   }
 
-  logout(): Observable<any> {
-    return this.http.post(
-      `${this.apiUrl}/api/logout`,
+  logout(): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(
+      `${this.baseUrl}/logout`,
       {},
-      { headers: this.getHeaders(), withCredentials: true }
+      { headers: this.getHeaders() }
     ).pipe(
-      tap(() => {
-        this.currentUser.set(null);
-        this.isLoggedIn.set(false);
-      })
+      tap(() => this.clearSession()),
+      catchError(err => this.handleError(err))
     );
   }
 
   checkSession(): Observable<LoginResponse> {
-    return this.http.get<LoginResponse>(
-      `${this.apiUrl}/api/check-session`,
-      { headers: this.getHeaders(), withCredentials: true }
+    return this.http.get<StandardResponse>(
+      `${this.baseUrl}/me`,
+      { headers: this.getHeaders() }
     ).pipe(
+      map(res => ({
+        success: res.success,
+        user: res.data as User,
+        error: res.error
+      })),
       tap(response => {
         if (response.success && response.user) {
           this.currentUser.set(response.user);
-          this.isLoggedIn.set(true);
+          localStorage.setItem('user', JSON.stringify(response.user));
         }
-      })
+      }),
+      catchError(err => this.handleError(err))
     );
   }
 
   getClusters(): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(
-      `${this.apiUrl}/api/clusters`,
-      { headers: this.getHeaders(), withCredentials: true }
-    );
+      `${this.baseUrl}/clusters`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
   }
 
   addCluster(name: string, url: string): Observable<StandardResponse> {
     return this.http.post<StandardResponse>(
-      `${this.apiUrl}/api/clusters`,
-      { name, url },
-      { headers: this.getHeaders(), withCredentials: true }
-    );
+      `${this.baseUrl}/clusters`,
+      { name, url, verify_certs: true },
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
   }
 
   deleteCluster(uuid: string): Observable<StandardResponse> {
     return this.http.delete<StandardResponse>(
-      `${this.apiUrl}/api/clusters/${uuid}`,
-      { headers: this.getHeaders(), withCredentials: true }
-    );
+      `${this.baseUrl}/clusters/${uuid}`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
   }
 
   getClusterHealth(uuid: string): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(
-      `${this.apiUrl}/api/clusters/${uuid}/health`,
-      { headers: this.getHeaders(), withCredentials: true }
-    );
+      `${this.baseUrl}/clusters/${uuid}/health`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
   }
 
   getClusterIndexingPressure(uuid: string): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(
-      `${this.apiUrl}/api/clusters/${uuid}/indexing-pressure`,
-      { headers: this.getHeaders(), withCredentials: true }
-    );
+      `${this.baseUrl}/clusters/${uuid}/nodes/stats?metric=indexing_pressure,jvm`,
+      { headers: this.getHeaders() }
+    ).pipe(catchError(err => this.handleError(err)));
   }
 }

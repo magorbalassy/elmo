@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, signal, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -27,13 +27,17 @@ import { BackendService } from '../../services/backend';
   styleUrl: './login.scss'
 })
 export class LoginComponent {
+  private backend = inject(BackendService);
+  private router = inject(Router);
+  private cdr = inject(ChangeDetectorRef);
+
   username = '';
   password = '';
   hidePassword = true;
   loading = signal(false);
   error = signal('');
 
-  constructor(private backend: BackendService, private router: Router) {
+  constructor() {
     if (this.backend.isLoggedIn()) {
       this.router.navigate(['/clusters']);
     }
@@ -50,11 +54,13 @@ export class LoginComponent {
           this.router.navigate(['/clusters']);
         } else {
           this.error.set(response.error || 'Login failed');
+          this.cdr.markForCheck();
         }
       },
       error: () => {
         this.loading.set(false);
         this.error.set('Failed to connect to server');
+        this.cdr.markForCheck();
       }
     });
   }

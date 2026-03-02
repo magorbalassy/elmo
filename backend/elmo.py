@@ -128,8 +128,7 @@ api_router = APIRouter(prefix="/api")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:4200",
-        "http://192.0.2.5:4200",
+        "*",
     ],
     allow_credentials=True,
     allow_methods=["*"],
