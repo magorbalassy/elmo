@@ -2,10 +2,10 @@
 FROM node:20-alpine AS frontend-builder
 WORKDIR /app/ui
 # Copy frontend deps
-COPY elmo-ui/package*.json ./
+COPY elmo-ui-mat/package*.json ./
 RUN npm ci
 # Copy source and build
-COPY elmo-ui/ .
+COPY elmo-ui-mat/ .
 # Adjust output path if your regular build uses a different subfolder
 RUN npm run build -- --configuration production
 
@@ -21,9 +21,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ .
 
 # Copy Compiled Frontend from Stage 1
-# Note: Angular 17+ often builds to dist/project-name/browser. 
-# Adjust 'elmo-ui/browser' if your version builds straight to dist/elmo-ui.
-COPY --from=frontend-builder /app/ui/dist/elmo-ui/browser ./ui
+# Note: Angular 17+ often builds to dist/project-name/browser.
+# Adjust 'elmo-ui-mat/browser' if your version builds straight to dist/elmo-ui-mat.
+COPY --from=frontend-builder /app/ui/dist/elmo-ui-mat/browser ./ui
 
 # Expose port (internal container port)
 EXPOSE 8000

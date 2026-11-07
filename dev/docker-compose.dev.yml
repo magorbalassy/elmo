@@ -8,9 +8,9 @@ services:
     container_name: elmo-ui-dev
     working_dir: /workspace
     volumes:
-      - ./elmo-ui:/workspace
+      - ../elmo-ui-mat:/workspace
       - /workspace/node_modules
-      - ./backend:/backend
+      - ../backend:/backend
     ports:
       - "4200:4200"
       - "9876:9876"
