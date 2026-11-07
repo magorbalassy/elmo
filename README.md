@@ -1,7 +1,13 @@
 # Elmo
 
-Tool to view stats from Elastic clusters, manage tasks.
+Tool to view stats from Elastic clusters, view tasks kinda like in a task-manager way.  
+For now it is read-only: a task viewer (no actions on tasks yet), and maybe we can correlate some tasks to hot threads on the nodes.  
+Planned items are marked with *(planned)*, see [ROADMAP.md](ROADMAP.md) for the plan and order.  
+Display perf metrics, ingest stats, indexing pressure, system metrics, jvm stats etc. We could have some system metrics overview as well like this: https://github.com/acidvegas/elastop
 The backend and frontend will be containerized.
+Metrics are collected by our own collector in the backend, which polls Elasticsearch and prepares (parses/transforms/aggregates) the data for the visualizations *(planned)*. [elasticsearch_exporter](https://github.com/prometheus-community/elasticsearch_exporter) stays an option.
+The UI could be similar to ECE , where we can check / manage several clusters.
+Discovery and management for Elastic clusters on Kubernetes (ECK) as well - to be kinda like a UI for those.
 
 # Description
 
@@ -21,23 +27,24 @@ Python backend with several components:
 ### Elastic cluster class
 
 This class takes Elastic cluster connection details and initializes an Elastic client. Provides an interface to query Elastic endpoints. Initially will be able to query health endpoints, node stats, tasks. Will use high and low level API calls.
-Will detect, with low level API call, the Elasticsearch version and use the appropriate client.
-Client can connect to Elasticsearch with mTLS, API key or user/password. Https connection is possible without verification, or with custom CAs.
+Targets Elasticsearch 9 first, using the official elasticsearch-py 9 client. Support for 8 comes later, 7 maybe later; version-specific response handling will be kept in a small per-version layer *(planned)*.
+The class can connect to Elasticsearch with mTLS, API key or user/password. Https connection is possible without verification, or with custom CAs. Exposing these options in the API/UI is *(planned)* - currently only URL and name can be set.
 
 ### LDAP Authenticator class
 
 Thiss class will provide a method to authenticate against an LDAP server and to obtain the user groups.
-The obtained groups can be then used to authorize users.
+The obtained groups can be then used to authorize users, with `viewer` and `admin` roles at the beginning.  
+The class exists, but it is not yet used by the login *(planned)*.
 
 ### Backend using FastAPI
 
 This contains the main logic to interact with Elasticsearch clusters, and serve as a backend for the Angular frontend. 
-The backend interacts with Elastic cluster using synchronous HTTPS calls, while the frontend is served using async calls.
+The backend interacts with Elastic clusters using async calls (`AsyncElasticsearch`), so a slow or unreachable cluster does not block other requests *(planned - currently synchronous calls)*. The frontend is served using async calls.
 The compiled Angular frontend is served by this backend as well.
-The endpoints are protected and can be accessed by authenticated users. The authentication providers are local (json), local (sqlite), ldap. Default user is local (json) and username/pwd is admin/admin.
+The endpoints are protected and can be accessed by authenticated users. The authentication providers are local (json), local (sqlite) *(planned)*, ldap *(planned)*. Default user is local (json) and username/pwd is admin/admin.
 The responses of this API have a standard format, defined by a model.
 
-Users can add, modify and delete Elasticsearch clusters. The credentials are stored encrypted using an application encryption key, which is defined with an environment variable.  
+Users can add and delete Elasticsearch clusters, modify is *(planned)*. The credentials will be stored encrypted using an application encryption key, which is defined with an environment variable *(planned - currently stored in plain text)*.  
 
 ### Models
 
@@ -45,11 +52,13 @@ Contains the model definitions.
 
 ## UI
 
-A description of the UI functionalities.
+A description of the UI functionalities. 
+The backend is providing the data for the UI with the corresponding API calls.
 
 ### Login page
 
 The entry / user landing point when unauthenticated.
+Passwords are stored hashed (not encrypted, they cannot be decrypted) in the backend. Currently in a JSON file, Sqlite DB is *(planned)*.
 
 ### Clusters page
 
@@ -57,7 +66,8 @@ The home page when opening the app and authenticated, contains cards with the ad
 
 ### Cluster health page
 
-This will contain card with the cluster health and cards with nodes with various information.
+This will contain card with the cluster health and cards with nodes with various information.  
+Currently the Material UI shows the `_cluster/health` data; the OS/JVM summary and the node tiles exist in the old PrimeNG UI and porting them is *(planned)*.
 Cluster health means:
 - health data from `GET _cluster/health`
 - Average OS metrics data from `GET _nodes/stats/os` (cpu load, memory usage)
@@ -76,3 +86,65 @@ The tiles per node will contain other details, like:
 - CPU load on node (1,5,15 mins), memory and swap info
 - disk usage / available in GB and percentage
 - JVM heap usage 
+
+### Indexing pressure component
+
+This is a great metric to monitor because **Indexing Pressure** is usually the "Canary in the coal mine" for write-heavy clusters. It tells you if your nodes are struggling to keep up with ingestion before they actually crash or start rejecting data.
+
+Here is a breakdown of the derived metrics and how to visualize them, moving from simple status checks to deep analysis.
+
+#### 1. The Saturation Score (Criticality: High)
+This is the most direct indicator of health. Elasticsearch has a hard limit (usually 10% of total JVM Heap) dedicated to indexing buffers. If this fills up, you get `429 Too Many Requests`.
+
+*   **Formula:** `current.all_in_bytes` / `limit_in_bytes` * 100
+*   **Result:** A percentage (e.g., 65%).
+*   **UI Idea:** A circular gauge or progress bar.
+    *   **Green:** < 50%
+    *   **Yellow:** 50-75% (Warning: Node is busy)
+    *   **Red:** > 75% (Danger: Rejections imminent)
+
+#### 2. The Bottleneck Detector (Coordinating vs. Primary vs. Replica)
+The JSON breaks pressure down into three stages. Comparing these tells you **where** the problem is:
+
+*   **High Coordinating Pressure** (`current.coordinating_in_bytes`):
+    *   *Meaning:* This node is receiving the web request but waiting to distribute data to other nodes.
+    *   *Diagnosis:* You are sending too much bulk data specifically to *this* node (Load balancing issue) or the cluster is generally slow.
+*   **High Primary Pressure** (`current.primary_in_bytes`):
+    *   *Meaning:* The node is struggling to write to its *own* shards.
+    *   *Diagnosis:* **Local Disk I/O is slow**, CPU is saturated, or mappings are too complex (nested fields, heavy analyzers).
+*   **High Replica Pressure** (`current.replica_in_bytes`):
+    *   *Meaning:* The node is waiting for *other* nodes to acknowledge writes.
+    *   *Diagnosis:* **Network latency** is high, or the *other* nodes in the cluster are slow.
+
+*   **UI Idea:** A **Stacked Bar Chart** showing the distribution of the 3 types relative to the total used.
+
+#### 3. Rejection Rate (The "Data Loss" Metric)
+The `total` section contains rejection counters. Since these are cumulative numbers, you want to calculate the **Rate of Change**.
+
+*   **Formula:** `(Current Rejections - Previous Rejections) / Time Delta`
+*   **Metrics:** `coordinating_rejections`, `primary_rejections`, `replica_rejections`.
+*   **UI Idea:** A specialized "Error Rate" sparkline. If this is anything other than 0, the node needs a big red warning badge.
+
+#### 4. Integration with JVM Heap (The specific question you asked)
+You noticed `limit_in_bytes` (429MB) is roughly 10% of `ml.max_jvm_size` (4GB).
+
+Combining these is powerful for context:
+
+*   **The "Double Donut" or Layered Bar:**
+    1.  **Outer Layer (Total JVM):** Shows Total Heap Used vs Free.
+    2.  **Inner Layer (Indexing Buffer):** Shows specifically the Indexing Pressure Used vs the Indexing Limit.
+*   **Why this matters:**
+    *   If **Total Heap** is high (90%) but **Indexing Pressure** is low (5%): Your memory usage comes from **Queries/Search** (Fielddata, Cache) or simply having too many shards.
+    *   If **Total Heap** is moderate (50%) but **Indexing Pressure** is high (95%): Your node is healthy, but your ingestion rate is too aggressive for the configuration.
+
+#### Summary of proposed UI logic
+When we build the UI module, we should calculate:
+
+1.  **Pressure %**: `(all_in_bytes / limit_in_bytes) * 100`
+2.  **Role %**:
+    *   `Coordinating %`
+    *   `Primary %`
+    *   `Replica %`
+3.  **Accumulated Rejections**: Since page load (Diff of `total.all_rejections`).
+
+This would look great as a "Writer Performance" card in the Cluster Details > Nodes section.
