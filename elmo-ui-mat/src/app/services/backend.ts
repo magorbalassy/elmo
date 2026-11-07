@@ -1,6 +1,6 @@
-import { Injectable, isDevMode, signal, computed } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, tap, catchError, throwError, map } from 'rxjs';
+import { Injectable, signal, computed } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable, tap, map } from 'rxjs';
 
 export interface User {
   username: string;
@@ -34,11 +34,13 @@ export interface ClusterConfig {
   verify_certs: boolean;
 }
 
+// Auth header and 401 handling are done in auth/auth-interceptor.ts
 @Injectable({
   providedIn: 'root'
 })
 export class BackendService {
-  private baseUrl = isDevMode() ? 'http://192.0.2.5:8000/api' : '/api';
+  // Relative URL: served by the backend in production, proxied by the dev server (proxy.conf.mjs) in development
+  private baseUrl = '/api';
 
   private token = signal<string | null>(localStorage.getItem('token'));
   currentUser = signal<User | null>(
@@ -50,36 +52,19 @@ export class BackendService {
 
   constructor(private http: HttpClient) {}
 
-  private getHeaders(includeAuth = true): HttpHeaders {
-    let headers = new HttpHeaders({ 'Content-Type': 'application/json' });
-    const token = this.token();
-    if (includeAuth && token) {
-      headers = headers.set('Authorization', `Bearer ${token}`);
-    }
-    return headers;
+  getToken(): string | null {
+    return this.token();
   }
 
-  private clearSession(): void {
+  clearSession(): void {
     this.token.set(null);
     this.currentUser.set(null);
     localStorage.removeItem('token');
     localStorage.removeItem('user');
   }
 
-  private handleError(error: any): Observable<never> {
-    if (error?.status === 401) {
-      this.clearSession();
-    }
-    return throwError(() => error);
-  }
-
   login(username: string, password: string): Observable<LoginResponse> {
-    console.log('Fucking login clicked')
-    return this.http.post<LoginResponse>(
-      `${this.baseUrl}/login`,
-      { username, password },
-      { headers: this.getHeaders(false) }
-    ).pipe(
+    return this.http.post<LoginResponse>(`${this.baseUrl}/login`, { username, password }).pipe(
       tap(response => {
         if (response.success && response.user && response.token) {
           this.token.set(response.token);
@@ -87,27 +72,18 @@ export class BackendService {
           localStorage.setItem('token', response.token);
           localStorage.setItem('user', JSON.stringify(response.user));
         }
-      }),
-      catchError(err => this.handleError(err))
+      })
     );
   }
 
   logout(): Observable<StandardResponse> {
-    return this.http.post<StandardResponse>(
-      `${this.baseUrl}/logout`,
-      {},
-      { headers: this.getHeaders() }
-    ).pipe(
-      tap(() => this.clearSession()),
-      catchError(err => this.handleError(err))
+    return this.http.post<StandardResponse>(`${this.baseUrl}/logout`, {}).pipe(
+      tap(() => this.clearSession())
     );
   }
 
   checkSession(): Observable<LoginResponse> {
-    return this.http.get<StandardResponse>(
-      `${this.baseUrl}/me`,
-      { headers: this.getHeaders() }
-    ).pipe(
+    return this.http.get<StandardResponse>(`${this.baseUrl}/me`).pipe(
       map(res => ({
         success: res.success,
         user: res.data as User,
@@ -118,44 +94,29 @@ export class BackendService {
           this.currentUser.set(response.user);
           localStorage.setItem('user', JSON.stringify(response.user));
         }
-      }),
-      catchError(err => this.handleError(err))
+      })
     );
   }
 
   getClusters(): Observable<StandardResponse> {
-    return this.http.get<StandardResponse>(
-      `${this.baseUrl}/clusters`,
-      { headers: this.getHeaders() }
-    ).pipe(catchError(err => this.handleError(err)));
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters`);
   }
 
   addCluster(name: string, url: string): Observable<StandardResponse> {
-    return this.http.post<StandardResponse>(
-      `${this.baseUrl}/clusters`,
-      { name, url, verify_certs: true },
-      { headers: this.getHeaders() }
-    ).pipe(catchError(err => this.handleError(err)));
+    return this.http.post<StandardResponse>(`${this.baseUrl}/clusters`, { name, url, verify_certs: true });
   }
 
   deleteCluster(uuid: string): Observable<StandardResponse> {
-    return this.http.delete<StandardResponse>(
-      `${this.baseUrl}/clusters/${uuid}`,
-      { headers: this.getHeaders() }
-    ).pipe(catchError(err => this.handleError(err)));
+    return this.http.delete<StandardResponse>(`${this.baseUrl}/clusters/${uuid}`);
   }
 
   getClusterHealth(uuid: string): Observable<StandardResponse> {
-    return this.http.get<StandardResponse>(
-      `${this.baseUrl}/clusters/${uuid}/health`,
-      { headers: this.getHeaders() }
-    ).pipe(catchError(err => this.handleError(err)));
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/health`);
   }
 
   getClusterIndexingPressure(uuid: string): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(
-      `${this.baseUrl}/clusters/${uuid}/nodes/stats?metric=indexing_pressure,jvm`,
-      { headers: this.getHeaders() }
-    ).pipe(catchError(err => this.handleError(err)));
+      `${this.baseUrl}/clusters/${uuid}/nodes/stats?metric=indexing_pressure,jvm`
+    );
   }
 }
