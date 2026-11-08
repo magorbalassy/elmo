@@ -1,17 +1,19 @@
 # Class with high level API interface for Elasticsearch clusters
-# Uses official elasticsearch-py client
+# Uses the official elasticsearch-py 9.x async client (Elasticsearch 9 first, 8 later)
 
+import asyncio
+import logging
 import os
 from typing import Optional, Union, Tuple, Dict, Any, List
-from elasticsearch import Elasticsearch
-import logging
-import urllib3
-import requests
 
-# Suppress SSL warnings when verify_certs=False
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+from elasticsearch import AsyncElasticsearch
 
 logger = logging.getLogger(__name__)
+
+
+def _body(response: Any) -> Any:
+    """Convert ObjectApiResponse/ListApiResponse to plain dict/list for Pydantic serialization."""
+    return response.body if hasattr(response, "body") else response
 
 
 class ElasticCluster:
@@ -36,8 +38,8 @@ class ElasticCluster:
         timeout: int = 30
     ):
         """
-        Initialize Elasticsearch cluster client.
-        Auto-detects cluster version and configures client accordingly.
+        Initialize the async Elasticsearch client. No network call is made here,
+        call `await connect()` to fetch cluster info (version, name, uuid).
 
         Auth options (mutually exclusive, first match wins):
         - username + password  -> basic auth
@@ -51,42 +53,22 @@ class ElasticCluster:
         - ca_certs="/path/to/ca.pem": custom CA bundle
         """
 
-        self.url = url.rstrip("/")
-        self.node_ids = []
-        # RESTORED: original attribute names
+        self.url = url.strip().rstrip("/")
         self.version: Optional[str] = None
         self.major_version: Optional[int] = None
         self.cluster_name: Optional[str] = None
+        self.cluster_uuid: Optional[str] = None
 
-        # Store auth/ssl params for version detection
-        self._username = username
-        self._password = password
-        self._api_key = api_key
-        self._bearer_token = bearer_token
-        self._verify_certs = verify_certs
-        self._ca_certs = ca_certs
-        self._client_cert = client_cert
-        self._client_key = client_key
-        self._ssl_show_warn = ssl_show_warn
-        self._timeout = timeout
-
-        # Detect cluster version first
-        self._detect_cluster_version()
-
-        # Build client kwargs
         client_kwargs: Dict[str, Any] = {
             "hosts": [self.url],
             "request_timeout": timeout,
             "ssl_show_warn": ssl_show_warn,
+            "verify_certs": verify_certs,
         }
 
         # SSL / TLS
-        if not verify_certs:
-            client_kwargs["verify_certs"] = False
-        else:
-            client_kwargs["verify_certs"] = True
-            if ca_certs:
-                client_kwargs["ca_certs"] = ca_certs
+        if verify_certs and ca_certs:
+            client_kwargs["ca_certs"] = ca_certs
 
         # mTLS (client cert)
         if client_cert and client_key:
@@ -101,147 +83,92 @@ class ElasticCluster:
         elif bearer_token:
             client_kwargs["bearer_auth"] = bearer_token
 
-        # Version compatibility - ES 8.x client works with 7.x and 8.x clusters natively
-        # For 9.x clusters, we disable version checking
-        # RESTORED: use self.major_version
-        if self.major_version and self.major_version >= 9:
-            client_kwargs["meta_header"] = False
-            client_kwargs["headers"] = {
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-            }
+        self.client = AsyncElasticsearch(**client_kwargs)
 
-        self.client = Elasticsearch(**client_kwargs)
+    async def connect(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Fetch cluster info and store version, name and uuid. Raises on connection/auth errors.
+        Optional request timeout (seconds) overrides the client default."""
+        info = await self.info(timeout=timeout)
+        self.version = info.get("version", {}).get("number")
+        self.major_version = int(self.version.split(".")[0]) if self.version else None
+        self.cluster_name = info.get("cluster_name")
+        self.cluster_uuid = info.get("cluster_uuid")
+        if self.major_version is not None and self.major_version != 9:
+            logger.warning(f"Cluster {self.cluster_name} at {self.url} runs {self.version}, only 9.x is supported for now")
+        return info
 
-    def _detect_cluster_version(self) -> None:
-        """Detect cluster version via low-level request (before client init)."""
-        try:
-            auth = None
-            headers = {"Accept": "application/json"}
-
-            if self._username and self._password:
-                auth = (self._username, self._password)
-            elif self._api_key:
-                if isinstance(self._api_key, tuple):
-                    import base64
-                    encoded = base64.b64encode(
-                        f"{self._api_key[0]}:{self._api_key[1]}".encode()
-                    ).decode()
-                    headers["Authorization"] = f"ApiKey {encoded}"
-                else:
-                    headers["Authorization"] = f"ApiKey {self._api_key}"
-            elif self._bearer_token:
-                headers["Authorization"] = f"Bearer {self._bearer_token}"
-
-            verify = self._ca_certs if self._ca_certs else self._verify_certs
-            cert = None
-            if self._client_cert and self._client_key:
-                cert = (self._client_cert, self._client_key)
-
-            resp = requests.get(
-                self.url,
-                auth=auth,
-                headers=headers,
-                verify=verify,
-                cert=cert,
-                timeout=self._timeout,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-
-            # RESTORED: use self.version and self.major_version
-            self.version = data.get("version", {}).get("number")
-            self.cluster_name = data.get("cluster_name")
-            if self.version:
-                self.major_version = int(self.version.split(".")[0])
-
-        except Exception as e:
-            print(f"Warning: Could not detect cluster version: {e}")
-            self.version = None
-            self.major_version = None
-            self.cluster_name = None
+    async def close(self) -> None:
+        """Close the underlying HTTP connections."""
+        await self.client.close()
 
     # ------------------------------------------------------------------
     # Cluster info / health
     # ------------------------------------------------------------------
 
-    def ping(self) -> bool:
+    async def ping(self) -> bool:
         """Check cluster connectivity."""
-        return self.client.ping()
+        return await self.client.ping()
 
-    def info(self) -> dict:
-        """Get cluster info."""
-        return self.client.info()
+    async def info(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Get cluster info. Optional request timeout (seconds) overrides the client default."""
+        client = self.client.options(request_timeout=timeout) if timeout else self.client
+        return _body(await client.info())
 
-    def health(self) -> Dict[str, Any]:
-        """Get cluster health."""
-        response = self.client.cluster.health()
-        # Convert ObjectApiResponse to dict for Pydantic serialization
-        if hasattr(response, "body"):
-            return response.body
-        return response
+    async def health(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Get cluster health. Optional request timeout (seconds) overrides the client default."""
+        client = self.client.options(request_timeout=timeout) if timeout else self.client
+        return _body(await client.cluster.health())
 
-    def get_version(self) -> Tuple[str, int]:
+    def get_version(self) -> Tuple[Optional[str], Optional[int]]:
         """Return (version_string, major_version_int)."""
         return self.version, self.major_version
 
-    def get_indices(self) -> list:
+    async def get_indices(self) -> List[Dict[str, Any]]:
         """Get list of indices."""
-        return self.client.cat.indices(format="json")
+        return _body(await self.client.cat.indices(format="json"))
 
-    def get_nodes(self) -> list:
+    async def get_nodes(self) -> List[Dict[str, Any]]:
         """Get list of nodes."""
-        return self.client.cat.nodes(format="json")
+        return _body(await self.client.cat.nodes(format="json"))
 
-    def get_shards(self) -> list:
+    async def get_shards(self) -> List[Dict[str, Any]]:
         """Get list of shards."""
-        return self.client.cat.shards(format="json")
+        return _body(await self.client.cat.shards(format="json"))
 
-    def get_nodes_stats(self, metric: Optional[str] = None) -> Dict[str, Any]:
+    async def get_nodes_stats(self, metric: Optional[str] = None) -> Dict[str, Any]:
         """Get node stats.
 
         Values are _all, _none, indices, os, process, jvm, thread_pool, fs,
         transport, http, breaker, script, discovery, ingest, adaptive_selection,
         script_cache, indexing_pressure, repositories, or allocations.
         """
-        # Use official client method
-        response = self.client.nodes.stats(metric=metric)
+        return _body(await self.client.nodes.stats(metric=metric))
 
-        # Convert ObjectApiResponse to dict for Pydantic serialization
-        if hasattr(response, "body"):
-            return response.body
-        return response
-
-    def get_nodes_jvm(self) -> Dict[str, Any]:
+    async def get_nodes_jvm(self) -> Dict[str, Any]:
         """Get nodes JVM info (flags, compressed pointers, etc)."""
         # _nodes/jvm corresponds to nodes.info with metric='jvm'
-        response = self.client.nodes.info(metric="jvm")
-        if hasattr(response, "body"):
-            return response.body
-        return response
+        return _body(await self.client.nodes.info(metric="jvm"))
 
-    def get_aliases(self, index: str = "*") -> List[Dict[str, Any]]:
+    async def get_aliases(self, index: str = "*") -> List[Dict[str, Any]]:
         """Get index aliases."""
-        # Use official client method
-        response = self.client.cat.aliases(name=index, format="json")
-
-        # Convert ObjectApiResponse to dict for Pydantic serialization
-        if hasattr(response, "body"):
-            return response.body
-        return response
+        return _body(await self.client.cat.aliases(name=index, format="json"))
 
 
-# Example usage
+# Example usage: ES_URL=https://host:9200 ES_USERNAME=elastic ES_PASSWORD=... python elastic_cluster.py
 if __name__ == "__main__":
-    password = os.environ.get("ES_PASSWORD", "changeme")
+    async def main():
+        cl = ElasticCluster(
+            url=os.environ.get("ES_URL", "https://localhost:9200"),
+            username=os.environ.get("ES_USERNAME", "elastic"),
+            password=os.environ.get("ES_PASSWORD", "changeme"),
+            verify_certs=False,
+        )
+        try:
+            await cl.connect()
+            print(f"Cluster version: {cl.version} (major: {cl.major_version})")
+            print(f"Ping: {await cl.ping()}")
+            print(f"Health: {await cl.health()}")
+        finally:
+            await cl.close()
 
-    cl = ElasticCluster(
-        url="https://siem.es.soa.sn.six-group.net:9243",
-        username="tK765",
-        password=password,
-        verify_certs=False,
-    )
-
-    print(f"Cluster version: {cl.cluster_version} (major: {cl.cluster_major_version})")
-    print(f"Ping: {cl.ping()}")
-    print(f"Health: {cl.health()}")
+    asyncio.run(main())

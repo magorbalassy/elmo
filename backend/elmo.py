@@ -8,6 +8,7 @@
 #     format='%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s'
 # )
 # logger = logging.getLogger(__name__)
+import asyncio
 import logging
 import json
 import os
@@ -34,6 +35,8 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 CONFIG_FILE = "cluster_configs.json"
+# Short timeout for startup connect and the clusters overview, so one unreachable cluster does not slow them down
+LIST_HEALTH_TIMEOUT = 5
 
 # --- Global State ---
 active_clusters: Dict[str, ElasticCluster] = {}
@@ -82,6 +85,7 @@ def save_config(config: ClusterConfig):
 
 
 def init_cluster(config: ClusterConfig) -> ElasticCluster:
+    """Create the cluster client (no network call)."""
     logger.info(f"Initializing cluster: {config.name} at {config.url}")
     return ElasticCluster(
         url=config.url,
@@ -92,12 +96,20 @@ def init_cluster(config: ClusterConfig) -> ElasticCluster:
     )
 
 
+async def try_connect(name: Optional[str], cluster: ElasticCluster) -> None:
+    """Fetch cluster info; unreachable clusters stay registered and are retried later."""
+    try:
+        await cluster.connect(timeout=LIST_HEALTH_TIMEOUT)
+    except Exception as e:
+        logger.warning(f"Could not connect to cluster {name} at {cluster.url}: {e}")
+
+
 # --- Lifecycle ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Cleanup expired sessions on startup
     session_store.cleanup_expired()
-    
+
     if not os.path.exists(CONFIG_FILE):
         logger.warning(f"Config file '{CONFIG_FILE}' not found. Starting with 0 clusters.")
         configs = []
@@ -115,7 +127,13 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"Could not initialize cluster {cfg.name}: {e}")
 
+    # Connect to all clusters in parallel
+    names = {c.cluster_uuid: c.name for c in configs}
+    await asyncio.gather(*(try_connect(names.get(uuid), cl) for uuid, cl in active_clusters.items()))
+
     yield
+
+    await asyncio.gather(*(cl.close() for cl in active_clusters.values()), return_exceptions=True)
     active_clusters.clear()
 
 
@@ -209,19 +227,21 @@ async def get_me(current_user: User = Depends(get_current_user)):
 @api_router.get("/clusters", response_model=StandardResponse)
 async def get_clusters_list(current_user: User = Depends(get_current_user)):
     """Return list of configured clusters and their status."""
-    results = []
     configs = load_configs()
 
-    for cluster_uuid, cluster in active_clusters.items():
+    async def cluster_status(cluster_uuid: str, cluster: ElasticCluster) -> dict:
         cfg = next((c for c in configs if c.cluster_uuid == cluster_uuid), None)
         name = cfg.name if cfg else "Unknown"
 
         try:
-            health_info = cluster.health()
+            # Clusters that were unreachable at startup get their info fetched now
+            if cluster.version is None:
+                await cluster.connect(timeout=LIST_HEALTH_TIMEOUT)
+            health_info = await cluster.health(timeout=LIST_HEALTH_TIMEOUT)
             health = health_info.get("status", "unknown")
             ver, _ = cluster.get_version()
-            
-            results.append({
+
+            return {
                 "cluster_uuid": cluster_uuid,
                 "name": name,
                 "url": cluster.url,
@@ -229,15 +249,18 @@ async def get_clusters_list(current_user: User = Depends(get_current_user)):
                 "cluster_name": cluster.cluster_name,
                 "status": "connected",
                 "health": health
-            })
+            }
         except Exception as e:
-            results.append({
+            return {
                 "cluster_uuid": cluster_uuid,
                 "name": name,
                 "url": cluster.url,
                 "status": "error",
                 "error": str(e)
-            })
+            }
+
+    # Query all clusters in parallel
+    results = await asyncio.gather(*(cluster_status(uuid, cl) for uuid, cl in active_clusters.items()))
 
     return StandardResponse(
         success=True,
@@ -248,21 +271,27 @@ async def get_clusters_list(current_user: User = Depends(get_current_user)):
 @api_router.post("/clusters", response_model=StandardResponse)
 async def add_cluster(config: ClusterConfig, current_user: User = Depends(get_current_user)):
     """Add and persist a new cluster configuration."""
+    new_cluster = None
     try:
         logger.info(f"Testing connection to {config.name}...")
         new_cluster = init_cluster(config)
-        cluster_uuid = new_cluster.client.info().get("cluster_uuid")
+        await new_cluster.connect()
+        cluster_uuid = new_cluster.cluster_uuid
 
         if not cluster_uuid:
+            await new_cluster.close()
             return StandardResponse(success=False, error="Could not retrieve cluster_uuid from Elasticsearch")
 
         if cluster_uuid in active_clusters:
+            await new_cluster.close()
             return StandardResponse(success=False, error=f"Cluster with UUID {cluster_uuid} already configured")
 
         config.cluster_uuid = cluster_uuid
 
     except Exception as e:
         logger.error(f"Connection failed for {config.name}: {e}")
+        if new_cluster:
+            await new_cluster.close()
         return StandardResponse(success=False, error=f"Connection failed: {str(e)}")
 
     save_config(config)
@@ -283,8 +312,7 @@ async def get_cluster_info(cluster_uuid: str, current_user: User = Depends(get_c
 
     try:
         cluster = active_clusters[cluster_uuid]
-        info = cluster.info()
-        health = cluster.health()
+        info, health = await asyncio.gather(cluster.info(), cluster.health())
         return StandardResponse(success=True, data={**info, "health": health})
     except Exception as e:
         logger.error(f"Failed to get info for {cluster_uuid}: {e}")
@@ -303,7 +331,7 @@ async def get_nodes_stats(
 
     try:
         cluster = active_clusters[cluster_uuid]
-        stats = cluster.get_nodes_stats(metric=metric)
+        stats = await cluster.get_nodes_stats(metric=metric)
         return StandardResponse(success=True, data=stats)
     except Exception as e:
         logger.error(f"Failed to get nodes stats for {cluster_uuid}: {e}")
@@ -318,7 +346,7 @@ async def get_nodes_jvm(cluster_uuid: str, current_user: User = Depends(get_curr
 
     try:
         cluster = active_clusters[cluster_uuid]
-        data = cluster.get_nodes_jvm()
+        data = await cluster.get_nodes_jvm()
         return StandardResponse(success=True, data=data)
     except Exception as e:
         logger.error(f"Failed to get JVM info for {cluster_uuid}: {e}")
@@ -334,7 +362,7 @@ async def get_cluster_health_endpoint(cluster_uuid: str, current_user: User = De
     try:
         cluster = active_clusters[cluster_uuid]
         # Uses existing .health() method from ElasticCluster class
-        health = cluster.health()
+        health = await cluster.health()
         return StandardResponse(success=True, data=health)
     except Exception as e:
         logger.error(f"Failed to get health for {cluster_uuid}: {e}")
@@ -347,7 +375,8 @@ async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends
     if cluster_uuid not in active_clusters:
         return StandardResponse(success=False, error="Cluster not found")
 
-    del active_clusters[cluster_uuid]
+    cluster = active_clusters.pop(cluster_uuid)
+    await cluster.close()
 
     configs = load_configs()
     configs = [c for c in configs if c.cluster_uuid != cluster_uuid]
