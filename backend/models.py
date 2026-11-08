@@ -18,6 +18,7 @@ class User(BaseModel):
     email: Optional[str] = None
     groups: List[str] = []
     disabled: bool = False
+    must_change_password: bool = False
 
 class UserInDB(User):
     password_hash: str
@@ -32,6 +33,10 @@ class UserCreate(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
 
 class LoginResponse(BaseModel):
     success: bool

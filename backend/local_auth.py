@@ -1,26 +1,23 @@
-import os
 import json
-import hashlib
-from typing import Optional, List
+import logging
+from typing import Optional, List, Tuple
+from config import PASSWORD_MIN_LENGTH, PASSWORD_MAX_BYTES
+from crypto import hash_password, verify_password, is_legacy_hash
 from database import connect
 from models import User, UserInDB, UserCreate
 
+logger = logging.getLogger(__name__)
 
-def get_encryption_key() -> str:
-    """Get encryption key from environment variable."""
-    return os.environ.get("ELMO_SECRET_KEY", "my-secret-key")
-
-
-def hash_password(password: str) -> str:
-    """Hash password with encryption key."""
-    key = get_encryption_key()
-    salted = f"{key}:{password}"
-    return hashlib.sha256(salted.encode()).hexdigest()
+DEFAULT_ADMIN = ("admin", "admin")
 
 
-def verify_password(password: str, password_hash: str) -> bool:
-    """Verify password against hash."""
-    return hash_password(password) == password_hash
+def validate_new_password(password: str) -> Optional[str]:
+    """Return an error message if the password does not meet the rules, else None."""
+    if len(password) < PASSWORD_MIN_LENGTH:
+        return f"Password must be at least {PASSWORD_MIN_LENGTH} characters"
+    if len(password.encode()) > PASSWORD_MAX_BYTES:
+        return f"Password must be at most {PASSWORD_MAX_BYTES} bytes"
+    return None
 
 
 def _row_to_user(row) -> UserInDB:
@@ -30,6 +27,7 @@ def _row_to_user(row) -> UserInDB:
         email=row["email"],
         groups=json.loads(row["groups"]),
         disabled=bool(row["disabled"]),
+        must_change_password=bool(row["must_change_password"]),
         password_hash=row["password_hash"],
     )
 
@@ -44,24 +42,34 @@ class LocalAuth:
         self._ensure_default_user()
 
     def _ensure_default_user(self):
-        """Create default admin user if no users exist."""
+        """Create default admin user if no users exist. The password must be changed at first login."""
         with connect() as conn:
             if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
                 return
         self._insert(UserInDB(
-            username="admin",
+            username=DEFAULT_ADMIN[0],
             name="Administrator",
             email="admin@localhost",
             groups=["admin"],
             disabled=False,
-            password_hash=hash_password("admin")
+            must_change_password=True,
+            password_hash=hash_password(DEFAULT_ADMIN[1])
         ))
 
     def _insert(self, user: UserInDB):
         with connect() as conn:
             conn.execute(
-                "INSERT INTO users (username, name, email, groups, disabled, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
-                (user.username, user.name, user.email, json.dumps(user.groups), int(user.disabled), user.password_hash),
+                "INSERT INTO users (username, name, email, groups, disabled, must_change_password, password_hash) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (user.username, user.name, user.email, json.dumps(user.groups), int(user.disabled),
+                 int(user.must_change_password), user.password_hash),
+            )
+
+    def _update_password(self, username: str, password_hash: str, must_change: bool):
+        with connect() as conn:
+            conn.execute(
+                "UPDATE users SET password_hash = ?, must_change_password = ? WHERE username = ?",
+                (password_hash, int(must_change), username),
             )
 
     def _get_in_db(self, username: str) -> Optional[UserInDB]:
@@ -72,9 +80,38 @@ class LocalAuth:
     def authenticate(self, username: str, password: str) -> Optional[User]:
         """Authenticate user and return User if successful."""
         user = self._get_in_db(username)
-        if user and not user.disabled and verify_password(password, user.password_hash):
-            return _public(user)
-        return None
+        if not user or user.disabled or not verify_password(password, user.password_hash):
+            return None
+
+        # Default credentials always have to be changed
+        if (username, password) == DEFAULT_ADMIN:
+            user.must_change_password = True
+
+        # Upgrade old sha256 hashes to bcrypt on successful login
+        if is_legacy_hash(user.password_hash):
+            logger.info(f"Upgrading password hash of user {username} to bcrypt")
+            user.password_hash = hash_password(password)
+            self._update_password(username, user.password_hash, user.must_change_password)
+        elif user.must_change_password:
+            self._update_password(username, user.password_hash, True)
+
+        return _public(user)
+
+    def change_password(self, username: str, current_password: str, new_password: str) -> Tuple[bool, Optional[str]]:
+        """Change a user's password. Returns (success, error message)."""
+        user = self._get_in_db(username)
+        if not user or user.disabled or not verify_password(current_password, user.password_hash):
+            return False, "Current password is incorrect"
+        error = validate_new_password(new_password)
+        if error:
+            return False, error
+        if new_password == current_password:
+            return False, "New password must be different from the current one"
+        if (username, new_password) == DEFAULT_ADMIN:
+            return False, "Default password is not allowed"
+        self._update_password(username, hash_password(new_password), False)
+        logger.info(f"Password changed for user {username}")
+        return True, None
 
     def get_user(self, username: str) -> Optional[User]:
         """Get user by username."""

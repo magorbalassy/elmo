@@ -51,6 +51,10 @@ MIGRATIONS = [
         value TEXT
     );
     """,
+    # 2: forced password change (e.g. default admin/admin)
+    """
+    ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

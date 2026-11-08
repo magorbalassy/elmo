@@ -2,9 +2,16 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { BackendService } from '../services/backend';
 
-// Lets only logged-in users through, others are redirected to the login page
-export const authGuard: CanActivateFn = () => {
+// Lets only logged-in users through, others are redirected to the login page.
+// Users who must change their password are sent to the change password page.
+export const authGuard: CanActivateFn = (route, state) => {
   const backend = inject(BackendService);
   const router = inject(Router);
-  return backend.isLoggedIn() ? true : router.createUrlTree(['/login']);
+  if (!backend.isLoggedIn()) {
+    return router.createUrlTree(['/login']);
+  }
+  if (backend.mustChangePassword() && !state.url.startsWith('/change-password')) {
+    return router.createUrlTree(['/change-password']);
+  }
+  return true;
 };

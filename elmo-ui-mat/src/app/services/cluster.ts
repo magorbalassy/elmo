@@ -28,7 +28,7 @@ export class ClusterService {
 
   constructor() {
     effect(() => {
-      if (this.backend.isLoggedIn()) {
+      if (this.backend.isLoggedIn() && !this.backend.mustChangePassword()) {
         this.loadClusters();
       } else {
         this.clustersState.set([]);

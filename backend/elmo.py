@@ -21,8 +21,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRouter # Add import
 
+from config import CORS_ORIGINS
 from elastic_cluster import ElasticCluster
-from models import ClusterConfig, StandardResponse, LoginRequest, LoginResponse, User
+from models import ClusterConfig, StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
 from database import init_db
 from local_auth import LocalAuth
 from session_store import SessionStore
@@ -46,23 +47,33 @@ session_store = SessionStore()
 cluster_store = ClusterStore()
 
 
-# --- Auth Dependency ---
-async def get_current_user(authorization: Optional[str] = Header(None)) -> User:
-    """Validate session token from Authorization header and return user."""
+# --- Auth Dependencies ---
+async def get_session_user(authorization: Optional[str] = Header(None)) -> User:
+    """Validate session token from Authorization header and return the user (fresh from the DB for local users)."""
     if not authorization:
         raise HTTPException(status_code=401, detail="Authorization header missing")
-    
+
     parts = authorization.split()
     if len(parts) != 2 or parts[0].lower() != "bearer":
         raise HTTPException(status_code=401, detail="Invalid authorization header format")
-    
+
     token = parts[1]
     user_data = session_store.get(token)
-    
+
     if not user_data:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
-    
-    return User(**user_data)
+
+    user = local_auth.get_user(user_data["username"])
+    if user and user.disabled:
+        raise HTTPException(status_code=401, detail="User is disabled")
+    return user or User(**user_data)
+
+
+async def get_current_user(user: User = Depends(get_session_user)) -> User:
+    """Like get_session_user, but blocks users who still have to change their password."""
+    if user.must_change_password:
+        raise HTTPException(status_code=403, detail="Password change required")
+    return user
 
 
 # --- Helpers ---
@@ -120,16 +131,16 @@ app = FastAPI(lifespan=lifespan, title="Elmo API")
 # Create API Router to scope backend routes under /api
 api_router = APIRouter(prefix="/api")
 
-# CORS - MUST be first middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "*",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS only for explicitly configured origins (ELMO_CORS_ORIGINS). Not needed when the UI is
+# served by the backend or through the dev server proxy.
+if CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
 
 @app.exception_handler(RequestValidationError)
@@ -185,7 +196,7 @@ async def health():
 @api_router.post("/logout", response_model=StandardResponse)
 async def logout(
     authorization: Optional[str] = Header(None),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_session_user)
 ):
     """Logout and invalidate session."""
     token = authorization.split()[1]
@@ -195,9 +206,19 @@ async def logout(
 
 
 @api_router.get("/me", response_model=StandardResponse)
-async def get_me(current_user: User = Depends(get_current_user)):
+async def get_me(current_user: User = Depends(get_session_user)):
     """Get current user info."""
     return StandardResponse(success=True, data=current_user.model_dump())
+
+
+@api_router.post("/me/password", response_model=StandardResponse)
+async def change_password(request: ChangePasswordRequest, current_user: User = Depends(get_session_user)):
+    """Change the password of the logged-in local user."""
+    ok, error = local_auth.change_password(current_user.username, request.current_password, request.new_password)
+    if not ok:
+        return StandardResponse(success=False, error=error)
+    user = local_auth.get_user(current_user.username)
+    return StandardResponse(success=True, message="Password changed", data=user.model_dump() if user else None)
 
 
 # --- Cluster Endpoints (Protected) ---

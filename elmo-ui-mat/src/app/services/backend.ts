@@ -7,6 +7,7 @@ export interface User {
   name?: string;
   email?: string;
   groups?: string[];
+  must_change_password?: boolean;
 }
 
 export interface LoginResponse {
@@ -49,6 +50,8 @@ export class BackendService {
 
   // computed instead of plain signal so it reacts to currentUser changes
   isLoggedIn = computed(() => this.currentUser() !== null);
+  // e.g. default admin/admin: everything except the change password page is blocked by the backend
+  mustChangePassword = computed(() => this.currentUser()?.must_change_password === true);
 
   constructor(private http: HttpClient) {}
 
@@ -79,6 +82,20 @@ export class BackendService {
   logout(): Observable<StandardResponse> {
     return this.http.post<StandardResponse>(`${this.baseUrl}/logout`, {}).pipe(
       tap(() => this.clearSession())
+    );
+  }
+
+  changePassword(currentPassword: string, newPassword: string): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/me/password`, {
+      current_password: currentPassword,
+      new_password: newPassword
+    }).pipe(
+      tap(response => {
+        if (response.success && response.data) {
+          this.currentUser.set(response.data as User);
+          localStorage.setItem('user', JSON.stringify(response.data));
+        }
+      })
     );
   }
 

@@ -39,6 +39,10 @@ export class ToolbarComponent {
     this.router.navigate(['/clusters', uuid, 'health']);
   }
 
+  changePassword(): void {
+    this.router.navigate(['/change-password']);
+  }
+
   logout(): void {
     this.backend.logout().subscribe(() => {
       this.clusterService.clearActiveCluster();

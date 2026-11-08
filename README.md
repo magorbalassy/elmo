@@ -39,12 +39,24 @@ The class exists, but it is not yet used by the login *(planned)*.
 ### Backend using FastAPI
 
 This contains the main logic to interact with Elasticsearch clusters, and serve as a backend for the Angular frontend. 
-The backend interacts with Elastic clusters using async calls (`AsyncElasticsearch`), so a slow or unreachable cluster does not block other requests *(planned - currently synchronous calls)*. The frontend is served using async calls.
+The backend interacts with Elastic clusters using async calls (`AsyncElasticsearch`), so a slow or unreachable cluster does not block other requests. The frontend is served using async calls.
 The compiled Angular frontend is served by this backend as well.
-The endpoints are protected and can be accessed by authenticated users. The authentication providers are local (json), local (sqlite) *(planned)*, ldap *(planned)*. Default user is local (json) and username/pwd is admin/admin.
+The endpoints are protected and can be accessed by authenticated users. The authentication providers are local (sqlite), ldap *(planned)*. Default user is local and username/pwd is admin/admin, the password has to be changed at the first login.
 The responses of this API have a standard format, defined by a model.
 
-Users can add and delete Elasticsearch clusters, modify is *(planned)*. The credentials will be stored encrypted using an application encryption key, which is defined with an environment variable *(planned - currently stored in plain text)*.  
+Users can add and delete Elasticsearch clusters, modify is *(planned)*. The credentials are stored encrypted using an application encryption key, which is defined with an environment variable.  
+
+Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
+
+### Configuration
+
+| Environment variable | Description |
+|---|---|
+| `ELMO_SECRET_KEY` | Required (unless `ELMO_DEV=1`). Encrypts the stored cluster credentials, e.g. `openssl rand -base64 32`. Keep it stable: if it changes, stored credentials cannot be decrypted anymore. |
+| `ELMO_DEV` | `1` for development: allows starting without `ELMO_SECRET_KEY` (insecure dev key). |
+| `ELMO_DB_PATH` | SQLite database file, default `elmo.db` (Docker: `/data/elmo.db`, mount a volume on `/data`). |
+| `ELMO_CORS_ORIGINS` | Comma separated origins allowed for cross-origin calls. Default none - not needed, the UI is served by the backend or through the dev server proxy. |
+| `ELMO_BACKEND_URL` | UI dev server only: backend URL for the `/api` proxy, default `http://localhost:8000`. |
 
 ### Models
 
@@ -58,7 +70,8 @@ The backend is providing the data for the UI with the corresponding API calls.
 ### Login page
 
 The entry / user landing point when unauthenticated.
-Passwords are stored hashed (not encrypted, they cannot be decrypted) in the backend. Currently in a JSON file, Sqlite DB is *(planned)*.
+Passwords are stored hashed with bcrypt (not encrypted, they cannot be decrypted) in the backend Sqlite DB.  
+Users who must change their password (e.g. default admin/admin) are sent to the change password page first; the password can also be changed anytime from the toolbar.
 
 ### Clusters page
 
