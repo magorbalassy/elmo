@@ -32,19 +32,25 @@ The class can connect to Elasticsearch with mTLS, API key or user/password. Http
 
 ### LDAP Authenticator class
 
-Thiss class will provide a method to authenticate against an LDAP server and to obtain the user groups.
-The obtained groups can be then used to authorize users, with `viewer` and `admin` roles at the beginning.  
-The class exists, but it is not yet used by the login *(planned)*.
+This class authenticates users against an LDAP server (simple bind over LDAPS) and obtains the user groups with a group search.
+The groups are mapped to the `admin` and `viewer` roles (configurable, see Configuration).  
+Login order: local users first (e.g. the local admin as break-glass account), LDAP for usernames that are not local users. LDAP users who are in none of the configured groups cannot log in.
+
+Roles:
+- `viewer`: can see all clusters and their data
+- `admin`: additionally can add / delete clusters
+
+Local users in the `admin` group are admins, other local users are viewers.
 
 ### Backend using FastAPI
 
 This contains the main logic to interact with Elasticsearch clusters, and serve as a backend for the Angular frontend. 
 The backend interacts with Elastic clusters using async calls (`AsyncElasticsearch`), so a slow or unreachable cluster does not block other requests. The frontend is served using async calls.
 The compiled Angular frontend is served by this backend as well.
-The endpoints are protected and can be accessed by authenticated users. The authentication providers are local (sqlite), ldap *(planned)*. Default user is local and username/pwd is admin/admin, the password has to be changed at the first login.
+The endpoints are protected and can be accessed by authenticated users. The authentication providers are local (sqlite) and ldap. Default user is local and username/pwd is admin/admin, the password has to be changed at the first login.
 The responses of this API have a standard format, defined by a model.
 
-Users can add and delete Elasticsearch clusters, modify is *(planned)*. The credentials are stored encrypted using an application encryption key, which is defined with an environment variable.  
+Admins can add and delete Elasticsearch clusters, modify is *(planned)*. The credentials are stored encrypted using an application encryption key, which is defined with an environment variable.  
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -57,6 +63,25 @@ Users, clusters and sessions are stored in a SQLite database. Old `users.json` /
 | `ELMO_DB_PATH` | SQLite database file, default `elmo.db` (Docker: `/data/elmo.db`, mount a volume on `/data`). |
 | `ELMO_CORS_ORIGINS` | Comma separated origins allowed for cross-origin calls. Default none - not needed, the UI is served by the backend or through the dev server proxy. |
 | `ELMO_BACKEND_URL` | UI dev server only: backend URL for the `/api` proxy, default `http://localhost:8000`. |
+
+LDAP (enabled when `ELMO_LDAP_URL` is set):
+
+| Environment variable | Description |
+|---|---|
+| `ELMO_LDAP_URL` | e.g. `ldaps://ldap.example.com:636`. Must be `ldaps://` (plain `ldap://` only with `ELMO_DEV=1`). |
+| `ELMO_LDAP_BIND_DN` / `ELMO_LDAP_BIND_PASSWORD` | Service account used to search users and groups. Empty: anonymous search. |
+| `ELMO_LDAP_USER_BASE` | Required. Base DN of the user search, e.g. `ou=people,dc=example,dc=com`. |
+| `ELMO_LDAP_USER_FILTER` | Default `(uid={username})`. |
+| `ELMO_LDAP_GROUP_BASE` | Base DN of the group search, default: `ELMO_LDAP_USER_BASE`. |
+| `ELMO_LDAP_GROUP_FILTER` | Default `(\|(member={user_dn})(uniqueMember={user_dn})(memberUid={username}))` - covers `groupOfNames`, `groupOfUniqueNames` and `posixGroup`. |
+| `ELMO_LDAP_GROUP_NAME_ATTR` | Group name attribute, default `cn`. |
+| `ELMO_LDAP_ADMIN_GROUPS` | Semicolon (`;`) separated group names or DNs giving the `admin` role, e.g. `elmo-admins;cn=ops,ou=groups,dc=example,dc=com`. Matched case-insensitive. |
+| `ELMO_LDAP_VIEWER_GROUPS` | Semicolon (`;`) separated group names or DNs giving the `viewer` role. |
+| `ELMO_LDAP_CA_CERT` | CA bundle to verify the LDAP server certificate, default: system CAs. |
+| `ELMO_LDAP_VERIFY` | `false` disables certificate verification (insecure). |
+| `ELMO_LDAP_TIMEOUT` | Seconds, default `10`. |
+
+Roles of LDAP users are resolved at login and kept for the session (24h).
 
 ### Models
 

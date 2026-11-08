@@ -12,5 +12,10 @@ import { BackendService } from './services/backend';
   styleUrl: './app.scss'
 })
 export class AppComponent {
-  constructor(public backend: BackendService) {}
+  constructor(public backend: BackendService) {
+    // Refresh the stored user (roles, password change flag) from the backend; an expired session goes to login (interceptor)
+    if (backend.isLoggedIn()) {
+      backend.checkSession().subscribe({ error: () => {} });
+    }
+  }
 }

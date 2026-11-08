@@ -11,7 +11,7 @@
 import asyncio
 import logging
 import os
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Depends, Header
@@ -21,8 +21,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRouter # Add import
 
-from config import CORS_ORIGINS
+from config import CORS_ORIGINS, LDAP
 from elastic_cluster import ElasticCluster
+from ldap import LDAPAuthenticator
 from models import ClusterConfig, StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
 from database import init_db
 from local_auth import LocalAuth
@@ -45,6 +46,9 @@ active_clusters: Dict[str, ElasticCluster] = {}
 local_auth = LocalAuth()
 session_store = SessionStore()
 cluster_store = ClusterStore()
+ldap_auth = LDAPAuthenticator(LDAP) if LDAP else None
+if ldap_auth:
+    logger.info(f"LDAP authentication enabled: {LDAP.url}")
 
 
 # --- Auth Dependencies ---
@@ -63,10 +67,14 @@ async def get_session_user(authorization: Optional[str] = Header(None)) -> User:
     if not user_data:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
 
+    # LDAP users: groups/roles as resolved at login, kept for the session lifetime
+    if user_data.get("source") == "ldap":
+        return User(**user_data)
+
     user = local_auth.get_user(user_data["username"])
-    if user and user.disabled:
-        raise HTTPException(status_code=401, detail="User is disabled")
-    return user or User(**user_data)
+    if not user or user.disabled:
+        raise HTTPException(status_code=401, detail="User is disabled or removed")
+    return user
 
 
 async def get_current_user(user: User = Depends(get_session_user)) -> User:
@@ -74,6 +82,32 @@ async def get_current_user(user: User = Depends(get_session_user)) -> User:
     if user.must_change_password:
         raise HTTPException(status_code=403, detail="Password change required")
     return user
+
+
+async def require_admin(user: User = Depends(get_current_user)) -> User:
+    """Only users with the admin role (e.g. adding/removing clusters)."""
+    if "admin" not in user.roles:
+        raise HTTPException(status_code=403, detail="Admin role required")
+    return user
+
+
+def ldap_login(username: str, password: str) -> Tuple[Optional[User], Optional[str]]:
+    """Authenticate against LDAP (blocking, run in a thread). Returns (user, error)."""
+    ldap_user = ldap_auth.authenticate(username, password)
+    if not ldap_user:
+        return None, None
+    roles = ldap_auth.roles(ldap_user)
+    if not roles:
+        logger.warning(f"LDAP user {username} authenticated but is in no Elmo group (groups: {ldap_user.groups})")
+        return None, "Not authorized to use Elmo"
+    return User(
+        username=ldap_user.username,
+        name=ldap_user.name,
+        email=ldap_user.email,
+        groups=ldap_user.groups,
+        roles=roles,
+        source="ldap",
+    ), None
 
 
 # --- Helpers ---
@@ -172,8 +206,13 @@ async def http_exception_handler(request, exc):
 
 @api_router.post("/login", response_model=LoginResponse)
 async def login(credentials: LoginRequest):
-    """Authenticate user and return session token."""
+    """Authenticate user and return session token.
+    Local users first (break-glass admin); LDAP only for usernames that are not local users."""
     user = local_auth.authenticate(credentials.username, credentials.password)
+    if not user and ldap_auth and not local_auth.get_user(credentials.username):
+        user, error = await asyncio.to_thread(ldap_login, credentials.username, credentials.password)
+        if error:
+            return LoginResponse(success=False, error=error)
     if not user:
         return LoginResponse(success=False, error="Invalid username or password")
     
@@ -214,6 +253,8 @@ async def get_me(current_user: User = Depends(get_session_user)):
 @api_router.post("/me/password", response_model=StandardResponse)
 async def change_password(request: ChangePasswordRequest, current_user: User = Depends(get_session_user)):
     """Change the password of the logged-in local user."""
+    if current_user.source != "local":
+        return StandardResponse(success=False, error="Password of LDAP users is managed in LDAP")
     ok, error = local_auth.change_password(current_user.username, request.current_password, request.new_password)
     if not ok:
         return StandardResponse(success=False, error=error)
@@ -267,7 +308,7 @@ async def get_clusters_list(current_user: User = Depends(get_current_user)):
 
 
 @api_router.post("/clusters", response_model=StandardResponse)
-async def add_cluster(config: ClusterConfig, current_user: User = Depends(get_current_user)):
+async def add_cluster(config: ClusterConfig, current_user: User = Depends(require_admin)):
     """Add and persist a new cluster configuration."""
     new_cluster = None
     try:
@@ -368,7 +409,7 @@ async def get_cluster_health_endpoint(cluster_uuid: str, current_user: User = De
 
 
 @api_router.delete("/clusters/{cluster_uuid}", response_model=StandardResponse)
-async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends(require_admin)):
     """Remove a cluster configuration."""
     if cluster_uuid not in active_clusters:
         return StandardResponse(success=False, error="Cluster not found")

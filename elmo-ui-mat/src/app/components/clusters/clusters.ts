@@ -41,7 +41,7 @@ export interface Cluster {
   styleUrl: './clusters.scss'
 })
 export class ClustersComponent implements OnInit {
-  private backend = inject(BackendService);
+  backend = inject(BackendService);
   private clusterService = inject(ClusterService);
   private router = inject(Router);
   private dialog = inject(MatDialog);

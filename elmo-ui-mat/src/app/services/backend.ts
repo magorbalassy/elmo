@@ -8,6 +8,8 @@ export interface User {
   email?: string;
   groups?: string[];
   must_change_password?: boolean;
+  roles?: string[];
+  source?: 'local' | 'ldap';
 }
 
 export interface LoginResponse {
@@ -52,6 +54,8 @@ export class BackendService {
   isLoggedIn = computed(() => this.currentUser() !== null);
   // e.g. default admin/admin: everything except the change password page is blocked by the backend
   mustChangePassword = computed(() => this.currentUser()?.must_change_password === true);
+  isAdmin = computed(() => this.currentUser()?.roles?.includes('admin') === true);
+  isLocalUser = computed(() => this.currentUser()?.source !== 'ldap');
 
   constructor(private http: HttpClient) {}
 

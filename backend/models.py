@@ -19,6 +19,8 @@ class User(BaseModel):
     groups: List[str] = []
     disabled: bool = False
     must_change_password: bool = False
+    roles: List[str] = []          # "admin" and/or "viewer"
+    source: str = "local"          # "local" or "ldap"
 
 class UserInDB(User):
     password_hash: str

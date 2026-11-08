@@ -33,8 +33,9 @@ def _row_to_user(row) -> UserInDB:
 
 
 def _public(user: UserInDB) -> User:
-    """Strip the password hash."""
-    return User(**user.model_dump(exclude={"password_hash"}))
+    """Strip the password hash. Local users in the "admin" group get the admin role, others viewer."""
+    roles = ["admin"] if "admin" in user.groups else ["viewer"]
+    return User(**user.model_dump(exclude={"password_hash", "roles", "source"}), roles=roles, source="local")
 
 
 class LocalAuth:

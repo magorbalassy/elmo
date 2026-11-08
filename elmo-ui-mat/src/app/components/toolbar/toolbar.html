@@ -25,9 +25,11 @@
   <!-- User + Logout -->
   @if (backend.isLoggedIn()) {
     <span class="username">{{ backend.currentUser()?.username }}</span>
-    <button mat-icon-button (click)="changePassword()" matTooltip="Change password">
-      <mat-icon>lock_reset</mat-icon>
-    </button>
+    @if (backend.isLocalUser()) {
+      <button mat-icon-button (click)="changePassword()" matTooltip="Change password">
+        <mat-icon>lock_reset</mat-icon>
+      </button>
+    }
     <button mat-icon-button (click)="logout()" matTooltip="Logout">
       <mat-icon>logout</mat-icon>
     </button>
