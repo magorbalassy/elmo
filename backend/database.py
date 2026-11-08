@@ -1,0 +1,131 @@
+# SQLite storage for users, clusters and sessions.
+# A new connection is opened per operation (cheap for SQLite, safe across threads).
+# Keep SQL inside the store classes so the storage can be swapped later (e.g. Postgres for multiple replicas).
+
+import json
+import logging
+import os
+import sqlite3
+from contextlib import contextmanager
+from typing import Iterator
+
+logger = logging.getLogger(__name__)
+
+# Database file location, put it on a volume in Docker/Kubernetes
+DB_PATH = os.environ.get("ELMO_DB_PATH", "elmo.db")
+
+# Old JSON files, imported once into the database
+LEGACY_USERS_FILE = "users.json"
+LEGACY_CLUSTERS_FILE = "cluster_configs.json"
+
+# Schema migrations, applied in order. Never change an existing entry, only append new ones.
+MIGRATIONS = [
+    # 1: initial schema
+    """
+    CREATE TABLE users (
+        username      TEXT PRIMARY KEY,
+        name          TEXT,
+        email         TEXT,
+        groups        TEXT NOT NULL DEFAULT '[]',
+        disabled      INTEGER NOT NULL DEFAULT 0,
+        password_hash TEXT NOT NULL
+    );
+    CREATE TABLE clusters (
+        cluster_uuid  TEXT PRIMARY KEY,
+        name          TEXT,
+        url           TEXT NOT NULL,
+        username      TEXT,
+        password      TEXT,
+        api_key       TEXT,
+        verify_certs  INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE sessions (
+        token_hash    TEXT PRIMARY KEY,
+        user          TEXT NOT NULL,
+        created_at    REAL NOT NULL,
+        last_accessed REAL NOT NULL
+    );
+    CREATE INDEX idx_sessions_created_at ON sessions(created_at);
+    CREATE TABLE meta (
+        key   TEXT PRIMARY KEY,
+        value TEXT
+    );
+    """,
+]
+
+
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
+    """Open a connection, commit on success, rollback on error."""
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    """Create/upgrade the schema and import the old JSON files once."""
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
+
+    with connect() as conn:
+        conn.execute("PRAGMA journal_mode = WAL")
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
+            logger.info(f"Applying database migration {i}")
+            conn.executescript(sql)
+            conn.execute(f"PRAGMA user_version = {i}")
+
+    _import_legacy_json()
+
+
+def _import_legacy_json() -> None:
+    """One-time import of users.json and cluster_configs.json (the files are left in place)."""
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM meta WHERE key = 'legacy_json_imported'").fetchone():
+            return
+
+        if os.path.exists(LEGACY_USERS_FILE):
+            try:
+                with open(LEGACY_USERS_FILE) as f:
+                    users = json.load(f)
+                for u in users:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO users (username, name, email, groups, disabled, password_hash) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (u["username"], u.get("name"), u.get("email"), json.dumps(u.get("groups", [])),
+                         int(u.get("disabled", False)), u["password_hash"]),
+                    )
+                logger.info(f"Imported {len(users)} users from {LEGACY_USERS_FILE}")
+            except Exception as e:
+                logger.error(f"Failed to import {LEGACY_USERS_FILE}: {e}")
+
+        if os.path.exists(LEGACY_CLUSTERS_FILE):
+            try:
+                with open(LEGACY_CLUSTERS_FILE) as f:
+                    clusters = json.load(f)
+                imported = 0
+                for c in clusters:
+                    if not c.get("cluster_uuid"):
+                        logger.warning(f"Skipping cluster {c.get('name')} without UUID")
+                        continue
+                    conn.execute(
+                        "INSERT OR IGNORE INTO clusters (cluster_uuid, name, url, username, password, api_key, verify_certs) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (c["cluster_uuid"], c.get("name"), c["url"], c.get("username"), c.get("password"),
+                         c.get("api_key"), int(c.get("verify_certs", True))),
+                    )
+                    imported += 1
+                logger.info(f"Imported {imported} clusters from {LEGACY_CLUSTERS_FILE}")
+            except Exception as e:
+                logger.error(f"Failed to import {LEGACY_CLUSTERS_FILE}: {e}")
+
+        conn.execute("INSERT INTO meta (key, value) VALUES ('legacy_json_imported', '1')")

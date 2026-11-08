@@ -10,9 +10,8 @@
 # logger = logging.getLogger(__name__)
 import asyncio
 import logging
-import json
 import os
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Depends, Header
@@ -24,8 +23,10 @@ from fastapi.routing import APIRouter # Add import
 
 from elastic_cluster import ElasticCluster
 from models import ClusterConfig, StandardResponse, LoginRequest, LoginResponse, User
+from database import init_db
 from local_auth import LocalAuth
 from session_store import SessionStore
+from cluster_store import ClusterStore
 
 # Configure logging
 logging.basicConfig(
@@ -34,14 +35,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-CONFIG_FILE = "cluster_configs.json"
 # Short timeout for startup connect and the clusters overview, so one unreachable cluster does not slow them down
 LIST_HEALTH_TIMEOUT = 5
 
 # --- Global State ---
+init_db()  # create/upgrade schema before the stores are used
 active_clusters: Dict[str, ElasticCluster] = {}
 local_auth = LocalAuth()
 session_store = SessionStore()
+cluster_store = ClusterStore()
 
 
 # --- Auth Dependency ---
@@ -64,26 +66,6 @@ async def get_current_user(authorization: Optional[str] = Header(None)) -> User:
 
 
 # --- Helpers ---
-def load_configs() -> List[ClusterConfig]:
-    if not os.path.exists(CONFIG_FILE):
-        return []
-    try:
-        with open(CONFIG_FILE, 'r') as f:
-            data = json.load(f)
-            return [ClusterConfig(**item) for item in data]
-    except Exception as e:
-        logger.error(f"Failed to load configs: {e}")
-        return []
-
-
-def save_config(config: ClusterConfig):
-    configs = load_configs()
-    configs = [c for c in configs if c.cluster_uuid != config.cluster_uuid]
-    configs.append(config)
-    with open(CONFIG_FILE, 'w') as f:
-        json.dump([c.model_dump() for c in configs], f, indent=2)
-
-
 def init_cluster(config: ClusterConfig) -> ElasticCluster:
     """Create the cluster client (no network call)."""
     logger.info(f"Initializing cluster: {config.name} at {config.url}")
@@ -110,12 +92,8 @@ async def lifespan(app: FastAPI):
     # Cleanup expired sessions on startup
     session_store.cleanup_expired()
 
-    if not os.path.exists(CONFIG_FILE):
-        logger.warning(f"Config file '{CONFIG_FILE}' not found. Starting with 0 clusters.")
-        configs = []
-    else:
-        configs = load_configs()
-        logger.info(f"Loading {len(configs)} clusters from {CONFIG_FILE}")
+    configs = cluster_store.list()
+    logger.info(f"Loading {len(configs)} clusters from the database")
 
     for cfg in configs:
         try:
@@ -227,11 +205,10 @@ async def get_me(current_user: User = Depends(get_current_user)):
 @api_router.get("/clusters", response_model=StandardResponse)
 async def get_clusters_list(current_user: User = Depends(get_current_user)):
     """Return list of configured clusters and their status."""
-    configs = load_configs()
+    names = {c.cluster_uuid: c.name for c in cluster_store.list()}
 
     async def cluster_status(cluster_uuid: str, cluster: ElasticCluster) -> dict:
-        cfg = next((c for c in configs if c.cluster_uuid == cluster_uuid), None)
-        name = cfg.name if cfg else "Unknown"
+        name = names.get(cluster_uuid) or "Unknown"
 
         try:
             # Clusters that were unreachable at startup get their info fetched now
@@ -264,7 +241,7 @@ async def get_clusters_list(current_user: User = Depends(get_current_user)):
 
     return StandardResponse(
         success=True,
-        data={"config_exists": os.path.exists(CONFIG_FILE), "clusters": results}
+        data={"clusters": results}
     )
 
 
@@ -294,7 +271,7 @@ async def add_cluster(config: ClusterConfig, current_user: User = Depends(get_cu
             await new_cluster.close()
         return StandardResponse(success=False, error=f"Connection failed: {str(e)}")
 
-    save_config(config)
+    cluster_store.save(config)
     active_clusters[cluster_uuid] = new_cluster
     logger.info(f"User {current_user.username} added cluster {config.name}")
     return StandardResponse(
@@ -378,10 +355,7 @@ async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends
     cluster = active_clusters.pop(cluster_uuid)
     await cluster.close()
 
-    configs = load_configs()
-    configs = [c for c in configs if c.cluster_uuid != cluster_uuid]
-    with open(CONFIG_FILE, 'w') as f:
-        json.dump([c.model_dump() for c in configs], f, indent=2)
+    cluster_store.delete(cluster_uuid)
 
     logger.info(f"User {current_user.username} deleted cluster {cluster_uuid}")
     return StandardResponse(success=True, message="Cluster removed")

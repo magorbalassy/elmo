@@ -2,9 +2,8 @@ import os
 import json
 import hashlib
 from typing import Optional, List
+from database import connect
 from models import User, UserInDB, UserCreate
-
-USERS_FILE = "users.json"
 
 
 def get_encryption_key() -> str:
@@ -24,76 +23,69 @@ def verify_password(password: str, password_hash: str) -> bool:
     return hash_password(password) == password_hash
 
 
+def _row_to_user(row) -> UserInDB:
+    return UserInDB(
+        username=row["username"],
+        name=row["name"],
+        email=row["email"],
+        groups=json.loads(row["groups"]),
+        disabled=bool(row["disabled"]),
+        password_hash=row["password_hash"],
+    )
+
+
+def _public(user: UserInDB) -> User:
+    """Strip the password hash."""
+    return User(**user.model_dump(exclude={"password_hash"}))
+
+
 class LocalAuth:
     def __init__(self):
         self._ensure_default_user()
-    
+
     def _ensure_default_user(self):
         """Create default admin user if no users exist."""
-        users = self._load_users()
-        if not users:
-            default_user = UserInDB(
-                username="admin",
-                name="Administrator",
-                email="admin@localhost",
-                groups=["admin"],
-                disabled=False,
-                password_hash=hash_password("admin")
+        with connect() as conn:
+            if conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+                return
+        self._insert(UserInDB(
+            username="admin",
+            name="Administrator",
+            email="admin@localhost",
+            groups=["admin"],
+            disabled=False,
+            password_hash=hash_password("admin")
+        ))
+
+    def _insert(self, user: UserInDB):
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO users (username, name, email, groups, disabled, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
+                (user.username, user.name, user.email, json.dumps(user.groups), int(user.disabled), user.password_hash),
             )
-            self._save_users([default_user])
-    
-    def _load_users(self) -> List[UserInDB]:
-        """Load users from JSON file."""
-        if not os.path.exists(USERS_FILE):
-            return []
-        try:
-            with open(USERS_FILE, 'r') as f:
-                data = json.load(f)
-                return [UserInDB(**item) for item in data]
-        except Exception:
-            return []
-    
-    def _save_users(self, users: List[UserInDB]):
-        """Save users to JSON file."""
-        with open(USERS_FILE, 'w') as f:
-            json.dump([u.model_dump() for u in users], f, indent=2)
-    
+
+    def _get_in_db(self, username: str) -> Optional[UserInDB]:
+        with connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+        return _row_to_user(row) if row else None
+
     def authenticate(self, username: str, password: str) -> Optional[User]:
         """Authenticate user and return User if successful."""
-        users = self._load_users()
-        for user in users:
-            if user.username == username and not user.disabled:
-                if verify_password(password, user.password_hash):
-                    return User(
-                        username=user.username,
-                        name=user.name,
-                        email=user.email,
-                        groups=user.groups,
-                        disabled=user.disabled
-                    )
+        user = self._get_in_db(username)
+        if user and not user.disabled and verify_password(password, user.password_hash):
+            return _public(user)
         return None
-    
+
     def get_user(self, username: str) -> Optional[User]:
         """Get user by username."""
-        users = self._load_users()
-        for user in users:
-            if user.username == username:
-                return User(
-                    username=user.username,
-                    name=user.name,
-                    email=user.email,
-                    groups=user.groups,
-                    disabled=user.disabled
-                )
-        return None
-    
+        user = self._get_in_db(username)
+        return _public(user) if user else None
+
     def create_user(self, user_create: UserCreate) -> Optional[User]:
-        """Create a new user."""
-        users = self._load_users()
-        
-        if any(u.username == user_create.username for u in users):
+        """Create a new user. Returns None if the username already exists."""
+        if self._get_in_db(user_create.username):
             return None
-        
+
         new_user = UserInDB(
             username=user_create.username,
             name=user_create.name,
@@ -102,27 +94,11 @@ class LocalAuth:
             disabled=False,
             password_hash=hash_password(user_create.password)
         )
-        users.append(new_user)
-        self._save_users(users)
-        
-        return User(
-            username=new_user.username,
-            name=new_user.name,
-            email=new_user.email,
-            groups=new_user.groups,
-            disabled=new_user.disabled
-        )
-    
+        self._insert(new_user)
+        return _public(new_user)
+
     def list_users(self) -> List[User]:
         """List all users."""
-        users = self._load_users()
-        return [
-            User(
-                username=u.username,
-                name=u.name,
-                email=u.email,
-                groups=u.groups,
-                disabled=u.disabled
-            )
-            for u in users
-        ]
+        with connect() as conn:
+            rows = conn.execute("SELECT * FROM users ORDER BY username").fetchall()
+        return [_public(_row_to_user(r)) for r in rows]

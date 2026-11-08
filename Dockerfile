@@ -25,6 +25,10 @@ COPY backend/ .
 # Adjust 'elmo-ui-mat/browser' if your version builds straight to dist/elmo-ui-mat.
 COPY --from=frontend-builder /app/ui/dist/elmo-ui-mat/browser ./ui
 
+# SQLite database on a volume, so users/clusters survive container restarts
+ENV ELMO_DB_PATH=/data/elmo.db
+VOLUME /data
+
 # Expose port (internal container port)
 EXPOSE 8000
 

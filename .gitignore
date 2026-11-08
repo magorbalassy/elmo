@@ -10,6 +10,8 @@ __pycache__/
 users.json
 cluster_configs.json
 sessions.json
+elmo.db
+elmo.db-*
 
 # Distribution / packaging
 .Python
