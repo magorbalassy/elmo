@@ -172,6 +172,10 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/health`);
   }
 
+  getNodesSummary(uuid: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/summary`);
+  }
+
   getClusterIndexingPressure(uuid: string): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(
       `${this.baseUrl}/clusters/${uuid}/nodes/stats?metric=indexing_pressure,jvm`

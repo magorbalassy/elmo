@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 LIST_HEALTH_TIMEOUT = 5
 # Connection test when adding/editing a cluster
 CONNECT_TEST_TIMEOUT = 10
+# Polled detail pages (node tiles, indexing pressure): single attempt, no retries
+NODES_TIMEOUT = 10
+HEALTH_TIMEOUT = 5
 
 # --- Global State ---
 init_db()  # create/upgrade schema before the stores are used
@@ -500,11 +503,28 @@ async def get_nodes_stats(
 
     try:
         cluster = active_clusters[cluster_uuid]
-        stats = await cluster.get_nodes_stats(metric=metric)
+        stats = await cluster.get_nodes_stats(metric=metric, timeout=NODES_TIMEOUT)
         return StandardResponse(success=True, data=stats)
     except Exception as e:
         logger.error(f"Failed to get nodes stats for {cluster_uuid}: {e}")
         return StandardResponse(success=False, error=str(e))
+
+
+@api_router.get("/clusters/{cluster_uuid}/nodes/summary", response_model=StandardResponse)
+async def get_nodes_summary(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """Cluster health + compact per-node summary for the node tiles (polled by the UI)."""
+    if cluster_uuid not in active_clusters:
+        return StandardResponse(success=False, error="Cluster not found")
+
+    try:
+        cluster = active_clusters[cluster_uuid]
+        health, summary = await asyncio.gather(
+            cluster.health(timeout=HEALTH_TIMEOUT), cluster.get_nodes_summary(timeout=NODES_TIMEOUT)
+        )
+        return StandardResponse(success=True, data={**summary, "health": health})
+    except Exception as e:
+        logger.error(f"Failed to get nodes summary for {cluster_uuid}: {e}")
+        return StandardResponse(success=False, error=str(e) or type(e).__name__)
 
 
 @api_router.get("/clusters/{cluster_uuid}/nodes/jvm", response_model=StandardResponse)
@@ -530,8 +550,7 @@ async def get_cluster_health_endpoint(cluster_uuid: str, current_user: User = De
 
     try:
         cluster = active_clusters[cluster_uuid]
-        # Uses existing .health() method from ElasticCluster class
-        health = await cluster.health()
+        health = await cluster.health(timeout=HEALTH_TIMEOUT)
         return StandardResponse(success=True, data=health)
     except Exception as e:
         logger.error(f"Failed to get health for {cluster_uuid}: {e}")

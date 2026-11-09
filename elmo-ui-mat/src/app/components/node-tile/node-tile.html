@@ -1,0 +1,41 @@
+<div class="tile" [style.background-color]="group().color" [style.border-color]="group().border">
+  <div class="header">
+    @if (node().master) {
+      <mat-icon class="master" matTooltip="Elected master">star</mat-icon>
+    }
+    <span class="name" [matTooltip]="node().name">{{ node().name }}</span>
+    <span class="roles" [matTooltip]="rolesTooltip()">{{ node().role_letters }}</span>
+  </div>
+  <div class="ip">{{ node().ip || '-' }}</div>
+
+  <div class="row" matTooltip="CPU usage / load average 1m / 5m / 15m">
+    <mat-icon>memory</mat-icon>
+    <span>{{ node().cpu_percent ?? '-' }}%</span>
+    <span class="muted">{{ load() }}</span>
+  </div>
+
+  <div class="bar-row" [matTooltip]="'Heap: ' + bytes(node().heap_used) + ' / ' + bytes(node().heap_max)">
+    <span class="bar-label">Heap</span>
+    <div class="bar"><div class="fill" [style.width.%]="node().heap_percent ?? 0" [style.background-color]="heapColor()"></div></div>
+    <span class="bar-value">{{ pct(node().heap_percent) }}</span>
+  </div>
+
+  <div class="bar-row" [matTooltip]="'Disk: ' + bytes(node().disk_used) + ' used, ' + bytes(node().disk_free) + ' free of ' + bytes(node().disk_total)">
+    <span class="bar-label">Disk</span>
+    <div class="bar"><div class="fill" [style.width.%]="node().disk_percent ?? 0" [style.background-color]="diskColor()"></div></div>
+    <span class="bar-value">{{ pct(node().disk_percent) }}</span>
+  </div>
+  <div class="sub muted">{{ bytes(node().disk_used) }} used / {{ bytes(node().disk_free) }} free</div>
+
+  <div class="row" matTooltip="RAM used / total (OS)">
+    <mat-icon>developer_board</mat-icon>
+    <span>{{ bytes(node().mem_used) }} / {{ bytes(node().mem_total) }}</span>
+  </div>
+
+  @if (node().swap_total) {
+    <div class="row warn" [matTooltip]="'Swap enabled: ' + bytes(node().swap_used) + ' used of ' + bytes(node().swap_total)">
+      <mat-icon>warning</mat-icon>
+      <span>Swap on ({{ bytes(node().swap_used) }} used)</span>
+    </div>
+  }
+</div>

@@ -1,3 +1,5 @@
+@use '@angular/material' as mat;
+
 mat-toolbar {
   display: flex;
   align-items: center;
@@ -40,9 +42,10 @@ mat-toolbar {
   flex: 1;
 }
 
+// Compact cluster picker (40px instead of 56px high), no subscript space
 .cluster-select {
   width: 250px;
-  margin-bottom: -1.25em; // compensate for mat-form-field subscript space
+  @include mat.form-field-density(-4);
 }
 
 .username {

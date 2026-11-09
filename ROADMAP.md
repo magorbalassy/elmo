@@ -24,9 +24,8 @@ live node tiles, performance metrics, ingest stats, indexing pressure, tasks, sh
 
 - Backend (FastAPI, async ES 9 client, SQLite): local + LDAP login with `viewer` / `admin` roles, encrypted cluster credentials,
   add/edit/delete/test clusters (basic auth, API key, CA, mTLS), instant clusters list + per-cluster status,
-  endpoints for info, health, `_nodes/stats`, `_nodes/jvm`.
-- Material UI: login, change password, clusters page (add/edit form), cluster health page, indexing pressure page.
-- Old PrimeNG UI additionally has: node tiles with refresh rate, tiered/list view, swap + compressed oops status.
+  node summary for the tiles, endpoints for info, health, `_nodes/stats`, `_nodes/jvm`.
+- Material UI: login, change password, clusters page (add/edit form), cluster page (health bar, node tiles per tier with filters, auto refresh), indexing pressure page (auto refresh).
 
 ## Architecture: the collector
 
@@ -63,7 +62,7 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 
 ### Phase 0 — Foundation
 - [x] Commit the `elmo-ui-mat` move; point `Dockerfile`, `dev/docker-compose.dev.yml`, `dev/dev-start.sh` to it
-- [ ] Port node tiles, refresh rate, tiered/list view, swap + compressed oops status from `elmo-ui`; quick timeout (no retries) on the health / indexing pressure pages
+- [x] Port node tiles, refresh rate, tiered/list view, swap + compressed oops status from `elmo-ui`; quick timeout (no retries) on the health / indexing pressure pages; name/IP + tier filter
 - [ ] Retire `elmo-ui` (PrimeNG) after the node tiles are ported
 - [x] Backend: elasticsearch-py 9 client, `AsyncElasticsearch`, drop the `requests` version detection
 - [x] Storage: SQLite for users, clusters, sessions (replaces JSON files); keep the storage layer swappable

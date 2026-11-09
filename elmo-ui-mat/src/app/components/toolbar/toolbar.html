@@ -4,7 +4,7 @@
 
   <!-- Cluster Selector -->
   @if (backend.isLoggedIn()) {
-    <mat-form-field appearance="outline" class="cluster-select">
+    <mat-form-field appearance="outline" class="cluster-select" subscriptSizing="dynamic">
       <mat-label>Select Cluster</mat-label>
       <mat-select [value]="clusterService.activeClusterUuid()" (selectionChange)="onClusterChange($event.value)">
         @for (cluster of clusterService.clusters(); track cluster.cluster_uuid) {

@@ -1,59 +1,166 @@
-import { Component, OnInit, signal, inject } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
+import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatExpansionModule } from '@angular/material/expansion';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { BackendService } from '../../services/backend';
+import { BackendService, StandardResponse } from '../../services/backend';
+import { RefreshControlComponent } from '../refresh-control/refresh-control';
+import { NodeTileComponent } from '../node-tile/node-tile';
+import { loadSetting, pollTicks, saveSetting } from '../../shared/poller';
+import { NODE_GROUPS, NodeGroup, NodeSummary, flagColor } from '../../shared/nodes';
+
+interface NodesSummary {
+  cluster_name: string;
+  health: any;
+  nodes: NodeSummary[];
+  flags: { swap_on: string[]; compressed_oops_off: string[]; compressed_oops_unknown: string[] };
+}
+
+type ViewMode = 'tiered' | 'all';
 
 @Component({
   selector: 'app-cluster-detail',
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     MatCardModule,
     MatChipsModule,
     MatIconModule,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatExpansionModule,
+    MatTooltipModule,
     MatProgressBarModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
+    RefreshControlComponent,
+    NodeTileComponent
   ],
   templateUrl: './cluster-detail.html',
   styleUrl: './cluster-detail.scss'
 })
-export class ClusterDetailComponent implements OnInit {
+export class ClusterDetailComponent {
   private backend = inject(BackendService);
   private route = inject(ActivatedRoute);
+  private manual$ = new Subject<void>();
 
-  clusterUuid = '';
-  loading = signal(true);
+  // Per-browser settings
+  refresh = signal<number>(loadSetting('refresh.nodes', 10));
+  viewMode = signal<ViewMode>(loadSetting('nodes.view', 'tiered'));
+
+  // Filters
+  search = signal('');
+  groupFilter = signal<NodeGroup[]>([]);
+
+  data = signal<NodesSummary | null>(null);
   error = signal('');
-  health = signal<any>(null);
+  lastUpdated = signal<Date | null>(null);
+  fetching = signal(false);
 
-  ngOnInit(): void {
-    this.clusterUuid = this.route.snapshot.paramMap.get('uuid') || '';
-    this.loadHealth();
-  }
+  health = computed(() => this.data()?.health ?? null);
+  nodes = computed(() => this.data()?.nodes ?? []);
 
-  loadHealth(): void {
-    this.loading.set(true);
-    this.error.set('');
+  // Tier / role groups present in the cluster, with node counts (filter chips)
+  groups = computed(() => NODE_GROUPS
+    .map(g => ({ ...g, count: this.nodes().filter(n => n.group === g.id).length }))
+    .filter(g => g.count > 0));
 
-    this.backend.getClusterHealth(this.clusterUuid).subscribe({
-      next: (response) => {
-        this.loading.set(false);
-        if (response.success && response.data) {
-          this.health.set(response.data);
-        } else {
-          this.error.set(response.error || 'Failed to load cluster health');
-        }
-      },
-      error: () => {
-        this.loading.set(false);
-        this.error.set('Failed to connect to backend');
+  filteredNodes = computed(() => {
+    const q = this.search().trim().toLowerCase();
+    const groups = this.groupFilter();
+    return this.nodes().filter(n =>
+      (!groups.length || groups.includes(n.group)) &&
+      (!q || n.name.toLowerCase().includes(q) || (n.ip ?? '').includes(q))
+    );
+  });
+
+  // Tiered view: one section per tier / role group
+  sections = computed(() => this.groups()
+    .map(g => ({ ...g, nodes: this.filteredNodes().filter(n => n.group === g.id) }))
+    .filter(s => s.nodes.length > 0));
+
+  swapFlag = computed(() => {
+    const names = this.data()?.flags.swap_on ?? [];
+    return {
+      color: flagColor(names.length, this.nodes().length),
+      tooltip: names.length ? `Swap enabled on: ${this.nameList(names)}` : 'Swap disabled on all nodes'
+    };
+  });
+
+  oopsFlag = computed(() => {
+    const flags = this.data()?.flags;
+    const off = flags?.compressed_oops_off ?? [];
+    const unknown = flags?.compressed_oops_unknown ?? [];
+    if (unknown.length && unknown.length >= this.nodes().length) {
+      return { color: 'grey', tooltip: 'Compressed oops: unknown (JVM info not available)' };
+    }
+    return {
+      color: flagColor(off.length, this.nodes().length),
+      tooltip: off.length ? `Compressed oops OFF on: ${this.nameList(off)}` : 'Compressed oops on all nodes'
+    };
+  });
+
+  constructor() {
+    effect(() => saveSetting('refresh.nodes', this.refresh()));
+    effect(() => saveSetting('nodes.view', this.viewMode()));
+
+    const ticks$ = pollTicks(this.refresh, this.manual$);
+
+    // Per cluster: poll; a request still running skips the next tick (slow cluster), a new cluster cancels it
+    this.route.paramMap.pipe(
+      map(p => p.get('uuid') || ''),
+      distinctUntilChanged(),
+      tap(() => {
+        this.data.set(null);
+        this.error.set('');
+        this.lastUpdated.set(null);
+        this.groupFilter.set([]);
+      }),
+      switchMap(uuid => ticks$.pipe(
+        exhaustMap(() => {
+          this.fetching.set(true);
+          return this.backend.getNodesSummary(uuid).pipe(
+            catchError(() => of({ success: false, error: 'Failed to connect to backend' } as StandardResponse))
+          );
+        })
+      )),
+      takeUntilDestroyed()
+    ).subscribe(res => {
+      this.fetching.set(false);
+      if (res.success && res.data) {
+        this.data.set(res.data);
+        this.lastUpdated.set(new Date());
+        this.error.set('');
+      } else {
+        this.error.set(res.error || 'Failed to load nodes');
       }
     });
+  }
+
+  refreshNow(): void {
+    this.manual$.next();
+  }
+
+  toggleGroup(id: NodeGroup): void {
+    this.groupFilter.update(list => list.includes(id) ? list.filter(g => g !== id) : [...list, id]);
+  }
+
+  private nameList(names: string[]): string {
+    return names.length > 10 ? `${names.slice(0, 10).join(', ')} and ${names.length - 10} more` : names.join(', ');
   }
 
   getHealthColor(status: string): string {
@@ -65,9 +172,14 @@ export class ClusterDetailComponent implements OnInit {
     }
   }
 
+  flagCssColor(color: string): string {
+    return this.getHealthColor(color);
+  }
+
   getActivePercent(): number {
     const h = this.health();
-    if (!h || !h.number_of_nodes) return 0;
-    return (h.active_shards / (h.active_shards + h.unassigned_shards + h.relocating_shards + h.initializing_shards)) * 100;
+    if (!h) return 0;
+    const total = h.active_shards + h.unassigned_shards + h.relocating_shards + h.initializing_shards;
+    return total ? (h.active_shards / total) * 100 : 0;
   }
 }

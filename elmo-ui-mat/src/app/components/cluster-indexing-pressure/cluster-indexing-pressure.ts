@@ -1,4 +1,6 @@
-import { Component, OnInit, signal, inject } from '@angular/core';
+import { Component, effect, signal, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -7,7 +9,9 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { BackendService } from '../../services/backend';
+import { BackendService, StandardResponse } from '../../services/backend';
+import { RefreshControlComponent } from '../refresh-control/refresh-control';
+import { loadSetting, pollTicks, saveSetting } from '../../shared/poller';
 
 interface NodePressureStats {
   name: string;
@@ -35,47 +39,62 @@ interface NodePressureStats {
     MatProgressSpinnerModule,
     MatChipsModule,
     MatIconModule,
-    MatTooltipModule
+    MatTooltipModule,
+    RefreshControlComponent
   ],
   templateUrl: './cluster-indexing-pressure.html',
   styleUrl: './cluster-indexing-pressure.scss'
 })
-export class ClusterIndexingPressureComponent implements OnInit {
+export class ClusterIndexingPressureComponent {
   private route = inject(ActivatedRoute);
   private backend = inject(BackendService);
 
-  clusterUuid = signal<string | null>(null);
+  private manual$ = new Subject<void>();
+
+  refresh = signal<number>(loadSetting('refresh.pressure', 30));
   loading = signal(true);
+  fetching = signal(false);
   error = signal('');
+  lastUpdated = signal<Date | null>(null);
   nodes = signal<NodePressureStats[]>([]);
 
-  ngOnInit() {
-    this.route.paramMap.subscribe(params => {
-      const uuid = params.get('uuid');
-      if (uuid) {
-        this.clusterUuid.set(uuid);
-        this.loadData(uuid);
+  constructor() {
+    effect(() => saveSetting('refresh.pressure', this.refresh()));
+    const ticks$ = pollTicks(this.refresh, this.manual$);
+
+    this.route.paramMap.pipe(
+      map(p => p.get('uuid') || ''),
+      distinctUntilChanged(),
+      tap(() => {
+        this.loading.set(true);
+        this.nodes.set([]);
+        this.error.set('');
+        this.lastUpdated.set(null);
+      }),
+      switchMap(uuid => ticks$.pipe(
+        exhaustMap(() => {
+          this.fetching.set(true);
+          return this.backend.getClusterIndexingPressure(uuid).pipe(
+            catchError(() => of({ success: false, error: 'Failed to load indexing pressure stats' } as StandardResponse))
+          );
+        })
+      )),
+      takeUntilDestroyed()
+    ).subscribe(response => {
+      this.loading.set(false);
+      this.fetching.set(false);
+      if (response.success && response.data?.nodes) {
+        this.processNodes(response.data.nodes);
+        this.lastUpdated.set(new Date());
+        this.error.set('');
+      } else {
+        this.error.set(response.error || 'No data available');
       }
     });
   }
 
-  loadData(uuid: string) {
-    this.loading.set(true);
-    this.backend.getClusterIndexingPressure(uuid).subscribe({
-      next: (response) => {
-        this.loading.set(false);
-        if (response.success && response.data?.nodes) {
-          this.processNodes(response.data.nodes);
-        } else {
-          this.error.set(response.error || 'No data available');
-        }
-      },
-      error: (err) => {
-        this.loading.set(false);
-        this.error.set('Failed to load indexing pressure stats');
-        console.error(err);
-      }
-    });
+  refreshNow(): void {
+    this.manual$.next();
   }
 
   private processNodes(rawNodes: any) {

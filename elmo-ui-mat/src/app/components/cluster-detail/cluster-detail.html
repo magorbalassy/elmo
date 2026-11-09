@@ -1,119 +1,191 @@
-@if (loading()) {
-  <div class="loading">
-    <mat-spinner></mat-spinner>
+<div class="page-header">
+  <h2>{{ data()?.cluster_name || 'Cluster' }}</h2>
+  <app-refresh-control
+    [(refresh)]="refresh"
+    [lastUpdated]="lastUpdated()"
+    [stale]="!!error() && !!data()"
+    [loading]="fetching()"
+    (refreshNow)="refreshNow()" />
+</div>
+
+@if (!data()) {
+  @if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+      <button mat-flat-button (click)="refreshNow()">
+        <mat-icon>refresh</mat-icon>
+        Retry
+      </button>
+    </div>
+  } @else {
+    <div class="loading">
+      <mat-spinner></mat-spinner>
+    </div>
+  }
+} @else {
+  @if (error()) {
+    <div class="stale-banner">
+      <mat-icon>sync_problem</mat-icon>
+      Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+    </div>
+  }
+
+  <!-- Compact health bar -->
+  @if (health(); as h) {
+    <mat-card class="health-bar">
+      <div class="health-item" matTooltip="Cluster status">
+        <span class="dot" [style.background-color]="getHealthColor(h.status)"></span>
+        <span class="value capitalize">{{ h.status }}</span>
+      </div>
+      <div class="health-item" matTooltip="Nodes: total (data)">
+        <mat-icon>dns</mat-icon>
+        <span class="value">{{ h.number_of_nodes }}</span>
+        <span class="muted">({{ h.number_of_data_nodes }})</span>
+      </div>
+      <div class="health-item" matTooltip="Shards: primary / total active">
+        <mat-icon>storage</mat-icon>
+        <span class="value">{{ h.active_primary_shards }} / {{ h.active_shards }}</span>
+      </div>
+      @if (h.unassigned_shards > 0) {
+        <div class="health-item danger" matTooltip="Unassigned shards">
+          <mat-icon>error</mat-icon>
+          <span class="value">{{ h.unassigned_shards }} unassigned</span>
+        </div>
+      }
+      @if (h.relocating_shards > 0 || h.initializing_shards > 0) {
+        <div class="health-item" matTooltip="Relocating / initializing shards">
+          <mat-icon>sync</mat-icon>
+          <span class="value">{{ h.relocating_shards }} / {{ h.initializing_shards }}</span>
+        </div>
+      }
+      <div class="health-item" [matTooltip]="oopsFlag().tooltip">
+        <span class="dot" [style.background-color]="flagCssColor(oopsFlag().color)"></span>
+        <span>Compressed oops</span>
+      </div>
+      <div class="health-item" [matTooltip]="swapFlag().tooltip">
+        <span class="dot" [style.background-color]="flagCssColor(swapFlag().color)"></span>
+        <span>Swap off</span>
+      </div>
+    </mat-card>
+
+    <!-- Detailed health (collapsible) -->
+    <mat-expansion-panel class="details-panel">
+      <mat-expansion-panel-header>
+        <mat-panel-title>Health details</mat-panel-title>
+      </mat-expansion-panel-header>
+
+      <div class="detail-grid">
+        <mat-card>
+          <mat-card-header>
+            <mat-icon matCardAvatar [style.color]="getHealthColor(h.status)">circle</mat-icon>
+            <mat-card-title>Status</mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
+            <mat-chip [style.background-color]="getHealthColor(h.status)" class="status-chip">{{ h.status }}</mat-chip>
+            <div class="detail-row"><span class="label">Cluster Name</span><span class="value">{{ h.cluster_name }}</span></div>
+            <div class="detail-row"><span class="label">Timed Out</span><span class="value">{{ h.timed_out ? 'Yes' : 'No' }}</span></div>
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card>
+          <mat-card-header>
+            <mat-icon matCardAvatar>dns</mat-icon>
+            <mat-card-title>Nodes</mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
+            <div class="detail-row"><span class="label">Total Nodes</span><span class="value">{{ h.number_of_nodes }}</span></div>
+            <div class="detail-row"><span class="label">Data Nodes</span><span class="value">{{ h.number_of_data_nodes }}</span></div>
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card>
+          <mat-card-header>
+            <mat-icon matCardAvatar>storage</mat-icon>
+            <mat-card-title>Shards</mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
+            <div class="shard-bar-label">
+              <span>Active Shards</span>
+              <span>{{ getActivePercent() | number:'1.0-0' }}%</span>
+            </div>
+            <mat-progress-bar mode="determinate" [value]="getActivePercent()"></mat-progress-bar>
+            <div class="detail-row"><span class="label">Active</span><span class="value">{{ h.active_shards }}</span></div>
+            <div class="detail-row"><span class="label">Primary</span><span class="value">{{ h.active_primary_shards }}</span></div>
+            <div class="detail-row"><span class="label">Relocating</span><span class="value">{{ h.relocating_shards }}</span></div>
+            <div class="detail-row"><span class="label">Initializing</span><span class="value">{{ h.initializing_shards }}</span></div>
+            <div class="detail-row"><span class="label">Unassigned</span><span class="value" [class.warn]="h.unassigned_shards > 0">{{ h.unassigned_shards }}</span></div>
+            <div class="detail-row"><span class="label">Delayed Unassigned</span><span class="value">{{ h.delayed_unassigned_shards }}</span></div>
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card>
+          <mat-card-header>
+            <mat-icon matCardAvatar>pending_actions</mat-icon>
+            <mat-card-title>Tasks</mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
+            <div class="detail-row"><span class="label">Pending Tasks</span><span class="value" [class.warn]="h.number_of_pending_tasks > 0">{{ h.number_of_pending_tasks }}</span></div>
+            <div class="detail-row"><span class="label">In-Flight Fetch</span><span class="value">{{ h.number_of_in_flight_fetch }}</span></div>
+            <div class="detail-row"><span class="label">Max Wait (ms)</span><span class="value">{{ h.task_max_waiting_in_queue_millis }}</span></div>
+          </mat-card-content>
+        </mat-card>
+      </div>
+    </mat-expansion-panel>
+  }
+
+  <!-- Nodes -->
+  <div class="nodes-toolbar">
+    <h3>Nodes <span class="muted">({{ filteredNodes().length }} / {{ nodes().length }})</span></h3>
+
+    <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
+      <mat-icon matPrefix>search</mat-icon>
+      <input matInput placeholder="Name or IP" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+      @if (search()) {
+        <button matSuffix mat-icon-button (click)="search.set('')"><mat-icon>close</mat-icon></button>
+      }
+    </mat-form-field>
+
+    <div class="group-filter">
+      @for (g of groups(); track g.id) {
+        <button class="group-chip" [class.selected]="groupFilter().includes(g.id)"
+                [style.background-color]="g.color" [style.border-color]="g.border"
+                (click)="toggleGroup(g.id)">
+          {{ g.label }} <span class="count">{{ g.count }}</span>
+        </button>
+      }
+      @if (groupFilter().length) {
+        <button mat-button (click)="groupFilter.set([])">Clear</button>
+      }
+    </div>
+
+    <mat-button-toggle-group class="view-toggle" [value]="viewMode()" (change)="viewMode.set($event.value)" hideSingleSelectionIndicator>
+      <mat-button-toggle value="tiered" matTooltip="Section per tier"><mat-icon>view_agenda</mat-icon></mat-button-toggle>
+      <mat-button-toggle value="all" matTooltip="All nodes in one grid"><mat-icon>apps</mat-icon></mat-button-toggle>
+    </mat-button-toggle-group>
   </div>
-} @else if (error()) {
-  <div class="error-container">
-    <mat-icon class="error-icon">warning</mat-icon>
-    <p>{{ error() }}</p>
-  </div>
-} @else if (health()) {
-  <h2>Cluster Health</h2>
 
-  <div class="detail-grid">
-    <!-- Status Card -->
-    <mat-card>
-      <mat-card-header>
-        <mat-icon matCardAvatar [style.color]="getHealthColor(health().status)">circle</mat-icon>
-        <mat-card-title>Status</mat-card-title>
-      </mat-card-header>
-      <mat-card-content>
-        <mat-chip [style.background-color]="getHealthColor(health().status)" class="status-chip">
-          {{ health().status }}
-        </mat-chip>
-        <div class="detail-row">
-          <span class="label">Cluster Name</span>
-          <span class="value">{{ health().cluster_name }}</span>
+  @if (filteredNodes().length === 0) {
+    <p class="muted">No nodes match the filter.</p>
+  } @else if (viewMode() === 'tiered') {
+    @for (section of sections(); track section.id) {
+      <div class="tier-section">
+        <div class="tier-title">
+          <span class="tier-swatch" [style.background-color]="section.color" [style.border-color]="section.border"></span>
+          {{ section.label }} <span class="muted">({{ section.nodes.length }})</span>
         </div>
-        <div class="detail-row">
-          <span class="label">UUID</span>
-          <span class="value mono">{{ health().cluster_uuid }}</span>
+        <div class="nodes-grid">
+          @for (node of section.nodes; track node.id) {
+            <app-node-tile [node]="node" />
+          }
         </div>
-        <div class="detail-row">
-          <span class="label">Timed Out</span>
-          <span class="value">{{ health().timed_out ? 'Yes' : 'No' }}</span>
-        </div>
-      </mat-card-content>
-    </mat-card>
-
-    <!-- Nodes Card -->
-    <mat-card>
-      <mat-card-header>
-        <mat-icon matCardAvatar>dns</mat-icon>
-        <mat-card-title>Nodes</mat-card-title>
-      </mat-card-header>
-      <mat-card-content>
-        <div class="detail-row">
-          <span class="label">Total Nodes</span>
-          <span class="value">{{ health().number_of_nodes }}</span>
-        </div>
-        <div class="detail-row">
-          <span class="label">Data Nodes</span>
-          <span class="value">{{ health().number_of_data_nodes }}</span>
-        </div>
-      </mat-card-content>
-    </mat-card>
-
-    <!-- Shards Card -->
-    <mat-card>
-      <mat-card-header>
-        <mat-icon matCardAvatar>storage</mat-icon>
-        <mat-card-title>Shards</mat-card-title>
-      </mat-card-header>
-      <mat-card-content>
-        <div class="shard-bar-label">
-          <span>Active Shards</span>
-          <span>{{ getActivePercent() | number:'1.0-0' }}%</span>
-        </div>
-        <mat-progress-bar mode="determinate" [value]="getActivePercent()"></mat-progress-bar>
-
-        <div class="detail-row">
-          <span class="label">Active</span>
-          <span class="value">{{ health().active_shards }}</span>
-        </div>
-        <div class="detail-row">
-          <span class="label">Primary</span>
-          <span class="value">{{ health().active_primary_shards }}</span>
-        </div>
-        <div class="detail-row">
-          <span class="label">Relocating</span>
-          <span class="value">{{ health().relocating_shards }}</span>
-        </div>
-        <div class="detail-row">
-          <span class="label">Initializing</span>
-          <span class="value">{{ health().initializing_shards }}</span>
-        </div>
-        <div class="detail-row">
-          <span class="label">Unassigned</span>
-          <span class="value" [class.warn]="health().unassigned_shards > 0">{{ health().unassigned_shards }}</span>
-        </div>
-        <div class="detail-row">
-          <span class="label">Delayed Unassigned</span>
-          <span class="value">{{ health().delayed_unassigned_shards }}</span>
-        </div>
-      </mat-card-content>
-    </mat-card>
-
-    <!-- Tasks Card -->
-    <mat-card>
-      <mat-card-header>
-        <mat-icon matCardAvatar>pending_actions</mat-icon>
-        <mat-card-title>Tasks</mat-card-title>
-      </mat-card-header>
-      <mat-card-content>
-        <div class="detail-row">
-          <span class="label">Pending Tasks</span>
-          <span class="value" [class.warn]="health().number_of_pending_tasks > 0">{{ health().number_of_pending_tasks }}</span>
-        </div>
-        <div class="detail-row">
-          <span class="label">In-Flight Fetch</span>
-          <span class="value">{{ health().number_of_in_flight_fetch }}</span>
-        </div>
-        <div class="detail-row">
-          <span class="label">Max Wait (ms)</span>
-          <span class="value">{{ health().task_max_waiting_in_queue_millis }}</span>
-        </div>
-      </mat-card-content>
-    </mat-card>
-  </div>
+      </div>
+    }
+  } @else {
+    <div class="nodes-grid">
+      @for (node of filteredNodes(); track node.id) {
+        <app-node-tile [node]="node" />
+      }
+    </div>
+  }
 }

@@ -1,0 +1,109 @@
+// Light tile backgrounds: fixed dark text in light and dark theme
+.tile {
+  color: #212121;
+  border: 1px solid;
+  border-radius: 8px;
+  padding: 0.6rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+
+  .name {
+    font-weight: 600;
+    font-size: 0.9rem;
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .master {
+    font-size: 1rem;
+    width: 1rem;
+    height: 1rem;
+    color: #f9a825;
+  }
+
+  .roles {
+    font-family: monospace;
+    font-size: 0.75rem;
+    background: rgba(0, 0, 0, 0.08);
+    border-radius: 4px;
+    padding: 0 0.3rem;
+  }
+}
+
+.ip {
+  font-family: monospace;
+  font-size: 0.75rem;
+  color: #555;
+  margin-top: -0.2rem;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+
+  mat-icon {
+    font-size: 1rem;
+    width: 1rem;
+    height: 1rem;
+    color: #616161;
+  }
+
+  &.warn,
+  &.warn mat-icon {
+    color: #c62828;
+    font-weight: 500;
+  }
+}
+
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+
+  .bar-label {
+    width: 2.2rem;
+    color: #424242;
+  }
+
+  .bar {
+    flex: 1;
+    height: 8px;
+    background: rgba(0, 0, 0, 0.12);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .fill {
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.3s;
+  }
+
+  .bar-value {
+    width: 2.4rem;
+    text-align: right;
+  }
+}
+
+.sub {
+  margin-top: -0.2rem;
+  padding-left: 2.55rem;
+  font-size: 0.72rem;
+}
+
+.muted {
+  color: #616161;
+}

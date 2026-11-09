@@ -10,6 +10,8 @@ from typing import Optional, Union, Tuple, Dict, Any, List
 
 from elasticsearch import AsyncElasticsearch
 
+import node_summary
+
 logger = logging.getLogger(__name__)
 
 
@@ -97,6 +99,8 @@ class ElasticCluster:
         self.major_version: Optional[int] = None
         self.cluster_name: Optional[str] = None
         self.cluster_uuid: Optional[str] = None
+        # Static per node (_nodes/jvm): node id -> using compressed oops. Refetched when the node set changes.
+        self._compressed_oops: Dict[str, bool] = {}
 
         client_kwargs: Dict[str, Any] = {
             "hosts": [self.url],
@@ -171,14 +175,37 @@ class ElasticCluster:
         """Get list of shards."""
         return _body(await self.client.cat.shards(format="json"))
 
-    async def get_nodes_stats(self, metric: Optional[str] = None) -> Dict[str, Any]:
-        """Get node stats.
+    async def get_nodes_stats(self, metric: Optional[str] = None, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Get node stats. With a timeout (seconds): single attempt, no retries.
 
         Values are _all, _none, indices, os, process, jvm, thread_pool, fs,
         transport, http, breaker, script, discovery, ingest, adaptive_selection,
         script_cache, indexing_pressure, repositories, or allocations.
         """
-        return _body(await self.client.nodes.stats(metric=metric))
+        return _body(await self._quick(timeout).nodes.stats(metric=metric))
+
+    async def get_nodes_summary(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Compact per-node summary for the node tiles (see node_summary.py)."""
+        client = self._quick(timeout)
+        stats, master = await asyncio.gather(
+            client.nodes.stats(metric=node_summary.NODES_STATS_METRICS, filter_path=node_summary.NODES_STATS_FILTER),
+            client.cat.master(format="json", h="id"),
+        )
+        stats, master = _body(stats), _body(master)
+        master_id = master[0].get("id") if master else None
+
+        node_ids = set((stats.get("nodes") or {}).keys())
+        if not node_ids <= self._compressed_oops.keys():
+            try:
+                jvm = _body(await client.nodes.info(metric="jvm", filter_path=node_summary.NODES_JVM_FILTER))
+                self._compressed_oops = {
+                    node_id: str(n.get("jvm", {}).get("using_compressed_ordinary_object_pointers")).lower() == "true"
+                    for node_id, n in (jvm.get("nodes") or {}).items()
+                }
+            except Exception as e:
+                logger.warning(f"Could not fetch JVM info of {self.cluster_name}: {e}")
+
+        return node_summary.summarize(stats, master_id, self._compressed_oops)
 
     async def get_nodes_jvm(self) -> Dict[str, Any]:
         """Get nodes JVM info (flags, compressed pointers, etc)."""

@@ -1,16 +1,30 @@
 <div class="pressure-container">
-  <h2>Indexing Pressure</h2>
+  <div class="page-header">
+    <h2>Indexing Pressure</h2>
+    <app-refresh-control
+      [(refresh)]="refresh"
+      [lastUpdated]="lastUpdated()"
+      [stale]="!!error() && nodes().length > 0"
+      [loading]="fetching()"
+      (refreshNow)="refreshNow()" />
+  </div>
 
   @if (loading()) {
     <div class="loading">
       <mat-spinner></mat-spinner>
     </div>
-  } @else if (error()) {
+  } @else if (error() && nodes().length === 0) {
     <div class="error-container">
       <mat-icon class="error-icon">warning</mat-icon>
       <p>{{ error() }}</p>
     </div>
   } @else {
+    @if (error()) {
+      <div class="stale-banner">
+        <mat-icon>sync_problem</mat-icon>
+        Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+      </div>
+    }
     <div class="nodes-grid">
       @for (node of nodes(); track node.name) {
         <mat-card class="node-card">

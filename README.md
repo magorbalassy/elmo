@@ -106,26 +106,42 @@ The home page when opening the app and authenticated, contains cards with the ad
 
 ### Cluster health page
 
-This will contain card with the cluster health and cards with nodes with various information.  
-Currently the Material UI shows the `_cluster/health` data; the OS/JVM summary and the node tiles exist in the old PrimeNG UI and porting them is *(planned)*.
-Cluster health means:
+Cluster health on top, node tiles below. The page is refreshed automatically (5s / 10s / 30s / 60s / paused, default 10s), polling pauses while the browser tab is hidden. If a refresh fails, the last data stays visible with an "update failed" note. Refresh rate and view are remembered in the browser.
+
+The data comes from one backend endpoint (`GET /api/clusters/{uuid}/nodes/summary`), which prepares a compact summary per node (the UI only renders):
 - health data from `GET _cluster/health`
-- Average OS metrics data from `GET _nodes/stats/os` (cpu load, memory usage)
-- JVM compressed pointers information from `GET _nodes/jvm` the value of `using_compressed_ordinary_object_pointers` field.
+- node data from `GET _nodes/stats/os,jvm,fs` (trimmed with `filter_path`), elected master from `GET _cat/master`
+- JVM compressed pointers information from `GET _nodes/jvm`, the value of the `using_compressed_ordinary_object_pointers` field. Static: fetched once, again only when the set of nodes changes.
 
-The node cards/tiles can be tiered per data tier by clicking an icon (list), or the tile will show the nodes all-in-one, default is tiered view.  
+Timeouts: single attempt (no retries), 10s for node data, 5s for health.
 
-The node cards have different (opaque) colors:
+Health bar: status, nodes (data nodes), shards (primary / total), unassigned and relocating/initializing shards (only when > 0), and two cluster-wide flags (green: all nodes OK, yellow: some nodes, red: all nodes, tooltip lists the nodes):
+- compressed oops on
+- swap off
+
+The detailed health cards are in a collapsible "Health details" section.
+
+The node tiles are shown in a section per tier by default, or all-in-one (one grid sorted by name), switched with an icon.  
+Nodes can be filtered by name / IP and by tier (chips with node counts).
+
+Tier of a node: the hottest data tier role (hot > warm > cold > frozen); nodes with only `data` / `data_content` are in the content group; nodes without data role are master, ML or coordinating/ingest.
+
+The node cards have different light colors:
 - hot: red
 - warm : orange
 - cold : blue
 - frozen : white
+- content: purple
+- ML: teal
 - master, coordinating, ingest : green
 
-The tiles per node will contain other details, like:  
-- CPU load on node (1,5,15 mins), memory and swap info
-- disk usage / available in GB and percentage
-- JVM heap usage 
+The tiles per node contain:
+- name, elected master (star), roles (letters like `_cat/nodes`), IP
+- CPU usage and load (1, 5, 15 mins)
+- JVM heap usage bar (orange > 75%, red > 85%)
+- disk usage bar (orange > 85%, red > 90%, the ES default watermarks) and used / free in GB
+- memory used / total
+- swap warning (only when swap is enabled)
 
 ### Indexing pressure component
 
