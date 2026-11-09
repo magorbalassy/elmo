@@ -22,9 +22,11 @@ live node tiles, performance metrics, ingest stats, indexing pressure, tasks, sh
 
 ## Current state
 
-- Backend (FastAPI): local login (JSON users), JSON sessions, add/list/delete clusters, endpoints for info, health, `_nodes/stats`, `_nodes/jvm`.
-- Material UI: login, clusters page, cluster health page, indexing pressure page.
-- Old PrimeNG UI additionally has: node tiles with refresh rate, tiered/list view, swap + compressed oops status, full add-cluster form.
+- Backend (FastAPI, async ES 9 client, SQLite): local + LDAP login with `viewer` / `admin` roles, encrypted cluster credentials,
+  add/edit/delete/test clusters (basic auth, API key, CA, mTLS), instant clusters list + per-cluster status,
+  endpoints for info, health, `_nodes/stats`, `_nodes/jvm`.
+- Material UI: login, change password, clusters page (add/edit form), cluster health page, indexing pressure page.
+- Old PrimeNG UI additionally has: node tiles with refresh rate, tiered/list view, swap + compressed oops status.
 
 ## Architecture: the collector
 
@@ -60,15 +62,18 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 ## Phases
 
 ### Phase 0 — Foundation
-- [ ] Commit the `elmo-ui-mat` move; point `Dockerfile`, `dev/docker-compose.dev.yml`, `dev/dev-start.sh` to it
+- [x] Commit the `elmo-ui-mat` move; point `Dockerfile`, `dev/docker-compose.dev.yml`, `dev/dev-start.sh` to it
+- [ ] Port node tiles, refresh rate, tiered/list view, swap + compressed oops status from `elmo-ui`; quick timeout (no retries) on the health / indexing pressure pages
 - [ ] Retire `elmo-ui` (PrimeNG) after the node tiles are ported
-- [ ] Backend: elasticsearch-py 9 client, `AsyncElasticsearch`, drop the `requests` version detection
-- [ ] Storage: SQLite for users, clusters, sessions (replaces JSON files); keep the storage layer swappable
-- [ ] Encrypt cluster credentials (key from `ELMO_SECRET_KEY`); bcrypt/argon2 for local passwords
-- [ ] LDAP login (configurable bind, LDAPS/StartTLS, group search); LDAP groups → `viewer` / `admin`
-- [ ] Add/edit cluster form: basic auth, API key, CA, mTLS, verify on/off
-- [ ] UI: route guard, HTTP interceptor (401 → login), relative `/api` + dev proxy (no hard-coded IPs)
-- [ ] CORS restricted; config via env vars / config file
+- [x] Backend: elasticsearch-py 9 client, `AsyncElasticsearch`, drop the `requests` version detection
+- [x] Storage: SQLite for users, clusters, sessions (replaces JSON files); keep the storage layer swappable
+- [x] Encrypt cluster credentials (key from `ELMO_SECRET_KEY`); bcrypt for local passwords
+- [x] LDAP login (simple bind over LDAPS, group search); LDAP groups → `viewer` / `admin`
+- [x] Add/edit cluster form: basic auth, API key, CA, mTLS, verify on/off, test connection
+- [x] UI: route guard, HTTP interceptor (401 → login), relative `/api` + dev proxy (no hard-coded IPs)
+- [x] CORS restricted; config via env vars
+- [x] Clusters page: instant list from config, status loaded per cluster (unreachable cluster only delays its own card)
+- [ ] Configurable session length (now fixed 24h) — later
 - [ ] pytest for backend, CI on push (lint, test, build)
 
 ### Phase 1 — Observe (read-only)

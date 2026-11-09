@@ -4,6 +4,8 @@
 import asyncio
 import logging
 import os
+import ssl
+import tempfile
 from typing import Optional, Union, Tuple, Dict, Any, List
 
 from elasticsearch import AsyncElasticsearch
@@ -14,6 +16,41 @@ logger = logging.getLogger(__name__)
 def _body(response: Any) -> Any:
     """Convert ObjectApiResponse/ListApiResponse to plain dict/list for Pydantic serialization."""
     return response.body if hasattr(response, "body") else response
+
+
+def build_ssl_context(
+    verify_certs: bool = True,
+    ca_cert: Optional[str] = None,
+    client_cert: Optional[str] = None,
+    client_key: Optional[str] = None,
+) -> ssl.SSLContext:
+    """SSL context from PEM contents. Raises ValueError for invalid certificates/keys."""
+    ctx = ssl.create_default_context()
+    # No strict RFC 5280 checks (default since Python 3.13): they reject e.g. older/internal CAs without key usage.
+    # Chain, expiry and hostname are still verified. Same behavior on every Python version (like curl/Kibana).
+    ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    if not verify_certs:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    elif ca_cert:
+        try:
+            ctx.load_verify_locations(cadata=ca_cert)
+        except (ssl.SSLError, ValueError) as e:
+            raise ValueError(f"Invalid CA certificate: {e}")
+    if client_cert or client_key:
+        if not (client_cert and client_key):
+            raise ValueError("Client certificate and client key are both required for mTLS")
+        # load_cert_chain only reads files: write them to a private temp dir, removed right after loading
+        with tempfile.TemporaryDirectory(prefix="elmo-mtls-") as tmp:
+            cert_file, key_file = os.path.join(tmp, "cert.pem"), os.path.join(tmp, "key.pem")
+            for path, content in ((cert_file, client_cert), (key_file, client_key)):
+                with open(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+                    f.write(content)
+            try:
+                ctx.load_cert_chain(cert_file, key_file)
+            except ssl.SSLError as e:
+                raise ValueError(f"Invalid client certificate or key (or they do not match): {e}")
+    return ctx
 
 
 class ElasticCluster:
@@ -28,9 +65,9 @@ class ElasticCluster:
         api_key: Optional[Union[str, Tuple[str, str]]] = None,
         # Bearer token auth
         bearer_token: Optional[str] = None,
-        # SSL/TLS options
+        # SSL/TLS options (PEM contents, not file paths)
         verify_certs: bool = True,
-        ca_certs: Optional[str] = None,
+        ca_cert: Optional[str] = None,
         client_cert: Optional[str] = None,
         client_key: Optional[str] = None,
         ssl_show_warn: bool = False,
@@ -47,10 +84,12 @@ class ElasticCluster:
         - bearer_token         -> Bearer token auth
         - client_cert + client_key -> mTLS (can combine with basic/api_key)
 
-        SSL options:
-        - verify_certs=True (default): verify server cert against system CA or ca_certs
+        SSL options (https only, PEM contents):
+        - verify_certs=True (default): verify server cert against system CAs and ca_cert
         - verify_certs=False: accept self-signed (insecure)
-        - ca_certs="/path/to/ca.pem": custom CA bundle
+        - ca_cert: custom CA certificate(s)
+        - client_cert + client_key: mTLS client certificate
+        Invalid certificates/keys raise ValueError.
         """
 
         self.url = url.strip().rstrip("/")
@@ -63,17 +102,11 @@ class ElasticCluster:
             "hosts": [self.url],
             "request_timeout": timeout,
             "ssl_show_warn": ssl_show_warn,
-            "verify_certs": verify_certs,
         }
 
         # SSL / TLS
-        if verify_certs and ca_certs:
-            client_kwargs["ca_certs"] = ca_certs
-
-        # mTLS (client cert)
-        if client_cert and client_key:
-            client_kwargs["client_cert"] = client_cert
-            client_kwargs["client_key"] = client_key
+        if self.url.lower().startswith("https://"):
+            client_kwargs["ssl_context"] = build_ssl_context(verify_certs, ca_cert, client_cert, client_key)
 
         # Auth (priority: basic > api_key > bearer_token)
         if username and password:
@@ -87,7 +120,7 @@ class ElasticCluster:
 
     async def connect(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Fetch cluster info and store version, name and uuid. Raises on connection/auth errors.
-        Optional request timeout (seconds) overrides the client default."""
+        With a timeout (seconds): single attempt, no retries."""
         info = await self.info(timeout=timeout)
         self.version = info.get("version", {}).get("number")
         self.major_version = int(self.version.split(".")[0]) if self.version else None
@@ -109,15 +142,18 @@ class ElasticCluster:
         """Check cluster connectivity."""
         return await self.client.ping()
 
+    def _quick(self, timeout: Optional[float]) -> AsyncElasticsearch:
+        """Client for quick checks: with a timeout, a single attempt (no retries), so an unreachable
+        cluster costs at most `timeout` seconds instead of timeout x (1 + retries)."""
+        return self.client.options(request_timeout=timeout, max_retries=0) if timeout else self.client
+
     async def info(self, timeout: Optional[float] = None) -> Dict[str, Any]:
-        """Get cluster info. Optional request timeout (seconds) overrides the client default."""
-        client = self.client.options(request_timeout=timeout) if timeout else self.client
-        return _body(await client.info())
+        """Get cluster info. With a timeout (seconds): single attempt, no retries."""
+        return _body(await self._quick(timeout).info())
 
     async def health(self, timeout: Optional[float] = None) -> Dict[str, Any]:
-        """Get cluster health. Optional request timeout (seconds) overrides the client default."""
-        client = self.client.options(request_timeout=timeout) if timeout else self.client
-        return _body(await client.cluster.health())
+        """Get cluster health. With a timeout (seconds): single attempt, no retries."""
+        return _body(await self._quick(timeout).cluster.health())
 
     def get_version(self) -> Tuple[Optional[str], Optional[int]]:
         """Return (version_string, major_version_int)."""

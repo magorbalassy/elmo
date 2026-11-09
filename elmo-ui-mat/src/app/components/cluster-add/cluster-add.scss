@@ -4,6 +4,12 @@
   color: var(--mat-sys-primary);
 }
 
+.center {
+  display: flex;
+  justify-content: center;
+  padding: 2rem;
+}
+
 .form {
   display: flex;
   flex-direction: column;
@@ -15,11 +21,69 @@
   }
 }
 
+.section-title {
+  margin-top: 0.75rem;
+  font-weight: 500;
+  color: var(--mat-sys-primary);
+}
+
+.subsection-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.auth-toggle {
+  margin-bottom: 0.5rem;
+}
+
+.pem-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+
+  mat-form-field {
+    flex: 1;
+  }
+
+  button {
+    margin-top: 0.5rem;
+  }
+}
+
+.pem {
+  font-family: monospace;
+  font-size: 0.75rem;
+}
+
+.warning,
+.success {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.warning {
+  color: var(--mat-sys-error);
+}
+
+.success {
+  color: green;
+}
+
 .error {
   color: var(--mat-sys-error);
-  text-align: center;
   font-size: 0.875rem;
-  margin-bottom: 1rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.spacer {
+  flex: 1;
 }
 
 mat-dialog-actions button {

@@ -10,7 +10,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { BackendService } from '../../services/backend';
 import { ClusterService } from '../../services/cluster';
-import { ClusterAddComponent } from '../cluster-add/cluster-add';
+import { ClusterAddComponent, ClusterFormData } from '../cluster-add/cluster-add';
 import { ConfirmDialogComponent } from '../confirm-dialog/confirm-dialog';
 
 export interface Cluster {
@@ -19,7 +19,7 @@ export interface Cluster {
   url: string;
   version?: string;
   cluster_name?: string;
-  status: string;
+  status?: 'loading' | 'connected' | 'error';  // loaded per cluster, after the list
   health?: 'green' | 'yellow' | 'red';
   error?: string;
 }
@@ -62,7 +62,9 @@ export class ClustersComponent implements OnInit {
       next: (response) => {
         this.loading.set(false);
         if (response.success && response.data?.clusters) {
-          this.clusters.set(response.data.clusters);
+          const clusters: Cluster[] = response.data.clusters.map((c: Cluster) => ({ ...c, status: 'loading' }));
+          this.clusters.set(clusters);
+          clusters.forEach(c => this.loadStatus(c.cluster_uuid));
         } else {
           this.error.set(response.error || 'Failed to load clusters');
         }
@@ -74,9 +76,37 @@ export class ClustersComponent implements OnInit {
     });
   }
 
+  // Status of each cluster is loaded separately, so an unreachable cluster only delays its own card
+  loadStatus(uuid: string): void {
+    this.backend.getClusterStatus(uuid).subscribe({
+      next: (response) => {
+        const update: Partial<Cluster> = response.success
+          ? response.data
+          : { status: 'error', error: response.error || 'Failed to load status' };
+        this.updateCluster(uuid, update);
+      },
+      error: () => this.updateCluster(uuid, { status: 'error', error: 'Failed to load status' })
+    });
+  }
+
+  private updateCluster(uuid: string, update: Partial<Cluster>): void {
+    this.clusters.update(list => list.map(c => c.cluster_uuid === uuid ? { ...c, ...update } : c));
+  }
+
   addCluster(): void {
+    this.openClusterForm({});
+  }
+
+  editCluster(cluster: Cluster, event: Event): void {
+    event.stopPropagation();
+    this.openClusterForm({ cluster_uuid: cluster.cluster_uuid });
+  }
+
+  private openClusterForm(data: ClusterFormData): void {
     const dialogRef = this.dialog.open(ClusterAddComponent, {
-      width: '450px'
+      width: '600px',
+      maxHeight: '90vh',
+      data
     });
 
     dialogRef.afterClosed().subscribe(result => {
@@ -130,7 +160,7 @@ export class ClustersComponent implements OnInit {
     }
   }
 
-  getStatusColor(status: string): string {
+  getStatusColor(status?: string): string {
     switch (status) {
       case 'connected': return 'green';
       case 'error': return 'red';

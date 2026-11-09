@@ -1,35 +1,150 @@
 <h2 mat-dialog-title>
-  <mat-icon class="title-icon">add_circle</mat-icon>
-  Add Cluster
+  <mat-icon class="title-icon">{{ isEdit ? 'edit' : 'add_circle' }}</mat-icon>
+  {{ isEdit ? 'Edit Cluster' : 'Add Cluster' }}
 </h2>
 
 <mat-dialog-content>
-  @if (error()) {
-    <div class="error">{{ error() }}</div>
+  @if (loadingSettings()) {
+    <div class="center"><mat-spinner diameter="40"></mat-spinner></div>
+  } @else {
+    <div class="form">
+      <mat-form-field appearance="outline">
+        <mat-label>Cluster Name</mat-label>
+        <input matInput [(ngModel)]="name" placeholder="e.g. Production" />
+        <mat-icon matPrefix>label</mat-icon>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Cluster URL</mat-label>
+        <input matInput [(ngModel)]="url" placeholder="e.g. https://es-cluster:9200" />
+        <mat-icon matPrefix>link</mat-icon>
+      </mat-form-field>
+
+      <!-- Authentication -->
+      <div class="section-title">Authentication</div>
+      <mat-button-toggle-group [(ngModel)]="authType" class="auth-toggle">
+        <mat-button-toggle value="none">None</mat-button-toggle>
+        <mat-button-toggle value="basic">Username / password</mat-button-toggle>
+        <mat-button-toggle value="api_key">API key</mat-button-toggle>
+      </mat-button-toggle-group>
+
+      @if (authType === 'basic') {
+        <mat-form-field appearance="outline">
+          <mat-label>Username</mat-label>
+          <input matInput [(ngModel)]="username" autocomplete="off" />
+          <mat-icon matPrefix>person</mat-icon>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Password</mat-label>
+          <input matInput type="password" [(ngModel)]="password" autocomplete="new-password"
+                 [placeholder]="hasStoredPassword() ? 'Stored - leave empty to keep' : ''" />
+          <mat-icon matPrefix>key</mat-icon>
+          @if (hasStoredPassword()) {
+            <mat-hint>Leave empty to keep the stored password</mat-hint>
+          }
+        </mat-form-field>
+      }
+
+      @if (authType === 'api_key') {
+        <mat-form-field appearance="outline">
+          <mat-label>API key (encoded)</mat-label>
+          <input matInput type="password" [(ngModel)]="apiKey" autocomplete="off"
+                 [placeholder]="hasStoredApiKey() ? 'Stored - leave empty to keep' : ''" />
+          <mat-icon matPrefix>vpn_key</mat-icon>
+          @if (hasStoredApiKey()) {
+            <mat-hint>Leave empty to keep the stored API key</mat-hint>
+          } @else {
+            <mat-hint>The base64 "encoded" value from the create API key response</mat-hint>
+          }
+        </mat-form-field>
+      }
+
+      <!-- TLS (https only) -->
+      @if (isHttps) {
+        <div class="section-title">TLS</div>
+        <mat-slide-toggle [(ngModel)]="verifyCerts">Verify the cluster certificate</mat-slide-toggle>
+        @if (!verifyCerts) {
+          <div class="warning">
+            <mat-icon>warning</mat-icon>
+            Insecure: any certificate is accepted.
+          </div>
+        }
+
+        @if (verifyCerts) {
+          <div class="pem-field">
+            <mat-form-field appearance="outline">
+              <mat-label>CA certificate (PEM, optional)</mat-label>
+              <textarea matInput [(ngModel)]="caCert" rows="3" class="pem"
+                        placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+              <mat-hint>Needed when the cluster certificate is signed by an internal CA</mat-hint>
+            </mat-form-field>
+            <button mat-icon-button (click)="caFile.click()" matTooltip="Load from file">
+              <mat-icon>upload_file</mat-icon>
+            </button>
+            <input #caFile type="file" hidden (change)="loadFile($event, 'ca_cert')" />
+          </div>
+        }
+
+        <div class="subsection-title">
+          Client certificate (mTLS, optional)
+          @if (clientCert) {
+            <button mat-button (click)="removeClientCert()">
+              <mat-icon>delete</mat-icon> Remove
+            </button>
+          }
+        </div>
+        <div class="pem-field">
+          <mat-form-field appearance="outline">
+            <mat-label>Client certificate (PEM)</mat-label>
+            <textarea matInput [(ngModel)]="clientCert" rows="3" class="pem"
+                      placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+          </mat-form-field>
+          <button mat-icon-button (click)="certFile.click()" matTooltip="Load from file">
+            <mat-icon>upload_file</mat-icon>
+          </button>
+          <input #certFile type="file" hidden (change)="loadFile($event, 'client_cert')" />
+        </div>
+        <div class="pem-field">
+          <mat-form-field appearance="outline">
+            <mat-label>Client key (PEM, unencrypted)</mat-label>
+            <textarea matInput [(ngModel)]="clientKey" rows="3" class="pem"
+                      [placeholder]="hasStoredClientKey() ? 'Stored - leave empty to keep' : '-----BEGIN PRIVATE KEY-----'"></textarea>
+            @if (hasStoredClientKey()) {
+              <mat-hint>Leave empty to keep the stored key</mat-hint>
+            }
+          </mat-form-field>
+          <button mat-icon-button (click)="keyFile.click()" matTooltip="Load from file">
+            <mat-icon>upload_file</mat-icon>
+          </button>
+          <input #keyFile type="file" hidden (change)="loadFile($event, 'client_key')" />
+        </div>
+      }
+
+      @if (testResult()) {
+        <div class="success"><mat-icon>check_circle</mat-icon> {{ testResult() }}</div>
+      }
+      @if (error()) {
+        <div class="error">{{ error() }}</div>
+      }
+    </div>
   }
-
-  <div class="form">
-    <mat-form-field appearance="outline">
-      <mat-label>Cluster Name</mat-label>
-      <input matInput [(ngModel)]="name" placeholder="e.g. Production" />
-      <mat-icon matPrefix>label</mat-icon>
-    </mat-form-field>
-
-    <mat-form-field appearance="outline">
-      <mat-label>Cluster URL</mat-label>
-      <input matInput [(ngModel)]="url" placeholder="e.g. https://es-cluster:9200" />
-      <mat-icon matPrefix>link</mat-icon>
-    </mat-form-field>
-  </div>
 </mat-dialog-content>
 
-<mat-dialog-actions align="center">
+<mat-dialog-actions align="end">
+  <button mat-button (click)="test()" [disabled]="loading() || testing() || loadingSettings() || !canSubmit()">
+    @if (testing()) {
+      <mat-spinner diameter="20"></mat-spinner>
+    } @else {
+      <ng-container><mat-icon>network_check</mat-icon> Test connection</ng-container>
+    }
+  </button>
+  <span class="spacer"></span>
   <button mat-stroked-button (click)="cancel()" [disabled]="loading()">Cancel</button>
-  <button mat-flat-button color="primary" (click)="save()" [disabled]="loading() || !name || !url">
+  <button mat-flat-button color="primary" (click)="save()" [disabled]="loading() || testing() || loadingSettings() || !canSubmit()">
     @if (loading()) {
       <mat-spinner diameter="20"></mat-spinner>
     } @else {
-      Add
+      {{ isEdit ? 'Save' : 'Add' }}
     }
   </button>
 </mat-dialog-actions>

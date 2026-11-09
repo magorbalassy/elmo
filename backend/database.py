@@ -55,6 +55,12 @@ MIGRATIONS = [
     """
     ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;
     """,
+    # 3: TLS options of clusters (PEM contents; client_key is stored encrypted)
+    """
+    ALTER TABLE clusters ADD COLUMN ca_cert TEXT;
+    ALTER TABLE clusters ADD COLUMN client_cert TEXT;
+    ALTER TABLE clusters ADD COLUMN client_key TEXT;
+    """,
 ]
 
 

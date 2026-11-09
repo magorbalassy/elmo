@@ -24,7 +24,7 @@ from fastapi.routing import APIRouter # Add import
 from config import CORS_ORIGINS, LDAP
 from elastic_cluster import ElasticCluster
 from ldap import LDAPAuthenticator
-from models import ClusterConfig, StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
+from models import ClusterConfig, ClusterRequest, StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
 from database import init_db
 from local_auth import LocalAuth
 from session_store import SessionStore
@@ -39,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 # Short timeout for startup connect and the clusters overview, so one unreachable cluster does not slow them down
 LIST_HEALTH_TIMEOUT = 5
+# Connection test when adding/editing a cluster
+CONNECT_TEST_TIMEOUT = 10
 
 # --- Global State ---
 init_db()  # create/upgrade schema before the stores are used
@@ -112,23 +114,98 @@ def ldap_login(username: str, password: str) -> Tuple[Optional[User], Optional[s
 
 # --- Helpers ---
 def init_cluster(config: ClusterConfig) -> ElasticCluster:
-    """Create the cluster client (no network call)."""
+    """Create the cluster client (no network call). Raises ValueError for invalid certificates/keys."""
     logger.info(f"Initializing cluster: {config.name} at {config.url}")
     return ElasticCluster(
         url=config.url,
         username=config.username,
         password=config.password,
         api_key=config.api_key,
-        verify_certs=config.verify_certs
+        verify_certs=config.verify_certs,
+        ca_cert=config.ca_cert,
+        client_cert=config.client_cert,
+        client_key=config.client_key,
     )
 
 
-async def try_connect(name: Optional[str], cluster: ElasticCluster) -> None:
-    """Fetch cluster info; unreachable clusters stay registered and are retried later."""
+def _clean(value: Optional[str]) -> Optional[str]:
+    value = value.strip() if value else None
+    return value or None
+
+
+def build_config(req: ClusterRequest, existing: Optional[ClusterConfig] = None) -> ClusterConfig:
+    """Cluster config from a UI request. With `existing` (edit), empty secrets keep the stored values.
+    Raises ValueError for missing/invalid fields."""
+    url = req.url.strip()
+    if not url.lower().startswith(("http://", "https://")):
+        raise ValueError("URL must start with http:// or https://")
+
+    auth = req.auth_type or ("basic" if _clean(req.username) else "api_key" if _clean(req.api_key) else "none")
+    username = password = api_key = None
+    if auth == "basic":
+        username = _clean(req.username)
+        password = req.password or (existing.password if existing else None)
+        if not username or not password:
+            raise ValueError("Username and password are required")
+    elif auth == "api_key":
+        api_key = _clean(req.api_key) or (existing.api_key if existing else None)
+        if not api_key:
+            raise ValueError("API key is required")
+
+    ca_cert = _clean(req.ca_cert)
+    if ca_cert and "-----BEGIN CERTIFICATE-----" not in ca_cert:
+        raise ValueError("CA certificate must be in PEM format (-----BEGIN CERTIFICATE-----)")
+    client_cert = _clean(req.client_cert)
+    # The client key is kept only together with a client certificate
+    client_key = (_clean(req.client_key) or (existing.client_key if existing else None)) if client_cert else None
+    if client_cert and not client_key:
+        raise ValueError("Client key is required with a client certificate")
+    if _clean(req.client_key) and not client_cert:
+        raise ValueError("Client certificate is required with a client key")
+
+    return ClusterConfig(
+        cluster_uuid=existing.cluster_uuid if existing else None,
+        name=_clean(req.name),
+        url=url,
+        username=username,
+        password=password,
+        api_key=api_key,
+        verify_certs=req.verify_certs,
+        ca_cert=ca_cert,
+        client_cert=client_cert,
+        client_key=client_key,
+    )
+
+
+def public_config(config: ClusterConfig) -> dict:
+    """Cluster config for the UI: secrets replaced by flags."""
+    auth_type = "basic" if config.username else "api_key" if config.api_key else "none"
+    return {
+        "cluster_uuid": config.cluster_uuid,
+        "name": config.name,
+        "url": config.url,
+        "auth_type": auth_type,
+        "username": config.username,
+        "has_password": bool(config.password),
+        "has_api_key": bool(config.api_key),
+        "verify_certs": config.verify_certs,
+        "ca_cert": config.ca_cert,
+        "client_cert": config.client_cert,
+        "has_client_key": bool(config.client_key),
+    }
+
+
+async def connect_new(config: ClusterConfig) -> ElasticCluster:
+    """Create a client and connect (fetch uuid/version). Closes the client and raises on failure."""
+    cluster = init_cluster(config)
     try:
-        await cluster.connect(timeout=LIST_HEALTH_TIMEOUT)
-    except Exception as e:
-        logger.warning(f"Could not connect to cluster {name} at {cluster.url}: {e}")
+        await cluster.connect(timeout=CONNECT_TEST_TIMEOUT)
+        if not cluster.cluster_uuid:
+            raise ValueError("Could not retrieve cluster_uuid from Elasticsearch")
+        return cluster
+    except Exception:
+        await cluster.close()
+        raise
 
 
 # --- Lifecycle ---
@@ -150,9 +227,7 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"Could not initialize cluster {cfg.name}: {e}")
 
-    # Connect to all clusters in parallel
-    names = {c.cluster_uuid: c.name for c in configs}
-    await asyncio.gather(*(try_connect(names.get(uuid), cl) for uuid, cl in active_clusters.items()))
+    # No connection at startup: clusters are contacted on the first status request after login
 
     yield
 
@@ -266,73 +341,68 @@ async def change_password(request: ChangePasswordRequest, current_user: User = D
 
 @api_router.get("/clusters", response_model=StandardResponse)
 async def get_clusters_list(current_user: User = Depends(get_current_user)):
-    """Return list of configured clusters and their status."""
-    names = {c.cluster_uuid: c.name for c in cluster_store.list()}
+    """Configured clusters from the database, without contacting them (instant).
+    version / cluster_name are the last known values; the live status comes from /clusters/{uuid}/status."""
+    clusters = []
+    for cfg in cluster_store.list():
+        cluster = active_clusters.get(cfg.cluster_uuid)
+        clusters.append({
+            "cluster_uuid": cfg.cluster_uuid,
+            "name": cfg.name,
+            "url": cfg.url,
+            "version": cluster.version if cluster else None,
+            "cluster_name": cluster.cluster_name if cluster else None,
+        })
+    return StandardResponse(success=True, data={"clusters": clusters})
 
-    async def cluster_status(cluster_uuid: str, cluster: ElasticCluster) -> dict:
-        name = names.get(cluster_uuid) or "Unknown"
 
-        try:
-            # Clusters that were unreachable at startup get their info fetched now
-            if cluster.version is None:
-                await cluster.connect(timeout=LIST_HEALTH_TIMEOUT)
-            health_info = await cluster.health(timeout=LIST_HEALTH_TIMEOUT)
-            health = health_info.get("status", "unknown")
-            ver, _ = cluster.get_version()
+@api_router.get("/clusters/{cluster_uuid}/status", response_model=StandardResponse)
+async def get_cluster_status(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """Live status of one cluster (connect if needed + health), at most LIST_HEALTH_TIMEOUT per call."""
+    cluster = active_clusters.get(cluster_uuid)
+    if not cluster:
+        if cluster_store.get(cluster_uuid):
+            return StandardResponse(success=True, data={
+                "cluster_uuid": cluster_uuid, "status": "error",
+                "error": "Cluster client could not be initialized, check the connection settings"
+            })
+        return StandardResponse(success=False, error="Cluster not found")
 
-            return {
-                "cluster_uuid": cluster_uuid,
-                "name": name,
-                "url": cluster.url,
-                "version": ver,
-                "cluster_name": cluster.cluster_name,
-                "status": "connected",
-                "health": health
-            }
-        except Exception as e:
-            return {
-                "cluster_uuid": cluster_uuid,
-                "name": name,
-                "url": cluster.url,
-                "status": "error",
-                "error": str(e)
-            }
-
-    # Query all clusters in parallel
-    results = await asyncio.gather(*(cluster_status(uuid, cl) for uuid, cl in active_clusters.items()))
-
-    return StandardResponse(
-        success=True,
-        data={"clusters": results}
-    )
+    try:
+        # Clusters that were unreachable at startup get their info fetched now
+        if cluster.version is None:
+            await cluster.connect(timeout=LIST_HEALTH_TIMEOUT)
+        health_info = await cluster.health(timeout=LIST_HEALTH_TIMEOUT)
+        return StandardResponse(success=True, data={
+            "cluster_uuid": cluster_uuid,
+            "version": cluster.version,
+            "cluster_name": cluster.cluster_name,
+            "status": "connected",
+            "health": health_info.get("status", "unknown"),
+        })
+    except Exception as e:
+        return StandardResponse(success=True, data={"cluster_uuid": cluster_uuid, "status": "error", "error": str(e)})
 
 
 @api_router.post("/clusters", response_model=StandardResponse)
-async def add_cluster(config: ClusterConfig, current_user: User = Depends(require_admin)):
-    """Add and persist a new cluster configuration."""
-    new_cluster = None
+async def add_cluster(req: ClusterRequest, current_user: User = Depends(require_admin)):
+    """Test the connection and persist a new cluster configuration."""
     try:
+        config = build_config(req)
         logger.info(f"Testing connection to {config.name}...")
-        new_cluster = init_cluster(config)
-        await new_cluster.connect()
-        cluster_uuid = new_cluster.cluster_uuid
-
-        if not cluster_uuid:
-            await new_cluster.close()
-            return StandardResponse(success=False, error="Could not retrieve cluster_uuid from Elasticsearch")
-
-        if cluster_uuid in active_clusters:
-            await new_cluster.close()
-            return StandardResponse(success=False, error=f"Cluster with UUID {cluster_uuid} already configured")
-
-        config.cluster_uuid = cluster_uuid
-
+        new_cluster = await connect_new(config)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
     except Exception as e:
-        logger.error(f"Connection failed for {config.name}: {e}")
-        if new_cluster:
-            await new_cluster.close()
-        return StandardResponse(success=False, error=f"Connection failed: {str(e)}")
+        logger.error(f"Connection failed for {req.name}: {e}")
+        return StandardResponse(success=False, error=f"Connection failed: {e}")
 
+    cluster_uuid = new_cluster.cluster_uuid
+    if cluster_uuid in active_clusters:
+        await new_cluster.close()
+        return StandardResponse(success=False, error=f"Cluster with UUID {cluster_uuid} already configured")
+
+    config.cluster_uuid = cluster_uuid
     cluster_store.save(config)
     active_clusters[cluster_uuid] = new_cluster
     logger.info(f"User {current_user.username} added cluster {config.name}")
@@ -341,6 +411,66 @@ async def add_cluster(config: ClusterConfig, current_user: User = Depends(requir
         message=f"Cluster {config.name} added successfully",
         data={"cluster_uuid": cluster_uuid, "name": config.name, "cluster_name": new_cluster.cluster_name}
     )
+
+
+@api_router.post("/clusters/test", response_model=StandardResponse)
+async def test_cluster(req: ClusterRequest, current_user: User = Depends(require_admin)):
+    """Test connection settings without saving. With cluster_uuid, empty secrets use the stored ones."""
+    existing = cluster_store.get(req.cluster_uuid) if req.cluster_uuid else None
+    if req.cluster_uuid and not existing:
+        return StandardResponse(success=False, error="Cluster not found")
+    try:
+        cluster = await connect_new(build_config(req, existing))
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    except Exception as e:
+        return StandardResponse(success=False, error=f"Connection failed: {e}")
+    await cluster.close()
+    return StandardResponse(
+        success=True,
+        message=f"Connected to {cluster.cluster_name} (version {cluster.version})",
+        data={"cluster_uuid": cluster.cluster_uuid, "cluster_name": cluster.cluster_name, "version": cluster.version}
+    )
+
+
+@api_router.get("/clusters/{cluster_uuid}/config", response_model=StandardResponse)
+async def get_cluster_config(cluster_uuid: str, current_user: User = Depends(require_admin)):
+    """Stored connection settings for the edit form (without secrets)."""
+    config = cluster_store.get(cluster_uuid)
+    if not config:
+        return StandardResponse(success=False, error="Cluster not found")
+    return StandardResponse(success=True, data=public_config(config))
+
+
+@api_router.put("/clusters/{cluster_uuid}", response_model=StandardResponse)
+async def update_cluster(cluster_uuid: str, req: ClusterRequest, current_user: User = Depends(require_admin)):
+    """Change connection settings. The new settings are tested and must reach the same cluster (uuid)."""
+    existing = cluster_store.get(cluster_uuid)
+    if not existing:
+        return StandardResponse(success=False, error="Cluster not found")
+    try:
+        config = build_config(req, existing)
+        new_cluster = await connect_new(config)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    except Exception as e:
+        logger.error(f"Connection failed for {req.name}: {e}")
+        return StandardResponse(success=False, error=f"Connection failed: {e}")
+
+    if new_cluster.cluster_uuid != cluster_uuid:
+        await new_cluster.close()
+        return StandardResponse(
+            success=False,
+            error=f"The settings point to a different cluster ({new_cluster.cluster_name}, UUID {new_cluster.cluster_uuid})"
+        )
+
+    cluster_store.save(config)
+    old = active_clusters.get(cluster_uuid)
+    active_clusters[cluster_uuid] = new_cluster
+    if old:
+        await old.close()
+    logger.info(f"User {current_user.username} updated cluster {config.name}")
+    return StandardResponse(success=True, message=f"Cluster {config.name} updated", data=public_config(config))
 
 
 @api_router.get("/clusters/{cluster_uuid}/info", response_model=StandardResponse)

@@ -1,5 +1,5 @@
 # Storage for Elasticsearch cluster connection configs (SQLite)
-# Secrets (password, api_key) are stored encrypted with a key derived from ELMO_SECRET_KEY.
+# Secrets (password, api_key, client_key) are stored encrypted with a key derived from ELMO_SECRET_KEY.
 
 import logging
 from typing import List, Optional
@@ -20,6 +20,9 @@ def _row_to_config(row) -> ClusterConfig:
         password=decrypt(row["password"]),
         api_key=decrypt(row["api_key"]),
         verify_certs=bool(row["verify_certs"]),
+        ca_cert=row["ca_cert"],
+        client_cert=row["client_cert"],
+        client_key=decrypt(row["client_key"]),
     )
 
 
@@ -57,10 +60,11 @@ class ClusterStore:
         """Insert or replace a cluster config (cluster_uuid is required)."""
         with connect() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO clusters (cluster_uuid, name, url, username, password, api_key, verify_certs) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO clusters (cluster_uuid, name, url, username, password, api_key, verify_certs, "
+                "ca_cert, client_cert, client_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (config.cluster_uuid, config.name, config.url, config.username, encrypt(config.password),
-                 encrypt(config.api_key), int(config.verify_certs)),
+                 encrypt(config.api_key), int(config.verify_certs), config.ca_cert, config.client_cert,
+                 encrypt(config.client_key)),
             )
 
     def delete(self, cluster_uuid: str) -> bool:

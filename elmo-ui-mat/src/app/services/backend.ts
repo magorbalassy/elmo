@@ -26,15 +26,36 @@ export interface StandardResponse {
   error?: string;
 }
 
-export interface ClusterConfig {
+export type ClusterAuthType = 'none' | 'basic' | 'api_key';
+
+// Sent on add / edit / test. On edit, empty password / api_key / client_key keep the stored value.
+export interface ClusterRequest {
   name?: string;
   url: string;
+  auth_type: ClusterAuthType;
   username?: string;
   password?: string;
   api_key?: string;
-  cert_file?: string;
-  key_file?: string;
   verify_certs: boolean;
+  ca_cert?: string;
+  client_cert?: string;
+  client_key?: string;
+  cluster_uuid?: string;  // test only: use the stored secrets of this cluster
+}
+
+// Stored settings as returned for the edit form (secrets only as flags)
+export interface ClusterSettings {
+  cluster_uuid: string;
+  name?: string;
+  url: string;
+  auth_type: ClusterAuthType;
+  username?: string;
+  has_password: boolean;
+  has_api_key: boolean;
+  verify_certs: boolean;
+  ca_cert?: string;
+  client_cert?: string;
+  has_client_key: boolean;
 }
 
 // Auth header and 401 handling are done in auth/auth-interceptor.ts
@@ -123,8 +144,24 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters`);
   }
 
-  addCluster(name: string, url: string): Observable<StandardResponse> {
-    return this.http.post<StandardResponse>(`${this.baseUrl}/clusters`, { name, url, verify_certs: true });
+  getClusterStatus(uuid: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/status`);
+  }
+
+  addCluster(request: ClusterRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/clusters`, request);
+  }
+
+  updateCluster(uuid: string, request: ClusterRequest): Observable<StandardResponse> {
+    return this.http.put<StandardResponse>(`${this.baseUrl}/clusters/${uuid}`, request);
+  }
+
+  testCluster(request: ClusterRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/clusters/test`, request);
+  }
+
+  getClusterSettings(uuid: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/config`);
   }
 
   deleteCluster(uuid: string): Observable<StandardResponse> {

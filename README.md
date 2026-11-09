@@ -28,7 +28,7 @@ Python backend with several components:
 
 This class takes Elastic cluster connection details and initializes an Elastic client. Provides an interface to query Elastic endpoints. Initially will be able to query health endpoints, node stats, tasks. Will use high and low level API calls.
 Targets Elasticsearch 9 first, using the official elasticsearch-py 9 client. Support for 8 comes later, 7 maybe later; version-specific response handling will be kept in a small per-version layer *(planned)*.
-The class can connect to Elasticsearch with mTLS, API key or user/password. Https connection is possible without verification, or with custom CAs. Exposing these options in the API/UI is *(planned)* - currently only URL and name can be set.
+The class can connect to Elasticsearch with user/password or API key, optionally with mTLS (client certificate). Https connection is possible without verification, or with custom CAs. Certificates and keys are given as PEM contents (pasted or loaded from a file in the UI), not file paths. Certificate verification checks the chain, expiry and hostname, without the strict RFC 5280 checks of newer Python versions (so older/internal CAs without key usage are accepted, like curl/Kibana do).
 
 ### LDAP Authenticator class
 
@@ -38,7 +38,7 @@ Login order: local users first (e.g. the local admin as break-glass account), LD
 
 Roles:
 - `viewer`: can see all clusters and their data
-- `admin`: additionally can add / delete clusters
+- `admin`: additionally can add / edit / delete clusters
 
 Local users in the `admin` group are admins, other local users are viewers.
 
@@ -50,7 +50,9 @@ The compiled Angular frontend is served by this backend as well.
 The endpoints are protected and can be accessed by authenticated users. The authentication providers are local (sqlite) and ldap. Default user is local and username/pwd is admin/admin, the password has to be changed at the first login.
 The responses of this API have a standard format, defined by a model.
 
-Admins can add and delete Elasticsearch clusters, modify is *(planned)*. The credentials are stored encrypted using an application encryption key, which is defined with an environment variable.  
+Admins can add, edit and delete Elasticsearch clusters. The connection is tested before saving (there is also a separate "Test connection" button). Edit is for connection changes of the same cluster (URL, credentials, certificates, name): the new settings must reach the same cluster (same cluster UUID), a different cluster has to be added as a new one.  
+The credentials (password, API key, client key) are stored encrypted using an application encryption key, which is defined with an environment variable. They are never sent back to the UI: on edit, an empty secret field keeps the stored value.  
+The clusters are not contacted at startup. The clusters list comes from the stored config (instant), the status of each cluster is loaded separately after login, so an unreachable cluster only delays its own card (at most 5s, no retries).  
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -100,7 +102,7 @@ Users who must change their password (e.g. default admin/admin) are sent to the 
 
 ### Clusters page
 
-The home page when opening the app and authenticated, contains cards with the added clusters.
+The home page when opening the app and authenticated, contains cards with the added clusters. The cards show up immediately, the status/health/version of each card is loaded separately.
 
 ### Cluster health page
 
