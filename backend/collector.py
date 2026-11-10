@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import node_summary
+import perf_stats
+import pressure_summary
 from elastic_cluster import ElasticCluster
 
 logger = logging.getLogger(__name__)
@@ -22,7 +24,7 @@ FETCH_TIMEOUT = 10
 # A sample counts as fresh until this part of the interval is over (UI timers are not exact)
 FRESH_RATIO = 0.9
 # Manual refresh: refetch unless the sample is younger than this
-FORCE_MIN_AGE = 1.0
+FORCE_MIN_AGE = 5.0
 # Tasks: descriptions cut after this many characters, children listed per top-level task
 MAX_DESCRIPTION = 2000
 MAX_CHILDREN = 100
@@ -100,12 +102,24 @@ def summarize_tasks(tasks: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def task_list(summary: Dict[str, Any], limit: int, action: Optional[str] = None, node: Optional[str] = None) -> Dict[str, Any]:
-    """The `limit` longest running top-level tasks matching the filters (action, node name)."""
+def is_persistent(action: str) -> bool:
+    """Persistent tasks run all the time (ML jobs / datafeeds, transforms, CCR, geoip downloader, health node...):
+    their actions end with "[c]"."""
+    return (action or "").endswith("[c]")
+
+
+def task_list(summary: Dict[str, Any], limit: int, include: Optional[List[str]] = None,
+              exclude: Optional[List[str]] = None, node: Optional[str] = None,
+              hide_persistent: bool = False) -> Dict[str, Any]:
+    """The `limit` longest running top-level tasks matching the filters: actions in `include` (all when empty),
+    not in `exclude`, on node (name), without persistent tasks."""
+    include_set, exclude_set = set(include or []), set(exclude or [])
     matching = [t for t in summary["tasks"]
-                if (not action or t["action"] == action) and (not node or t["node_name"] == node)]
+                if (not include_set or t["action"] in include_set) and t["action"] not in exclude_set
+                and (not node or t["node_name"] == node) and not (hide_persistent and is_persistent(t["action"]))]
+    persistent = sum(1 for t in summary["tasks"] if is_persistent(t["action"]))
     return {**{k: v for k, v in summary.items() if k != "tasks"},
-            "matching": len(matching), "limit": limit, "tasks": matching[:limit]}
+            "persistent": persistent, "matching": len(matching), "limit": limit, "tasks": matching[:limit]}
 
 
 class ClusterCollector:
@@ -118,9 +132,14 @@ class ClusterCollector:
         # nodes: static info per node (refetched when the node set changes) and counters of the previous sample
         self._node_info: Dict[str, Dict[str, Any]] = {}
         self._prev_counters: Optional[Dict[str, Dict[str, Any]]] = None
+        # performance: counters of the previous sample and the history (default 2 hours)
+        self._perf_counters: Optional[Dict[str, Dict[str, Any]]] = None
+        self.perf_history = perf_stats.PerfHistory()
+        self._pressure_counters: Optional[Dict[str, Dict[str, Any]]] = None
         self._fetchers: Dict[str, Callable[[], Awaitable[Any]]] = {
             "nodes": self._fetch_nodes,
             "pressure": self._fetch_pressure,
+            "performance": self._fetch_performance,
             "health": lambda: self.cluster.health(timeout=FETCH_TIMEOUT),
             "shards": self._fetch_shards,
             "tasks": self._fetch_tasks,
@@ -177,11 +196,22 @@ class ClusterCollector:
         self._prev_counters = summary.pop("counters")
         return summary
 
+    async def _fetch_performance(self) -> Dict[str, Any]:
+        stats = await self.cluster.get_nodes_stats(
+            metric=perf_stats.PERF_STATS_METRICS, index_metric=perf_stats.PERF_STATS_INDEX_METRICS,
+            filter_path=perf_stats.PERF_STATS_FILTER, timeout=FETCH_TIMEOUT)
+        summary = perf_stats.summarize_perf(stats, self._perf_counters)
+        self._perf_counters = summary.pop("counters")
+        self.perf_history.add(time.time(), summary["nodes"])
+        return summary
+
     async def _fetch_pressure(self) -> Dict[str, Any]:
-        return await self.cluster.get_nodes_stats(
-            metric="indexing_pressure,jvm", timeout=FETCH_TIMEOUT,
-            filter_path=["nodes.*.name", "nodes.*.ip", "nodes.*.roles", "nodes.*.indexing_pressure.memory",
-                         "nodes.*.jvm.mem.heap_used_in_bytes", "nodes.*.jvm.mem.heap_max_in_bytes"])
+        stats = await self.cluster.get_nodes_stats(
+            metric=pressure_summary.PRESSURE_STATS_METRICS, filter_path=pressure_summary.PRESSURE_STATS_FILTER,
+            timeout=FETCH_TIMEOUT)
+        summary = pressure_summary.summarize_pressure(stats, self._pressure_counters)
+        self._pressure_counters = summary.pop("counters")
+        return summary
 
     async def _fetch_shards(self) -> Dict[str, Any]:
         return summarize_shards(await self.cluster.get_shards_list(timeout=FETCH_TIMEOUT))

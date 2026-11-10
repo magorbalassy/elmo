@@ -85,13 +85,13 @@ The clusters are not contacted at startup. The clusters list comes from the stor
 The pages do not query Elasticsearch directly: the collector (`backend/collector.py`) fetches the data and keeps the last sample per cluster and data type.
 - The UI drives it: a data type of a cluster is fetched only while someone views it, at most once per polling interval. Nobody looking (or only hidden browser tabs) = no polling.
 - Several viewers of the same cluster share one sample, so the load on Elasticsearch does not grow with the number of users. Requests arriving together share one fetch.
-- Polling interval per cluster and data type (stored in the database, missing = default): node stats 10s, indexing pressure 10s, health 30s, shards 30s, tasks 30s, cluster settings 0 (= fetched once, then only on manual refresh). Admins set them in the cluster dialog, any user can change them with the refresh selector of a page; the change applies to everyone, the pages follow the interval returned with each response.
-- The refresh button asks for a new sample (unless the current one is younger than 1s).
+- Polling interval per cluster and data type (stored in the database, missing = default): node stats 10s, indexing pressure 10s, performance 10s, health 30s, shards 30s, tasks 30s, cluster settings 0 (= fetched once, then only on manual refresh). Admins set them in the cluster dialog, any user can change them with the refresh selector of a page; the change applies to everyone, the pages follow the interval returned with each response.
+- The refresh button asks for a new sample (unless the current one is younger than 5s).
 - Errors are cached for the interval too, so an unreachable cluster is not asked again by every viewer. Each fetch is a single attempt (no retries), at most 10s.
 - Rates (index/s, search/s, rejections/s, old GC) are computed from the previous node stats sample, using the timestamps reported by Elasticsearch. The first sample, a new node or a restarted node (counter went down) show "-" until the next sample.
 - One backend replica only: with several replicas each one would poll Elasticsearch on its own.
 
-Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure`, `/health`, `/shards` (counts per state / node, shards not started), `/tasks` (counts per action / node, the 100 longest running), `/settings`, and `GET/PUT /polling` for the intervals.
+Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure`, `/performance` (with `metrics` / `since` for the history), `/health`, `/shards` (counts per state / node, shards not started), `/tasks` (counts per action / node, the 100 longest running), `/settings`, and `GET/PUT /polling` for the intervals.
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -177,18 +177,53 @@ The tiles per node contain:
 - CPU usage and load (1, 5, 15 mins)
 - JVM heap usage bar (orange > 75%, red > 85%)
 - disk usage bar (orange > 85%, red > 90%, the ES default watermarks) and used / free in GB
-- memory used / total
+- memory used / total: container usage / limit (cgroup) when the node runs with a memory limit, otherwise host RAM
 - swap warning (only when swap is enabled)
 
 The nodes table (AG Grid, sortable, resizable columns, one row per node) has: name (star for the elected master), tier, roles, IP, version (highlighted when it differs from most nodes), CPU % (cores), load 1m, heap / RAM / disk bars (disk with used / total), uptime, index/s, search/s, write queue, write rejections/s, indexing pressure %, indexing pressure rejections/s, old GC per minute and old GC ms/s. Rejections, a write queue, old GCs and pressure over 50% are shown in red.
 
+### Performance page
+
+Charts and current values per node to find performance problems and the node causing them. One `_nodes/stats` call per interval (default 10s), only while the page is open
+(`indices` limited to indexing, search, bulk, merge, refresh, flush and the caches, plus thread pools, JVM, breakers, fs, transport, http).
+
+Groups:
+- Indexing: indexing rate and latency (ms per document), bulk rate and latency, write queue and rejections, refresh time, flushes
+- Search: query / fetch rate and latency, search queue and rejections, open search contexts and scrolls
+- Thread pools: overview of all pools (active, queue, rejections, node with the longest queue; click a row for its charts)
+- JVM & GC: heap, young / old GC per second and time per second
+- Merges & refresh: running merges, merge time, merge throttling, refresh and flush time
+- Caches: query / request cache hit ratio (in the interval), evictions, fielddata size
+- Circuit breakers: overview (highest use of the limit, trips; click a row for its charts)
+- Disk & network: disk read / write MB/s and operations (Linux), transport traffic, open HTTP connections
+
+Rates, latencies and hit ratios are computed in the backend from the previous sample (ES timestamps). The charts show the top 5 / 10 / 20 nodes (highest value in the shown time range) or all nodes,
+or one cluster line (sum, average or max depending on the metric), for the last 15 min to 2 hours. Below the charts, a sortable table with the current values per node.
+
+History: kept in the backend memory for 2 hours, compact (float32), only while someone has the page open, lost on a backend restart. About 4 bytes per metric, node and sample:
+a 150-node cluster with ~180 metrics per node (most of them thread pools) takes ~80 MB for 2 hours at 10s.
+
 ### Tasks page
 
 Running tasks of the cluster (`GET _tasks?detailed=true`, collected, default every 30s), longest running first:
-- counts per action on top (click to filter), filter by node, search (action, description, task ID), number of tasks shown (50 / 100 / 500 / 1000 longest, remembered in the browser)
+- counts per action on top; click an action to show only it, again to hide it, again to reset (any combination of shown / hidden actions)
+- "Hide persistent tasks" (on by default, remembered): tasks that run all the time (ML jobs / datafeeds, transforms, CCR, geoip downloader, health node: actions ending with `[c]`)
+- filter by node, search (action, description, task ID), number of tasks shown (50 / 100 / 500 / 1000 longest, remembered in the browser)
 - only top-level tasks in the table; their child tasks (e.g. the shard-level parts of a bulk, also on other nodes) open with the arrow in the first column
 - columns: action, node, running time, start time, cancellable, description (the query, bulk size, reindex source, cut after 2000 characters), task ID
 - a task whose parent already finished counts as top-level; up to 100 child tasks are listed per top-level task
+
+### Indexing pressure page
+
+One row per node (table, sorted by use of the limit), prepared in the backend from `_nodes/stats/indexing_pressure,jvm` (collected, default every 10s):
+- summary: rejections/s (and how many nodes reject), the highest use of the limit (and the node), nodes over 50%
+- used of limit (all indexing memory / `indexing_pressure.memory.limit`), coordinating + primary % (rejected at 100%), replica % (of 1.5 x the limit, rejected at 100%); orange from 50%, red from 80%
+- where the memory is: coordinating / primary / replica split, shows the bottleneck
+- rejections per second (since the previous sample) and since the node started, heap
+- "Only nodes that index data" (on by default, remembered): hides coordinating-only, master, ML and frozen nodes
+- a collapsible explanation of what indexing pressure is and what to look at
+
+The background below is the original analysis the page is based on.
 
 ### Indexing pressure component
 

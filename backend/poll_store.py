@@ -9,6 +9,7 @@ from database import connect
 DEFAULT_INTERVALS: Dict[str, int] = {
     "nodes": 10,
     "pressure": 10,
+    "performance": 10,
     "health": 30,
     "shards": 30,
     "tasks": 30,

@@ -1,5 +1,5 @@
 # Stage 1: Build Angular Frontend
-FROM node:20-alpine AS frontend-builder
+FROM node:22-alpine AS frontend-builder
 WORKDIR /app/ui
 # Copy frontend deps
 COPY elmo-ui-mat/package*.json ./

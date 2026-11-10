@@ -40,6 +40,7 @@ refresh selector of a page (applies to everyone).
 |---|---|---|
 | Node stats | 10s | `_nodes/stats/os,jvm,fs,indices,thread_pool,indexing_pressure`, `_cat/master` |
 | Indexing pressure | 10s | `_nodes/stats/indexing_pressure,jvm` |
+| Performance | 10s | `_nodes/stats/indices,thread_pool,jvm,breaker,fs,transport,http` (+ 2 h history) |
 | Cluster health | 30s | `_cluster/health` |
 | Shards | 30s | `_cat/shards` summary |
 | Tasks | 30s | `_tasks` summary |
@@ -54,7 +55,7 @@ What the backend prepares, so the UI only renders:
 - [ ] indexing pressure split: coordinating / primary / replica (still computed in the UI)
 - [x] per-cluster aggregates; [ ] per-tier aggregates
 - [x] flags: swap enabled, compressed oops off; [ ] disk near watermark, heap > 85%, rejections > 0
-- [ ] a short in-memory buffer (~30 min) for sparklines
+- [x] in-memory history (2 hours) of the performance metrics
 - [ ] `_health_report`, breakers
 
 SSE (server push) was dropped: with shared samples in the backend, UI polling costs Elasticsearch nothing extra.
@@ -86,7 +87,8 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 - [x] Nodes table view (AG Grid) for sorting by heap, disk, CPU, rates
 - [ ] Nodes table: choose / reorder columns (remembered), node click → drawer (hot threads, tasks, thread pools)
 - [ ] Indexing pressure view: saturation, coordinating/primary/replica split, rejection rate, heap context
-- [ ] Thread pools (write/search queues, rejections), circuit breakers
+- [x] Performance page (ECharts): indexing / search rates and latencies, thread pools, JVM / GC, merges, caches, circuit breakers, disk / network
+- [ ] Node drawer: performance metrics of one node (tabs), hot threads, tasks, shards
 - [ ] Shards: unassigned + reasons (allocation explain), relocations/recoveries
 - [x] Tasks view (list, group by action, long-running first) — read-only
 - [ ] Health report + health advisor flags (swap, compressed oops, heap > 31 GB, watermarks, shards per node)

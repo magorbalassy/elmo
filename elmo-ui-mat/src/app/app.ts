@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { ToolbarComponent } from './components/toolbar/toolbar';
 import { SidebarComponent } from './components/sidebar/sidebar';
@@ -9,6 +9,7 @@ import { BackendService } from './services/backend';
   standalone: true,
   imports: [RouterOutlet, ToolbarComponent, SidebarComponent],
   templateUrl: './app.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './app.scss'
 })
 export class AppComponent {

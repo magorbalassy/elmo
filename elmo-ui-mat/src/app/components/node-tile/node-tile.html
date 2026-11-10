@@ -27,7 +27,7 @@
   </div>
   <div class="sub muted">{{ bytes(node().disk_used) }} used / {{ bytes(node().disk_free) }} free</div>
 
-  <div class="row" matTooltip="RAM used / total (OS)">
+  <div class="row" [matTooltip]="node().mem_source === 'container' ? 'Memory used / limit of the container (cgroup)' : 'RAM used / total of the host (no container limit)'">
     <mat-icon>developer_board</mat-icon>
     <span>{{ bytes(node().mem_used) }} / {{ bytes(node().mem_total) }}</span>
   </div>

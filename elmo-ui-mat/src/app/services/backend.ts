@@ -59,8 +59,16 @@ export interface ClusterSettings {
 }
 
 // Collector polling interval per data type, seconds (0 = manual refresh only)
-export type PollDataType = 'nodes' | 'pressure' | 'health' | 'shards' | 'tasks' | 'settings';
+export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'tasks' | 'settings';
 export type PollIntervals = Record<PollDataType, number>;
+
+export interface TaskFilters {
+  limit: number;
+  include: string[];      // actions to show (all when empty)
+  exclude: string[];      // actions to hide
+  node: string;           // node name
+  hidePersistent: boolean;
+}
 
 // Auth header and 401 handling are done in auth/auth-interceptor.ts
 @Injectable({
@@ -186,11 +194,17 @@ export class BackendService {
   }
 
   // Top-level tasks, longest running first (with their child tasks); counts cover all top-level tasks
-  getTasks(uuid: string, refresh = false, limit = 100, action?: string, node?: string): Observable<StandardResponse> {
-    const params: Record<string, string | number | boolean> = { refresh, limit };
-    if (action) params['action'] = action;
-    if (node) params['node'] = node;
+  getTasks(uuid: string, refresh: boolean, f: TaskFilters): Observable<StandardResponse> {
+    const params: Record<string, string | number | boolean> = {
+      refresh, limit: f.limit, hide_persistent: f.hidePersistent, include: f.include.join(','), exclude: f.exclude.join(','),
+    };
+    if (f.node) params['node'] = f.node;
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/tasks`, { params });
+  }
+
+  // Performance metrics per node + history of `metrics` (comma separated keys) after `since` (epoch seconds)
+  getPerformance(uuid: string, refresh = false, metrics = '', since = 0): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/performance`, { params: { refresh, metrics, since } });
   }
 
   getPolling(uuid: string): Observable<StandardResponse> {

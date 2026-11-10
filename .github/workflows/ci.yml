@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"  # same as the Docker image
+          node-version: "22"  # same as the Docker image
           cache: npm
           cache-dependency-path: elmo-ui-mat/package-lock.json
       - run: npm ci

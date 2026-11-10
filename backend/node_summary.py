@@ -12,6 +12,7 @@ NODES_STATS_FILTER = [
     "nodes.*.os.cpu.percent", "nodes.*.os.cpu.load_average",
     "nodes.*.os.mem.total_in_bytes", "nodes.*.os.mem.used_in_bytes",
     "nodes.*.os.swap.total_in_bytes", "nodes.*.os.swap.used_in_bytes",
+    "nodes.*.os.cgroup.memory.limit_in_bytes", "nodes.*.os.cgroup.memory.usage_in_bytes",
     "nodes.*.jvm.mem.heap_used_in_bytes", "nodes.*.jvm.mem.heap_max_in_bytes",
     "nodes.*.jvm.uptime_in_millis",
     "nodes.*.jvm.gc.collectors.old.collection_count", "nodes.*.jvm.gc.collectors.old.collection_time_in_millis",
@@ -73,6 +74,26 @@ def _ip(value: Any) -> Optional[str]:
     return value.strip("[]")
 
 
+def _int(value: Any) -> Optional[int]:
+    """cgroup values come as strings ("max" / huge numbers when there is no limit)."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def memory(os_: Dict[str, Any]) -> Dict[str, Any]:
+    """Container memory (cgroup usage / limit) when the node runs with a memory limit, otherwise host RAM:
+    in Docker / Kubernetes the host values say nothing about the node."""
+    mem = os_.get("mem", {})
+    host_total = mem.get("total_in_bytes")
+    cgroup = os_.get("cgroup", {}).get("memory", {})
+    limit, usage = _int(cgroup.get("limit_in_bytes")), _int(cgroup.get("usage_in_bytes"))
+    if limit and usage is not None and (not host_total or limit < host_total):
+        return {"mem_used": usage, "mem_total": limit, "mem_source": "container"}
+    return {"mem_used": mem.get("used_in_bytes"), "mem_total": host_total, "mem_source": "host"}
+
+
 def _pct(part: Optional[float], total: Optional[float]) -> Optional[float]:
     if part is None or not total:
         return None
@@ -131,7 +152,7 @@ def summarize_node(node_id: str, n: Dict[str, Any], master_id: Optional[str], in
     roles = n.get("roles", [])
     os_ = n.get("os", {})
     cpu = os_.get("cpu", {})
-    mem = os_.get("mem", {})
+    mem = memory(os_)
     swap = os_.get("swap", {})
     jvm = n.get("jvm", {})
     heap = jvm.get("mem", {})
@@ -157,9 +178,8 @@ def summarize_node(node_id: str, n: Dict[str, Any], master_id: Optional[str], in
         "cpu_percent": cpu.get("percent"),
         "cpu_cores": info.get("cpu_cores"),
         "load": [load.get("1m"), load.get("5m"), load.get("15m")] if load else None,
-        "mem_used": mem.get("used_in_bytes"),
-        "mem_total": mem.get("total_in_bytes"),
-        "mem_percent": _pct(mem.get("used_in_bytes"), mem.get("total_in_bytes")),
+        **mem,
+        "mem_percent": _pct(mem["mem_used"], mem["mem_total"]),
         "heap_used": heap.get("heap_used_in_bytes"),
         "heap_max": heap.get("heap_max_in_bytes"),
         "heap_percent": _pct(heap.get("heap_used_in_bytes"), heap.get("heap_max_in_bytes")),

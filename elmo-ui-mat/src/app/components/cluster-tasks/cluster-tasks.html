@@ -28,57 +28,70 @@
   }
 
   @if (data(); as d) {
-    <div class="summary">
-      <span><b>{{ d.top_level }}</b> top-level tasks</span>
-      <span class="muted">({{ d.total }} with child tasks)</span>
-      @if (d.matching > d.tasks.length) {
-        <span class="muted">- showing the {{ d.tasks.length }} longest running of {{ d.matching }}</span>
-      }
-    </div>
+    <div class="section-card">
+      <div class="summary">
+        <span><b>{{ d.top_level }}</b> top-level tasks</span>
+        <span class="muted">({{ d.total }} with child tasks)</span>
+        <mat-slide-toggle class="persistent-toggle" [checked]="hidePersistent()" (change)="hidePersistent.set($event.checked)"
+                          matTooltip="Persistent tasks run all the time (ML jobs and datafeeds, transforms, CCR, geoip downloader, health node...), action ending with [c]">
+          Hide persistent tasks ({{ d.persistent }})
+        </mat-slide-toggle>
+      </div>
 
-    <div class="action-strip">
-      @for (a of actions(); track a.action) {
-        <button class="action-chip" [class.selected]="actionFilter() === a.action" (click)="toggleAction(a.action)"
-                [matTooltip]="a.action">
-          {{ shortAction(a.action) }} <span class="count">{{ a.count }}</span>
-        </button>
-      }
-    </div>
-
-    <div class="toolbar">
-      <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
-        <mat-icon matPrefix>search</mat-icon>
-        <input matInput placeholder="Search action, description, task ID" [ngModel]="search()" (ngModelChange)="search.set($event)" />
-        @if (search()) {
-          <button matSuffix mat-icon-button (click)="search.set('')"><mat-icon>close</mat-icon></button>
+      <div class="section-card-title">Actions <span class="muted hint">click: show only → hide → off</span></div>
+      <div class="action-strip">
+        @for (a of actions(); track a.action) {
+          <button class="action-chip" [class.include]="actionStates()[a.action] === 'include'"
+                  [class.exclude]="actionStates()[a.action] === 'exclude'"
+                  (click)="cycleAction(a.action)" [matTooltip]="actionTooltip(a.action)">
+            @if (actionStates()[a.action] === 'include') { <mat-icon>visibility</mat-icon> }
+            @if (actionStates()[a.action] === 'exclude') { <mat-icon>visibility_off</mat-icon> }
+            {{ shortAction(a.action) }} <span class="count">{{ a.count }}</span>
+          </button>
         }
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="node-select" subscriptSizing="dynamic">
-        <mat-label>Node</mat-label>
-        <mat-select [value]="nodeFilter()" (valueChange)="nodeFilter.set($event)">
-          <mat-option value="">All nodes</mat-option>
-          @for (n of nodes(); track n.node) {
-            <mat-option [value]="n.node">{{ n.node }} ({{ n.count }})</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="limit-select" subscriptSizing="dynamic">
-        <mat-label>Show</mat-label>
-        <mat-select [value]="limit()" (valueChange)="limit.set($event)">
-          @for (l of limits; track l) {
-            <mat-option [value]="l">{{ l }} longest</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-
-      @if (actionFilter() || nodeFilter()) {
-        <button mat-button (click)="actionFilter.set(''); nodeFilter.set('')">Clear filters</button>
-      }
+      </div>
     </div>
 
-    <ag-grid-angular
+    <div class="section-card">
+      <div class="toolbar compact-fields">
+        <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
+          <mat-icon matPrefix>search</mat-icon>
+          <input matInput placeholder="Search action, description, task ID" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+          @if (search()) {
+            <button matSuffix mat-icon-button (click)="search.set('')"><mat-icon>close</mat-icon></button>
+          }
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="node-select" subscriptSizing="dynamic">
+          <mat-label>Node</mat-label>
+          <mat-select [value]="nodeFilter()" (valueChange)="nodeFilter.set($event)">
+            <mat-option value="">All nodes</mat-option>
+            @for (n of nodes(); track n.node) {
+              <mat-option [value]="n.node">{{ n.node }} ({{ n.count }})</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="limit-select" subscriptSizing="dynamic">
+          <mat-label>Show</mat-label>
+          <mat-select [value]="limit()" (valueChange)="limit.set($event)">
+            @for (l of limits; track l) {
+              <mat-option [value]="l">{{ l }} longest</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        @if (hasFilters()) {
+          <button mat-button (click)="clearFilters()"><mat-icon>filter_alt_off</mat-icon> Clear filters</button>
+        }
+        <span class="spacer"></span>
+        <span class="muted">
+          {{ d.tasks.length }} shown
+          @if (d.matching > d.tasks.length) { (longest of {{ d.matching }} matching) }
+        </span>
+      </div>
+
+      <ag-grid-angular
       class="grid"
       [theme]="theme()"
       [rowData]="rows()"
@@ -91,5 +104,6 @@
       [suppressCellFocus]="true"
       [enableCellTextSelection]="true"
       (cellClicked)="onCellClicked($event)" />
+    </div>
   }
 }

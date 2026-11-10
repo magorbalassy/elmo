@@ -1,142 +1,3 @@
-.pressure-container {
-  padding: 0.5rem;
-}
-
-.loading {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: 50vh;
-}
-
-.error-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 50vh;
-  color: var(--mat-sys-on-surface-variant);
-
-  .error-icon {
-    font-size: 3rem;
-    height: 3rem;
-    width: 3rem;
-    color: var(--mat-sys-error);
-  }
-}
-
-.nodes-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 1.5rem;
-}
-
-.node-card {
-  .rejection-chip {
-    background: var(--mat-sys-error);
-    color: var(--mat-sys-on-error);
-    font-size: 0.75rem;
-    margin-left: auto;
-  }
-}
-
-.section {
-  margin-bottom: 1.25rem;
-
-  &:last-child {
-    margin-bottom: 0;
-  }
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 0.5rem;
-
-  .label {
-    font-weight: 500;
-    font-size: 0.875rem;
-  }
-
-  .value {
-    font-weight: 600;
-    font-size: 0.875rem;
-  }
-}
-
-.section-detail {
-  font-size: 0.75rem;
-  color: var(--mat-sys-on-surface-variant);
-  margin-top: 0.25rem;
-}
-
-.idle-label {
-  background: var(--mat-sys-surface-variant);
-  padding: 0.5rem;
-  border-radius: 4px;
-  text-align: center;
-  font-size: 0.8rem;
-  color: var(--mat-sys-on-surface-variant);
-}
-
-// Stacked pressure bar
-.pressure-bar {
-  display: flex;
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: var(--mat-sys-surface-variant);
-}
-
-.pressure-segment {
-  height: 100%;
-  transition: width 0.3s ease;
-
-  &.coordinating {
-    background: #3b82f6;
-  }
-
-  &.primary-seg {
-    background: #f97316;
-  }
-
-  &.replica {
-    background: #a855f7;
-  }
-}
-
-.pressure-legend {
-  display: flex;
-  gap: 1rem;
-  margin-top: 0.5rem;
-  font-size: 0.75rem;
-  color: var(--mat-sys-on-surface-variant);
-}
-
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-
-  &.coordinating {
-    background: #3b82f6;
-  }
-
-  &.primary-seg {
-    background: #f97316;
-  }
-
-  &.replica {
-    background: #a855f7;
-  }
-}
 .page-header {
   display: flex;
   align-items: center;
@@ -150,6 +11,23 @@
   }
 }
 
+.loading,
+.error-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 40vh;
+  text-align: center;
+}
+
+.error-icon {
+  font-size: 3rem;
+  height: 3rem;
+  width: 3rem;
+  color: var(--mat-sys-error);
+}
+
 .stale-banner {
   display: flex;
   align-items: center;
@@ -160,4 +38,156 @@
   color: var(--mat-sys-on-error-container);
   background: var(--mat-sys-error-container);
   font-size: 0.875rem;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.explain {
+  margin-bottom: 1rem;
+
+  mat-panel-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  p,
+  li {
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+}
+
+.legend {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.summary-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1rem;
+
+  .stat {
+    margin-bottom: 1rem;
+  }
+}
+
+.stat-label {
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.stat-value {
+  font-size: 1.75rem;
+  font-weight: 500;
+}
+
+.stat-sub {
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat.warn .stat-value {
+  color: #fb8c00;
+}
+
+.stat.danger .stat-value {
+  color: var(--mat-sys-error);
+}
+
+.table-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.grid {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 420px);
+  min-height: 360px;
+}
+
+// Bottleneck colors (also used in the explanation)
+.coordinating,
+::ng-deep app-cluster-indexing-pressure .coordinating {
+  background: #42a5f5;
+}
+
+.primary,
+::ng-deep app-cluster-indexing-pressure .primary {
+  background: #ab47bc;
+}
+
+.replica,
+::ng-deep app-cluster-indexing-pressure .replica {
+  background: #26a69a;
+}
+
+// Cells rendered as HTML strings by AG Grid
+::ng-deep app-cluster-indexing-pressure {
+  .mono {
+    font-family: monospace;
+  }
+
+  .muted {
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .tier {
+    display: inline-block;
+    padding: 0 8px;
+    line-height: 18px;
+    border: 1px solid;
+    border-radius: 9px;
+    color: #212121;
+    font-size: 11px;
+  }
+
+  .cell-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+  }
+
+  .bar {
+    flex: 0 0 60px;
+    height: 8px;
+    border-radius: 4px;
+    background: rgba(128, 128, 128, 0.25);
+    overflow: hidden;
+  }
+
+  .fill {
+    height: 100%;
+  }
+
+  .split {
+    display: flex;
+    width: 160px;
+    height: 10px;
+    margin-top: 10px;
+    border-radius: 5px;
+    overflow: hidden;
+  }
+
+  .seg {
+    height: 100%;
+  }
+
+  .cell-warn {
+    color: var(--mat-sys-error);
+    font-weight: 500;
+  }
 }

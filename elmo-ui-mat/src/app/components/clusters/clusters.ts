@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, inject } from '@angular/core';
+import { Component, OnInit, signal, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -38,6 +38,7 @@ export interface Cluster {
     MatDialogModule
   ],
   templateUrl: './clusters.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './clusters.scss'
 })
 export class ClustersComponent implements OnInit {

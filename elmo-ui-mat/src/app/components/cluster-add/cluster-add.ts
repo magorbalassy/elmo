@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
@@ -40,6 +40,7 @@ type PemField = 'ca_cert' | 'client_cert' | 'client_key';
     MatSelectModule
   ],
   templateUrl: './cluster-add.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './cluster-add.scss'
 })
 export class ClusterAddComponent {
@@ -65,13 +66,14 @@ export class ClusterAddComponent {
   readonly pollTypes: { id: PollDataType; label: string }[] = [
     { id: 'nodes', label: 'Node stats' },
     { id: 'pressure', label: 'Indexing pressure' },
+    { id: 'performance', label: 'Performance' },
     { id: 'health', label: 'Cluster health' },
     { id: 'shards', label: 'Shards' },
     { id: 'tasks', label: 'Tasks' },
     { id: 'settings', label: 'Cluster settings' },
   ];
   // Defaults until loaded (same as backend/poll_store.py)
-  intervals: PollIntervals = { nodes: 10, pressure: 10, health: 30, shards: 30, tasks: 30, settings: 0 };
+  intervals: PollIntervals = { nodes: 10, pressure: 10, performance: 10, health: 30, shards: 30, tasks: 30, settings: 0 };
   private loadedIntervals: PollIntervals | null = null;
 
   // Edit mode: secrets stored in the backend (never sent to the UI)
@@ -199,7 +201,7 @@ export class ClusterAddComponent {
   }
 
   private changedIntervals(): Partial<PollIntervals> {
-    const base = this.loadedIntervals ?? { nodes: 10, pressure: 10, health: 30, shards: 30, tasks: 30, settings: 0 };
+    const base = this.loadedIntervals ?? { nodes: 10, pressure: 10, performance: 10, health: 30, shards: 30, tasks: 30, settings: 0 };
     return Object.fromEntries(this.pollTypes
       .filter(t => this.intervals[t.id] !== base[t.id])
       .map(t => [t.id, this.intervals[t.id]]));

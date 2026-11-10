@@ -565,6 +565,24 @@ async def get_nodes_pressure(cluster_uuid: str, refresh: bool = False, current_u
     return await collected(cluster_uuid, "pressure", refresh)
 
 
+@api_router.get("/clusters/{cluster_uuid}/performance", response_model=StandardResponse)
+async def get_performance(cluster_uuid: str, refresh: bool = False, metrics: str = "", since: float = 0,
+                          current_user: User = Depends(get_current_user)):
+    """Performance metrics per node (collected; rates / latencies from the previous sample) and the history of the
+    requested `metrics` (comma separated keys) after `since` (epoch seconds; 0 = all, up to 2 hours)."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.get("performance", force=refresh)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    keys = [k for k in metrics.split(",") if k]
+    history = collector.perf_history.series(keys, since) if keys else None
+    return sample_response(collector, "performance", Sample(
+        data={**sample.data, "keys": collector.perf_history.keys, "history": history},
+        collected_at=sample.collected_at))
+
+
 @api_router.get("/clusters/{cluster_uuid}/shards", response_model=StandardResponse)
 async def get_shards(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
     """Shard counts per state / node and the shards that are not started (collected)."""
@@ -573,18 +591,20 @@ async def get_shards(cluster_uuid: str, refresh: bool = False, current_user: Use
 
 @api_router.get("/clusters/{cluster_uuid}/tasks", response_model=StandardResponse)
 async def get_tasks(cluster_uuid: str, refresh: bool = False, limit: int = Query(100, ge=1, le=10000),
-                    action: Optional[str] = None, node: Optional[str] = None,
+                    include: str = "", exclude: str = "", node: Optional[str] = None, hide_persistent: bool = False,
                     current_user: User = Depends(get_current_user)):
-    """Top-level tasks, longest running first (`limit`, optionally filtered by action / node name), with their
-    child tasks, and counts per action / node over all top-level tasks (collected)."""
+    """Top-level tasks, longest running first (`limit`), with their child tasks, filtered by actions (`include` /
+    `exclude`: comma separated), node name and persistent tasks; counts per action / node over all top-level
+    tasks (collected)."""
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
     sample = await collector.get("tasks", force=refresh)
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
-    return sample_response(collector, "tasks", Sample(
-        data=task_list(sample.data, limit, action, node), collected_at=sample.collected_at))
+    split = lambda v: [x for x in v.split(",") if x]  # noqa: E731
+    data = task_list(sample.data, limit, split(include), split(exclude), node, hide_persistent)
+    return sample_response(collector, "tasks", Sample(data=data, collected_at=sample.collected_at))
 
 
 @api_router.get("/clusters/{cluster_uuid}/settings", response_model=StandardResponse)

@@ -42,10 +42,29 @@ mat-toolbar {
   flex: 1;
 }
 
-// Compact cluster picker (40px instead of 56px high), no subscript space
+// Compact cluster picker (40px instead of 56px high), no subscript space.
+// Text, arrow, label and outline in the toolbar text color, readable on the toolbar background.
 .cluster-select {
+  --toolbar-fg: var(--mat-sys-on-primary);
   width: 250px;
   @include mat.form-field-density(-4);
+  @include mat.select-overrides((
+    enabled-trigger-text-color: var(--toolbar-fg),
+    enabled-arrow-color: var(--toolbar-fg),
+    focused-arrow-color: var(--toolbar-fg),
+  ));
+  @include mat.form-field-overrides((
+    outlined-label-text-color: var(--toolbar-fg),
+    outlined-hover-label-text-color: var(--toolbar-fg),
+    outlined-focus-label-text-color: var(--toolbar-fg),
+    outlined-outline-color: var(--toolbar-fg),
+    outlined-hover-outline-color: var(--toolbar-fg),
+    outlined-focus-outline-color: var(--toolbar-fg),
+  ));
+}
+
+:host-context(html.dark) .cluster-select {
+  --toolbar-fg: var(--mat-sys-on-primary-container);
 }
 
 .username {

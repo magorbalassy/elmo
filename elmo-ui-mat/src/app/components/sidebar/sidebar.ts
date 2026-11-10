@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { MatListModule } from '@angular/material/list';
@@ -24,6 +24,7 @@ interface NavItem {
     MatTooltipModule
   ],
   templateUrl: './sidebar.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './sidebar.scss'
 })
 export class SidebarComponent {
@@ -37,6 +38,7 @@ export class SidebarComponent {
 
   clusterNav: NavItem[] = [
     { label: 'Health', icon: 'monitor_heart', route: 'health' },
+    { label: 'Performance', icon: 'insights', route: 'performance' },
     { label: 'Indexing Pressure', icon: 'speed', route: 'indexing-pressure' },
     { label: 'Tasks', icon: 'pending_actions', route: 'tasks' }
   ];

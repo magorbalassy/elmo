@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -12,6 +12,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { ThemeService } from '../../services/theme';
@@ -40,6 +41,7 @@ interface TasksData {
   top_level: number;
   matching: number;
   limit: number;
+  persistent: number;
   actions: Record<string, number>;
   per_node: Record<string, number>;
   tasks: Task[];
@@ -74,10 +76,12 @@ export function formatDuration(ms?: number | null): string {
     MatInputModule,
     MatProgressSpinnerModule,
     MatSelectModule,
+    MatSlideToggleModule,
     MatTooltipModule,
     RefreshControlComponent
   ],
   templateUrl: './cluster-tasks.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './cluster-tasks.scss'
 })
 export class ClusterTasksComponent {
@@ -90,7 +94,9 @@ export class ClusterTasksComponent {
 
   readonly limits = TASK_LIMITS;
   limit = signal<number>(loadSetting('tasks.limit', 100));
-  actionFilter = signal('');
+  // Action filter: chip click cycles off -> show only -> hide -> off
+  actionStates = signal<Record<string, 'include' | 'exclude'>>({});
+  hidePersistent = signal<boolean>(loadSetting('tasks.hidePersistent', true));
   nodeFilter = signal('');
   search = signal('');
   expanded = signal<Set<string>>(new Set());
@@ -165,9 +171,14 @@ export class ClusterTasksComponent {
 
   constructor() {
     effect(() => saveSetting('tasks.limit', this.limit()));
+    effect(() => saveSetting('tasks.hidePersistent', this.hidePersistent()));
 
-    // Changing limit / action / node asks the backend again (it slices its cached sample, no ES call)
-    const params = computed(() => ({ limit: this.limit(), action: this.actionFilter(), node: this.nodeFilter() }));
+    // Changing a filter asks the backend again (it filters its cached sample, no ES call)
+    const params = computed(() => {
+      const states = this.actionStates();
+      const pick = (state: string) => Object.keys(states).filter(a => states[a] === state);
+      return { limit: this.limit(), include: pick('include'), exclude: pick('exclude'), node: this.nodeFilter(), hidePersistent: this.hidePersistent() };
+    });
     const paramChanges$ = toObservable(params).pipe(skip(1), map(() => false));
 
     this.route.paramMap.pipe(
@@ -179,7 +190,7 @@ export class ClusterTasksComponent {
         this.data.set(null);
         this.error.set('');
         this.lastUpdated.set(null);
-        this.actionFilter.set('');
+        this.actionStates.set({});
         this.nodeFilter.set('');
         this.expanded.set(new Set());
       }),
@@ -187,7 +198,7 @@ export class ClusterTasksComponent {
         switchMap(manual => {
           this.fetching.set(true);
           const p = params();
-          return this.backend.getTasks(uuid, manual, p.limit, p.action, p.node).pipe(
+          return this.backend.getTasks(uuid, manual, p).pipe(
             catchError(() => of({ success: false, error: 'Failed to connect to backend' } as StandardResponse))
           );
         })
@@ -210,8 +221,30 @@ export class ClusterTasksComponent {
     this.polling.refreshNow();
   }
 
-  toggleAction(action: string): void {
-    this.actionFilter.update(a => a === action ? '' : action);
+  cycleAction(action: string): void {
+    this.actionStates.update(states => {
+      const next = { ...states };
+      if (!next[action]) next[action] = 'include';
+      else if (next[action] === 'include') next[action] = 'exclude';
+      else delete next[action];
+      return next;
+    });
+  }
+
+  actionTooltip(action: string): string {
+    const state = this.actionStates()[action];
+    const next = !state ? 'show only these' : state === 'include' ? 'hide these' : 'reset';
+    return `${action} - click: ${next}`;
+  }
+
+  hasFilters(): boolean {
+    return Object.keys(this.actionStates()).length > 0 || !!this.nodeFilter() || !!this.search();
+  }
+
+  clearFilters(): void {
+    this.actionStates.set({});
+    this.nodeFilter.set('');
+    this.search.set('');
   }
 
   onCellClicked(e: CellClickedEvent<TaskRow>): void {

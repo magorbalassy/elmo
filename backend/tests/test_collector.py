@@ -44,8 +44,8 @@ def test_refresh_and_interval():
         fake, col = make({"health": 30})
         await col.get("health")
         await col.get("health", force=True)
-        assert fake.calls == 1                     # forced within 1s: still cached
-        age(col, "health", 2)
+        assert fake.calls == 1                     # forced within 5s: still cached
+        age(col, "health", 6)
         assert (await col.get("health", force=True)).data["n"] == 2
         age(col, "health", 28)
         await col.get("health")
@@ -140,7 +140,20 @@ def test_summarize_tasks_groups_children_under_their_root():
 
 def test_task_list_filters_and_limit():
     s = collector.summarize_tasks(TASKS)
-    r = collector.task_list(s, 1, action="indices:data/write/bulk")
+    r = collector.task_list(s, 1, include=["indices:data/write/bulk"])
     assert r["matching"] == 2 and [t["id"] for t in r["tasks"]] == ["id2:2"] and r["limit"] == 1
     r = collector.task_list(s, 100, node="node-1")
     assert r["matching"] == 3 and r["top_level"] == 4  # counts always over all top-level tasks
+    r = collector.task_list(s, 100, exclude=["indices:data/write/bulk", "cluster:monitor/tasks/lists"])
+    assert [t["id"] for t in r["tasks"]] == ["id1:4"]
+    r = collector.task_list(s, 100, include=["indices:data/write/bulk"], exclude=["indices:data/write/bulk"])
+    assert r["matching"] == 0
+
+
+def test_persistent_tasks_can_be_hidden():
+    tasks = {"nodes": {"n": {"name": "node-1", "tasks": {
+        "n:1": task("xpack/ml/job[c]", 9_000_000), "n:2": task("indices:data/read/search", 5)}}}}
+    s = collector.summarize_tasks(tasks)
+    assert collector.task_list(s, 100)["persistent"] == 1
+    r = collector.task_list(s, 100, hide_persistent=True)
+    assert [t["action"] for t in r["tasks"]] == ["indices:data/read/search"]

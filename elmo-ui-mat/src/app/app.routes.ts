@@ -7,6 +7,7 @@ export const routes: Routes = [
   { path: 'change-password', canActivate: [authGuard], loadComponent: () => import('./components/change-password/change-password').then(m => m.ChangePasswordComponent) },
   { path: 'clusters', canActivate: [authGuard], loadComponent: () => import('./components/clusters/clusters').then(m => m.ClustersComponent) },
   { path: 'clusters/:uuid/health', canActivate: [authGuard], loadComponent: () => import('./components/cluster-detail/cluster-detail').then(m => m.ClusterDetailComponent) },
+  { path: 'clusters/:uuid/performance', canActivate: [authGuard], loadComponent: () => import('./components/cluster-performance/cluster-performance').then(m => m.ClusterPerformanceComponent) },
   { path: 'clusters/:uuid/tasks', canActivate: [authGuard], loadComponent: () => import('./components/cluster-tasks/cluster-tasks').then(m => m.ClusterTasksComponent) },
   { path: 'clusters/:uuid/indexing-pressure', canActivate: [authGuard], loadComponent: () => import('./components/cluster-indexing-pressure/cluster-indexing-pressure').then(m => m.ClusterIndexingPressureComponent) },
 ];

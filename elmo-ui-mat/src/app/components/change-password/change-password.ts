@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -22,6 +22,7 @@ import { BackendService } from '../../services/backend';
     MatProgressSpinnerModule
   ],
   templateUrl: './change-password.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './change-password.scss'
 })
 export class ChangePasswordComponent {

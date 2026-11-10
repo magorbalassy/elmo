@@ -12,6 +12,7 @@ export interface NodeSummary {
   mem_used?: number;
   mem_total?: number;
   mem_percent?: number;
+  mem_source?: 'host' | 'container';  // container: cgroup usage / limit
   heap_used?: number;
   heap_max?: number;
   heap_percent?: number;

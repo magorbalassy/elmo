@@ -1,4 +1,4 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, ChangeDetectionStrategy } from '@angular/core';
 import { AgGridAngular } from 'ag-grid-angular';
 import { ColDef, GetRowIdParams, ICellRendererParams, ValueFormatterParams } from 'ag-grid-community';
 import { ThemeService } from '../../services/theme';
@@ -44,6 +44,7 @@ const rateColumn = (field: keyof NodeSummary, headerName: string, headerTooltip:
       [suppressCellFocus]="true"
       [enableCellTextSelection]="true" />
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './node-table.scss'
 })
 export class NodeTableComponent {
@@ -109,7 +110,8 @@ export class NodeTableComponent {
       {
         field: 'mem_percent', headerName: 'RAM', width: 150,
         cellRenderer: barRenderer(NO_THRESHOLDS),
-        tooltipValueGetter: p => `${formatBytes(p.data?.mem_used)} / ${formatBytes(p.data?.mem_total)}`,
+        headerTooltip: 'Container memory (usage / limit) when the node has a memory limit, otherwise host RAM',
+        tooltipValueGetter: p => `${formatBytes(p.data?.mem_used)} / ${formatBytes(p.data?.mem_total)} (${p.data?.mem_source === 'container' ? 'container limit' : 'host'})`,
       },
       {
         field: 'disk_percent', headerName: 'Disk', width: 230,

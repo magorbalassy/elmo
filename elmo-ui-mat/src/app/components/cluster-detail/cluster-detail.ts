@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -56,6 +56,7 @@ type ViewMode = 'tiered' | 'all' | 'table';
     NodeTableComponent
   ],
   templateUrl: './cluster-detail.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './cluster-detail.scss'
 })
 export class ClusterDetailComponent {

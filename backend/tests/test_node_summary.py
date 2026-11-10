@@ -1,7 +1,7 @@
 # node_summary.py: tiers, role letters, percentages, rates, totals (no Elasticsearch needed)
 import pytest
 
-from node_summary import _ip, node_group, parse_node_info, role_letters, summarize
+from node_summary import _ip, memory, node_group, parse_node_info, role_letters, summarize
 
 
 @pytest.mark.parametrize("roles,group", [
@@ -110,3 +110,14 @@ def test_no_rate_after_restart_new_node_or_same_timestamp():
     assert new["nodes"][0]["index_rate"] is None
     same_ts = summarize({"nodes": {"n1": node(20_000, 7000, 1500, 12, 2, 600)}}, None, {}, s2["counters"])
     assert same_ts["nodes"][0]["index_rate"] is None
+
+
+def test_memory_container_limit_or_host():
+    host = {"mem": {"total_in_bytes": 64, "used_in_bytes": 60}}
+    assert memory(host) == {"mem_used": 60, "mem_total": 64, "mem_source": "host"}
+    limited = {**host, "cgroup": {"memory": {"limit_in_bytes": "16", "usage_in_bytes": "8"}}}
+    assert memory(limited) == {"mem_used": 8, "mem_total": 16, "mem_source": "container"}
+    unlimited = {**host, "cgroup": {"memory": {"limit_in_bytes": "max", "usage_in_bytes": "8"}}}
+    assert memory(unlimited)["mem_source"] == "host"
+    huge = {**host, "cgroup": {"memory": {"limit_in_bytes": "9223372036854771712", "usage_in_bytes": "8"}}}
+    assert memory(huge)["mem_source"] == "host"

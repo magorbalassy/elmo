@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:22-alpine
 
 # Install Python (Alpine 3.20+ provides Python 3.12 as python3 package)
 USER root

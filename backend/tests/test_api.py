@@ -175,6 +175,7 @@ def test_nodes_summary(client, state):
     assert n["ip"] and ":" not in n["ip"]
     assert all(0 <= n[k] <= 100 for k in ("heap_percent", "disk_percent", "mem_percent"))
     assert n["compressed_oops"] in (True, False)
+    assert n["mem_source"] in ("host", "container") and n["mem_total"] > 0
     assert set(d["flags"]) == {"swap_on", "compressed_oops_off", "compressed_oops_unknown"}
     assert len(r.text) < 5000  # filter_path keeps it compact
     assert d["poll_interval"] == 10 and d["collected_at"]
@@ -188,7 +189,7 @@ def test_nodes_summary(client, state):
 def test_nodes_summary_cache_refresh_and_rates(client, state):
     h, uuid = state["h"], state["uuid"]
     assert client.get(f"/api/clusters/{uuid}/nodes/summary", headers=h).json()["data"]["collected_at"] == state["collected_at"]
-    time.sleep(1.2)
+    time.sleep(5.2)  # manual refresh: at most every 5s
     d = client.get(f"/api/clusters/{uuid}/nodes/summary?refresh=true", headers=h).json()["data"]
     assert d["collected_at"] > state["collected_at"]
     n = d["nodes"][0]
@@ -201,7 +202,7 @@ def test_nodes_summary_cache_refresh_and_rates(client, state):
 def test_polling_intervals(client, state):
     h, uuid = state["h"], state["uuid"]
     iv = client.get(f"/api/clusters/{uuid}/polling", headers=h).json()["data"]["intervals"]
-    assert iv == {"nodes": 10, "pressure": 10, "health": 30, "shards": 30, "tasks": 30, "settings": 0}
+    assert iv == {"nodes": 10, "pressure": 10, "performance": 10, "health": 30, "shards": 30, "tasks": 30, "settings": 0}
     r = client.put(f"/api/clusters/{uuid}/polling", json={"nodes": 5, "tasks": 120}, headers=h).json()
     assert r["success"] and r["data"]["intervals"]["nodes"] == 5 and r["data"]["intervals"]["health"] == 30
     assert client.get(f"/api/clusters/{uuid}/nodes/summary", headers=h).json()["data"]["poll_interval"] == 5
@@ -212,11 +213,27 @@ def test_polling_intervals(client, state):
 
 def test_collected_data_types(client, state):
     h, uuid = state["h"], state["uuid"]
-    nodes = client.get(f"/api/clusters/{uuid}/nodes/pressure", headers=h).json()["data"]["nodes"]
-    pn = next(iter(nodes.values()))
-    assert "indexing_pressure" in pn and pn["jvm"]["mem"]["heap_max_in_bytes"]
+    pn = client.get(f"/api/clusters/{uuid}/nodes/pressure", headers=h).json()["data"]["nodes"][0]
+    assert pn["can_index"] is True and pn["limit"] > 0 and pn["percent"] is not None and pn["heap_percent"] > 0
+    assert pn["rejections_rate"] is None and pn["rejections_total"] == 0  # first sample: no rate yet
     sd = client.get(f"/api/clusters/{uuid}/shards", headers=h).json()["data"]
     assert isinstance(sd["total"], int) and "states" in sd and "not_started" in sd
+
+
+def test_performance(client, state):
+    h, uuid = state["h"], state["uuid"]
+    url = f"/api/clusters/{uuid}/performance"
+    d = client.get(url, params={"metrics": "index_rate,tp.write.queue"}, headers=h).json()["data"]
+    m = next(iter(d["nodes"].values()))["metrics"]
+    assert "tp.write.queue" in d["keys"] and m["index_rate"] is None and m["heap_percent"] > 0 and d["poll_interval"] == 10
+    first = d["history"]["timestamps"]
+    assert len(first) == 1 and next(iter(d["history"]["series"]["tp.write.queue"].values())) == [0]
+    time.sleep(5.2)  # manual refresh: at most every 5s
+    d = client.get(url, params={"refresh": True, "metrics": "index_rate", "since": first[-1]}, headers=h).json()["data"]
+    m = next(iter(d["nodes"].values()))["metrics"]
+    assert isinstance(m["index_rate"], (int, float)) and isinstance(m["query_rate"], (int, float))
+    assert len(d["history"]["timestamps"]) == 1  # only the new sample
+    assert client.get(url, headers=h).json()["data"]["history"] is None  # no metrics requested
 
 
 def test_tasks(client, state):
@@ -226,8 +243,10 @@ def test_tasks(client, state):
     t = td["tasks"][0]
     assert t["node_name"] and t["action"] and "description" in t and "child_count" in t
     action = t["action"]
-    td = client.get(f"/api/clusters/{uuid}/tasks", params={"limit": 1, "action": action}, headers=h).json()["data"]
+    td = client.get(f"/api/clusters/{uuid}/tasks", params={"limit": 1, "include": action}, headers=h).json()["data"]
     assert len(td["tasks"]) == 1 and all(x["action"] == action for x in td["tasks"])
+    td = client.get(f"/api/clusters/{uuid}/tasks", params={"exclude": action, "hide_persistent": True}, headers=h).json()["data"]
+    assert all(x["action"] != action and not x["action"].endswith("[c]") for x in td["tasks"]) and "persistent" in td
     assert client.get(f"/api/clusters/{uuid}/tasks", params={"limit": 0}, headers=h).status_code == 422
 
 
@@ -235,7 +254,7 @@ def test_settings_manual_only(client, state):
     h, uuid = state["h"], state["uuid"]
     sd = client.get(f"/api/clusters/{uuid}/settings", headers=h).json()["data"]
     assert "persistent" in sd and sd["poll_interval"] == 0
-    time.sleep(1.2)
+    time.sleep(5.2)  # manual refresh: at most every 5s
     assert client.get(f"/api/clusters/{uuid}/settings", headers=h).json()["data"]["collected_at"] == sd["collected_at"]
     assert client.get(f"/api/clusters/{uuid}/settings?refresh=true", headers=h).json()["data"]["collected_at"] > sd["collected_at"]
 

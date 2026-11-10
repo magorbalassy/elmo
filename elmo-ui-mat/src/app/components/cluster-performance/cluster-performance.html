@@ -1,0 +1,116 @@
+<div class="page-header">
+  <h2>Performance</h2>
+  <app-refresh-control
+    [refresh]="polling.refresh()"
+    (refreshChange)="polling.select(uuid(), $event)"
+    [lastUpdated]="lastUpdated()"
+    [stale]="!!error() && !!latest()"
+    [loading]="fetching()"
+    (refreshNow)="refreshNow()" />
+</div>
+
+@if (!latest()) {
+  @if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+      <button mat-flat-button (click)="refreshNow()"><mat-icon>refresh</mat-icon> Retry</button>
+    </div>
+  } @else {
+    <div class="loading"><mat-spinner></mat-spinner></div>
+  }
+} @else {
+  @if (error()) {
+    <div class="stale-banner">
+      <mat-icon>sync_problem</mat-icon>
+      Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+    </div>
+  }
+
+  <mat-button-toggle-group class="groups" [value]="group()" (change)="group.set($event.value)" hideSingleSelectionIndicator>
+    @for (g of groups; track g.id) {
+      <mat-button-toggle [value]="g.id">{{ g.label }}</mat-button-toggle>
+    }
+  </mat-button-toggle-group>
+
+  <div class="toolbar compact-fields">
+    @if (group() === 'threadpools') {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="name-select">
+        <mat-label>Thread pool</mat-label>
+        <mat-select [value]="pool()" (valueChange)="pool.set($event)">
+          @for (p of pools(); track p) { <mat-option [value]="p">{{ p }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+    }
+    @if (group() === 'breakers') {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="name-select">
+        <mat-label>Breaker</mat-label>
+        <mat-select [value]="breaker()" (valueChange)="breaker.set($event)">
+          @for (b of breakers(); track b) { <mat-option [value]="b">{{ b }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+    }
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
+      <mat-label>Time range</mat-label>
+      <mat-select [value]="range()" (valueChange)="range.set($event)">
+        @for (r of ranges; track r.value) { <mat-option [value]="r.value">{{ r.label }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+
+    <mat-button-toggle-group [value]="mode()" (change)="mode.set($event.value)" hideSingleSelectionIndicator>
+      <mat-button-toggle value="nodes" matTooltip="One line per node">Nodes</mat-button-toggle>
+      <mat-button-toggle value="cluster" matTooltip="One line for the cluster (sum, average or max of the nodes)">Cluster</mat-button-toggle>
+    </mat-button-toggle-group>
+
+    @if (mode() === 'nodes') {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
+        <mat-label>Lines</mat-label>
+        <mat-select [value]="top()" (valueChange)="top.set($event)">
+          @for (t of topOptions; track t.value) { <mat-option [value]="t.value">{{ t.label }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+    }
+
+    <span class="hint" matTooltip="History is collected only while someone has this page open, and kept for 2 hours (lost on a backend restart)">
+      <mat-icon>info</mat-icon> history while viewed
+    </span>
+  </div>
+
+  @if (group() === 'threadpools' || group() === 'breakers') {
+    <ag-grid-angular
+      class="overview-grid"
+      [theme]="theme()"
+      [rowData]="overviewRows()"
+      [columnDefs]="overviewColumns()"
+      [getRowId]="getOverviewRowId"
+      [defaultColDef]="{ sortable: true, resizable: true }"
+      [suppressCellFocus]="true"
+      [rowClass]="'clickable'"
+      (rowClicked)="onOverviewClicked($event)" />
+  }
+
+  <div class="charts">
+    @for (c of charts(); track c.def.key) {
+      <div class="chart-card">
+        <div class="chart-title" [matTooltip]="c.def.help ?? ''">{{ c.def.label }}</div>
+        @if (c.ts.length < 2) {
+          <div class="chart-empty">Collecting... (a rate needs two samples)</div>
+        } @else {
+          <app-line-chart [timestamps]="c.ts" [series]="c.series" [unit]="c.def.unit" [format]="c.format" />
+        }
+      </div>
+    }
+  </div>
+
+  <h3>Current values per node</h3>
+  <ag-grid-angular
+    class="grid"
+    [theme]="theme()"
+    [rowData]="rows()"
+    [columnDefs]="columns()"
+    [getRowId]="getRowId"
+    [defaultColDef]="{ sortable: true, resizable: true }"
+    [suppressCellFocus]="true"
+    [enableCellTextSelection]="true" />
+}
