@@ -39,6 +39,17 @@ Unit tests (`tests/test_node_summary.py`, `tests/test_collector.py`) need nothin
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on pull requests: backend lint and the UI build. The tests are run locally (with an Elasticsearch) before committing / merging.
 
+### Release package
+
+Pushing a version tag builds a zip with the backend + built UI + `start.sh` and attaches it to a GitHub Release (`.github/workflows/release.yml`):
+
+```bash
+git tag v0.2 && git push origin v0.2
+```
+
+On the test machine: unzip, set `ELMO_SECRET_KEY`, run `./start.sh` (Python 3.11+, no Node needed; see `dev/package/README.md`, included in the zip).
+The same zip can be built locally with `dev/package.sh <version>` after `npm run build` (output in `dist/`).
+
 ### Elastic cluster class
 
 This class takes Elastic cluster connection details and initializes an Elastic client. Provides an interface to query Elastic endpoints. Initially will be able to query health endpoints, node stats, tasks. Will use high and low level API calls.

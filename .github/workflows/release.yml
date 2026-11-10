@@ -1,0 +1,30 @@
+name: Release
+
+# Push a version tag (git tag v0.2 && git push origin v0.2) -> GitHub Release with elmo-<tag>.zip (backend + built UI)
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # create the release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"  # same as the Docker image
+          cache: npm
+          cache-dependency-path: elmo-ui-mat/package-lock.json
+      - name: Build UI
+        working-directory: elmo-ui-mat
+        run: |
+          npm ci
+          npm run build
+      - name: Package
+        run: dev/package.sh "$GITHUB_REF_NAME"
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "dist/elmo-$GITHUB_REF_NAME.zip" --title "Elmo $GITHUB_REF_NAME" --generate-notes
