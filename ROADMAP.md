@@ -25,9 +25,9 @@ live node tiles, performance metrics, ingest stats, indexing pressure, tasks, sh
 - Backend (FastAPI, async ES 9 client, SQLite): local + LDAP login with `viewer` / `admin` roles, encrypted cluster credentials,
   add/edit/delete/test clusters (basic auth, API key, CA, mTLS), instant clusters list + per-cluster status,
   collector (UI-driven, shared samples, rates from counter deltas, polling interval per cluster and data type in the DB),
-  endpoints for node summary, indexing pressure, health, shards, tasks, settings, polling.
+  endpoints for node summary, indexing pressure, health, shards, tasks, settings, polling. pytest + GitHub Actions CI.
 - Material UI: login, change password, clusters page (add/edit form with polling intervals), cluster page (health bar with totals, node tiles per tier,
-  nodes table with AG Grid, filters, auto refresh), indexing pressure page (auto refresh).
+  nodes table with AG Grid, filters, auto refresh), indexing pressure page, tasks page (auto refresh).
 
 ## Architecture: the collector
 
@@ -76,7 +76,8 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 - [x] CORS restricted; config via env vars
 - [x] Clusters page: instant list from config, status loaded per cluster (unreachable cluster only delays its own card)
 - [ ] Configurable session length (now fixed 24h) — later
-- [ ] pytest for backend, CI on push (lint, test, build)
+- [x] pytest for backend (run locally with an ES before commit / merge), CI on push (lint, UI build)
+- [ ] CI: TLS / mTLS and LDAP tests (need generated certs / an OpenLDAP container)
 
 ### Phase 1 — Observe (read-only)
 - [x] Collector with configurable intervals (per cluster and data type)
@@ -87,7 +88,7 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 - [ ] Indexing pressure view: saturation, coordinating/primary/replica split, rejection rate, heap context
 - [ ] Thread pools (write/search queues, rejections), circuit breakers
 - [ ] Shards: unassigned + reasons (allocation explain), relocations/recoveries
-- [ ] Tasks view (list, group by action, long-running first) — read-only
+- [x] Tasks view (list, group by action, long-running first) — read-only
 - [ ] Health report + health advisor flags (swap, compressed oops, heap > 31 GB, watermarks, shards per node)
 - [ ] Ingest pipeline stats
 

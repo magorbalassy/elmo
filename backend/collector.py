@@ -23,8 +23,9 @@ FETCH_TIMEOUT = 10
 FRESH_RATIO = 0.9
 # Manual refresh: refetch unless the sample is younger than this
 FORCE_MIN_AGE = 1.0
-# Tasks: the longest running ones returned in full
-TOP_TASKS = 100
+# Tasks: descriptions cut after this many characters, children listed per top-level task
+MAX_DESCRIPTION = 2000
+MAX_CHILDREN = 100
 
 
 @dataclass
@@ -50,27 +51,61 @@ def summarize_shards(shards: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def summarize_tasks(tasks: Dict[str, Any]) -> Dict[str, Any]:
-    """Counts per action and per node, plus the TOP_TASKS longest running tasks."""
-    flat = []
-    raw = tasks.get("tasks") or []
-    # group_by=none gives a list (with "node" + "id"); grouped responses give a dict keyed by task id
-    items = raw.items() if isinstance(raw, dict) else ((f"{t.get('node')}:{t.get('id')}", t) for t in raw)
-    for task_id, t in items:
-        flat.append({
-            "id": task_id,
-            "node": t.get("node"),
-            "action": t.get("action"),
-            "running_time_ms": round((t.get("running_time_in_nanos") or 0) / 1_000_000),
-            "cancellable": t.get("cancellable"),
-            "parent_task_id": t.get("parent_task_id"),
-        })
-    flat.sort(key=lambda t: t["running_time_ms"], reverse=True)
+    """Top-level tasks (no parent, or the parent is gone) with their descendants, longest running first,
+    plus counts of top-level tasks per action and node. The limit / filters are applied per request (task_list)."""
+    flat: Dict[str, Dict[str, Any]] = {}
+    for node_id, node in (tasks.get("nodes") or {}).items():
+        for task_id, t in (node.get("tasks") or {}).items():
+            description = t.get("description") or ""
+            flat[task_id] = {
+                "id": task_id,
+                "node": node_id,
+                "node_name": node.get("name") or node_id,
+                "action": t.get("action"),
+                "description": description[:MAX_DESCRIPTION] + ("..." if len(description) > MAX_DESCRIPTION else ""),
+                "running_time_ms": round((t.get("running_time_in_nanos") or 0) / 1_000_000),
+                "start_time": t.get("start_time_in_millis"),
+                "cancellable": t.get("cancellable"),
+                "cancelled": t.get("cancelled"),
+                "parent_task_id": t.get("parent_task_id"),
+            }
+
+    def root_of(task: Dict[str, Any]) -> Dict[str, Any]:
+        seen = set()
+        while task.get("parent_task_id") in flat and task["id"] not in seen:
+            seen.add(task["id"])
+            task = flat[task["parent_task_id"]]
+        return task
+
+    roots: Dict[str, Dict[str, Any]] = {}
+    children: Dict[str, List[Dict[str, Any]]] = {}
+    for t in flat.values():
+        root = root_of(t)
+        if root is t:
+            roots[t["id"]] = t
+        else:
+            children.setdefault(root["id"], []).append(t)
+
+    top = []
+    for root_id, root in roots.items():
+        kids = sorted(children.get(root_id, []), key=lambda t: t["running_time_ms"], reverse=True)
+        top.append({**root, "child_count": len(kids), "children": kids[:MAX_CHILDREN]})
+    top.sort(key=lambda t: t["running_time_ms"], reverse=True)
     return {
         "total": len(flat),
-        "actions": dict(Counter(t["action"] for t in flat).most_common()),
-        "per_node": dict(Counter(t["node"] for t in flat).most_common()),
-        "longest": flat[:TOP_TASKS],
+        "top_level": len(top),
+        "actions": dict(Counter(t["action"] for t in top).most_common()),
+        "per_node": dict(Counter(t["node_name"] for t in top).most_common()),
+        "tasks": top,
     }
+
+
+def task_list(summary: Dict[str, Any], limit: int, action: Optional[str] = None, node: Optional[str] = None) -> Dict[str, Any]:
+    """The `limit` longest running top-level tasks matching the filters (action, node name)."""
+    matching = [t for t in summary["tasks"]
+                if (not action or t["action"] == action) and (not node or t["node_name"] == node)]
+    return {**{k: v for k, v in summary.items() if k != "tasks"},
+            "matching": len(matching), "limit": limit, "tasks": matching[:limit]}
 
 
 class ClusterCollector:

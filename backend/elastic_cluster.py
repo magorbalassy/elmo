@@ -199,8 +199,8 @@ class ElasticCluster:
             format="json", h="index,shard,prirep,state,node,unassigned.reason"))
 
     async def get_tasks(self, timeout: Optional[float] = None) -> Dict[str, Any]:
-        """Running tasks, flat list (_tasks?group_by=none)."""
-        return _body(await self._quick(timeout).tasks.list(group_by="none"))
+        """Running tasks with descriptions, grouped by node (gives the node names too)."""
+        return _body(await self._quick(timeout).tasks.list(detailed=True, group_by="nodes"))
 
     async def get_cluster_settings(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Persistent and transient cluster settings (flat)."""

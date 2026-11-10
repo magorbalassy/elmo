@@ -1,23 +1,15 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { AgGridAngular } from 'ag-grid-angular';
-import {
-  AllCommunityModule, ColDef, GetRowIdParams, ICellRendererParams, ModuleRegistry, ValueFormatterParams,
-  colorSchemeDark, themeMaterial
-} from 'ag-grid-community';
+import { ColDef, GetRowIdParams, ICellRendererParams, ValueFormatterParams } from 'ag-grid-community';
 import { ThemeService } from '../../services/theme';
 import {
   DISK_THRESHOLDS, HEAP_THRESHOLDS, NodeSummary, formatRate, formatUptime, groupInfo, levelColor
 } from '../../shared/nodes';
 import { formatBytes } from '../../shared/poller';
-
-ModuleRegistry.registerModules([AllCommunityModule]);
+import { escapeHtml as escape, gridTheme } from '../../shared/grid';
 
 // RAM is usually high on ES nodes (page cache), so only the bar, no warning colors
 const NO_THRESHOLDS = { warn: 101, danger: 101 };
-
-function escape(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-}
 
 // Percentage with a small bar (heap / RAM / disk)
 function barRenderer(thresholds: { warn: number; danger: number }, text?: (n: NodeSummary) => string) {
@@ -58,14 +50,7 @@ export class NodeTableComponent {
   private themeService = inject(ThemeService);
   nodes = input.required<NodeSummary[]>();
 
-  theme = computed(() => (this.themeService.isDark() ? themeMaterial.withPart(colorSchemeDark) : themeMaterial).withParams({
-    fontFamily: 'Roboto, sans-serif',
-    fontSize: 12,
-    headerFontSize: 12,
-    spacing: 4,
-    rowHeight: 30,
-    headerHeight: 34,
-  }));
+  theme = computed(() => gridTheme(this.themeService.isDark()));
 
   // Most common version: nodes on another version are highlighted (rolling upgrade, forgotten node)
   private mainVersion = computed(() => {

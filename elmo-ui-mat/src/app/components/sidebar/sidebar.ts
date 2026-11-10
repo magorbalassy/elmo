@@ -37,7 +37,8 @@ export class SidebarComponent {
 
   clusterNav: NavItem[] = [
     { label: 'Health', icon: 'monitor_heart', route: 'health' },
-    { label: 'Indexing Pressure', icon: 'speed', route: 'indexing-pressure' }
+    { label: 'Indexing Pressure', icon: 'speed', route: 'indexing-pressure' },
+    { label: 'Tasks', icon: 'pending_actions', route: 'tasks' }
   ];
 
   navigate(item: NavItem): void {

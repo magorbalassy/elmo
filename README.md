@@ -24,6 +24,21 @@ Python backend with several components:
 - a class to authenticate against LDAP servers
 - an API using FastAPI, which will rely on the ELasticCluster class and gets information from Elasticsearch, servers it through an API for an Angular frontend
 
+### Tests and CI
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+ruff check .                                  # lint (pyflakes + basic errors, see ruff.toml)
+pytest                                        # unit tests; API tests are skipped without ES_URL
+ES_URL=http://127.0.0.1:9200 pytest           # + API tests against an Elasticsearch 9 with security disabled
+```
+
+Unit tests (`tests/test_node_summary.py`, `tests/test_collector.py`) need nothing. The API tests (`tests/test_api.py`) run the whole app in a temp directory
+(legacy JSON import, login / password change, clusters, collector, polling, restart) against the Elasticsearch at `ES_URL`.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on pull requests: backend lint and the UI build. The tests are run locally (with an Elasticsearch) before committing / merging.
+
 ### Elastic cluster class
 
 This class takes Elastic cluster connection details and initializes an Elastic client. Provides an interface to query Elastic endpoints. Initially will be able to query health endpoints, node stats, tasks. Will use high and low level API calls.
@@ -155,6 +170,14 @@ The tiles per node contain:
 - swap warning (only when swap is enabled)
 
 The nodes table (AG Grid, sortable, resizable columns, one row per node) has: name (star for the elected master), tier, roles, IP, version (highlighted when it differs from most nodes), CPU % (cores), load 1m, heap / RAM / disk bars (disk with used / total), uptime, index/s, search/s, write queue, write rejections/s, indexing pressure %, indexing pressure rejections/s, old GC per minute and old GC ms/s. Rejections, a write queue, old GCs and pressure over 50% are shown in red.
+
+### Tasks page
+
+Running tasks of the cluster (`GET _tasks?detailed=true`, collected, default every 30s), longest running first:
+- counts per action on top (click to filter), filter by node, search (action, description, task ID), number of tasks shown (50 / 100 / 500 / 1000 longest, remembered in the browser)
+- only top-level tasks in the table; their child tasks (e.g. the shard-level parts of a bulk, also on other nodes) open with the arrow in the first column
+- columns: action, node, running time, start time, cancellable, description (the query, bulk size, reindex source, cut after 2000 characters), task ID
+- a task whose parent already finished counts as top-level; up to 100 child tasks are listed per top-level task
 
 ### Indexing pressure component
 

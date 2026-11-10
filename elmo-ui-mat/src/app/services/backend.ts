@@ -185,6 +185,14 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/pressure`, { params: { refresh } });
   }
 
+  // Top-level tasks, longest running first (with their child tasks); counts cover all top-level tasks
+  getTasks(uuid: string, refresh = false, limit = 100, action?: string, node?: string): Observable<StandardResponse> {
+    const params: Record<string, string | number | boolean> = { refresh, limit };
+    if (action) params['action'] = action;
+    if (node) params['node'] = node;
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/tasks`, { params });
+  }
+
   getPolling(uuid: string): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/polling`);
   }

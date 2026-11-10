@@ -14,7 +14,7 @@ import os
 from typing import Dict, Optional, Tuple
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Depends, Header, Body
+from fastapi import FastAPI, HTTPException, Depends, Header, Body, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -30,7 +30,7 @@ from local_auth import LocalAuth
 from session_store import SessionStore
 from cluster_store import ClusterStore
 from poll_store import PollStore, DEFAULT_INTERVALS
-from collector import ClusterCollector, Sample
+from collector import ClusterCollector, Sample, task_list
 
 # Configure logging
 logging.basicConfig(
@@ -572,9 +572,19 @@ async def get_shards(cluster_uuid: str, refresh: bool = False, current_user: Use
 
 
 @api_router.get("/clusters/{cluster_uuid}/tasks", response_model=StandardResponse)
-async def get_tasks(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
-    """Task counts per action / node and the longest running tasks (collected)."""
-    return await collected(cluster_uuid, "tasks", refresh)
+async def get_tasks(cluster_uuid: str, refresh: bool = False, limit: int = Query(100, ge=1, le=10000),
+                    action: Optional[str] = None, node: Optional[str] = None,
+                    current_user: User = Depends(get_current_user)):
+    """Top-level tasks, longest running first (`limit`, optionally filtered by action / node name), with their
+    child tasks, and counts per action / node over all top-level tasks (collected)."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.get("tasks", force=refresh)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    return sample_response(collector, "tasks", Sample(
+        data=task_list(sample.data, limit, action, node), collected_at=sample.collected_at))
 
 
 @api_router.get("/clusters/{cluster_uuid}/settings", response_model=StandardResponse)

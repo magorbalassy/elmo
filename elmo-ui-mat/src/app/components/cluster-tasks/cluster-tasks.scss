@@ -1,0 +1,135 @@
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+
+  h2 {
+    margin: 0;
+  }
+}
+
+.loading,
+.error-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 50vh;
+  text-align: center;
+}
+
+.error-icon {
+  font-size: 3rem;
+  height: 3rem;
+  width: 3rem;
+  color: var(--mat-sys-error);
+}
+
+.stale-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+  border-radius: 6px;
+  color: var(--mat-sys-on-error-container);
+  background: var(--mat-sys-error-container);
+  font-size: 0.875rem;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.summary {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.action-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.action-chip {
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 16px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.8rem;
+  font-family: monospace;
+  color: var(--mat-sys-on-surface);
+  background: var(--mat-sys-surface-container);
+  cursor: pointer;
+
+  .count {
+    font-family: Roboto, sans-serif;
+    font-weight: 600;
+    margin-left: 0.3rem;
+  }
+
+  &.selected {
+    border-color: var(--mat-sys-primary);
+    box-shadow: 0 0 0 1px var(--mat-sys-primary);
+    background: var(--mat-sys-primary-container);
+  }
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+
+  .search {
+    width: 20rem;
+  }
+
+  .node-select {
+    width: 14rem;
+  }
+
+  .limit-select {
+    width: 9rem;
+  }
+}
+
+.grid {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 320px);
+  min-height: 400px;
+}
+
+// Cells rendered as HTML strings by AG Grid
+::ng-deep app-cluster-tasks {
+  .mono {
+    font-family: monospace;
+  }
+
+  .expander {
+    cursor: pointer;
+    color: var(--mat-sys-primary);
+    font-weight: 500;
+    user-select: none;
+  }
+
+  .child-row {
+    padding-left: 24px !important;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+@media (max-width: 600px) {
+  .toolbar .search,
+  .toolbar .node-select {
+    width: 100%;
+  }
+}
