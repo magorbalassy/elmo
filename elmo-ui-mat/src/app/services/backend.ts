@@ -58,6 +58,10 @@ export interface ClusterSettings {
   has_client_key: boolean;
 }
 
+// Collector polling interval per data type, seconds (0 = manual refresh only)
+export type PollDataType = 'nodes' | 'pressure' | 'health' | 'shards' | 'tasks' | 'settings';
+export type PollIntervals = Record<PollDataType, number>;
+
 // Auth header and 401 handling are done in auth/auth-interceptor.ts
 @Injectable({
   providedIn: 'root'
@@ -172,13 +176,20 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/health`);
   }
 
-  getNodesSummary(uuid: string): Observable<StandardResponse> {
-    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/summary`);
+  // Collected data: `refresh` (refresh button) asks for a new sample instead of the cached one
+  getNodesSummary(uuid: string, refresh = false): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/summary`, { params: { refresh } });
   }
 
-  getClusterIndexingPressure(uuid: string): Observable<StandardResponse> {
-    return this.http.get<StandardResponse>(
-      `${this.baseUrl}/clusters/${uuid}/nodes/stats?metric=indexing_pressure,jvm`
-    );
+  getNodesPressure(uuid: string, refresh = false): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/pressure`, { params: { refresh } });
+  }
+
+  getPolling(uuid: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/polling`);
+  }
+
+  setPolling(uuid: string, intervals: Partial<PollIntervals>): Observable<StandardResponse> {
+    return this.http.put<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/polling`, intervals);
   }
 }

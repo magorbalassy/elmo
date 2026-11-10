@@ -1,0 +1,66 @@
+:host {
+  display: block;
+}
+
+.grid {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 300px);
+  min-height: 400px;
+}
+
+// Cells are rendered as HTML strings by AG Grid: styles must reach into the grid
+::ng-deep app-node-table {
+  .mono {
+    font-family: monospace;
+  }
+
+  .master {
+    color: #f9a825;
+    margin-right: 4px;
+  }
+
+  .tier {
+    display: inline-block;
+    padding: 0 8px;
+    line-height: 18px;
+    border: 1px solid;
+    border-radius: 9px;
+    color: #212121;
+    font-size: 11px;
+  }
+
+  .cell-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+  }
+
+  .bar {
+    flex: 0 0 50px;
+    height: 8px;
+    border-radius: 4px;
+    background: rgba(128, 128, 128, 0.25);
+    overflow: hidden;
+  }
+
+  .fill {
+    height: 100%;
+  }
+
+  .cell-value {
+    min-width: 32px;
+    text-align: right;
+  }
+
+  .cell-sub {
+    color: var(--mat-sys-on-surface-variant);
+    white-space: nowrap;
+  }
+
+  .cell-warn {
+    color: var(--mat-sys-error);
+    font-weight: 500;
+  }
+}

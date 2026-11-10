@@ -1,6 +1,6 @@
-import { Component, effect, signal, inject } from '@angular/core';
+import { Component, signal, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
+import { catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -11,7 +11,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
-import { loadSetting, pollTicks, saveSetting } from '../../shared/poller';
+import { ClusterPolling } from '../../shared/poller';
 
 interface NodePressureStats {
   name: string;
@@ -49,9 +49,8 @@ export class ClusterIndexingPressureComponent {
   private route = inject(ActivatedRoute);
   private backend = inject(BackendService);
 
-  private manual$ = new Subject<void>();
-
-  refresh = signal<number>(loadSetting('refresh.pressure', 30));
+  polling = new ClusterPolling(this.backend, 'pressure', 10);
+  uuid = signal('');
   loading = signal(true);
   fetching = signal(false);
   error = signal('');
@@ -59,22 +58,21 @@ export class ClusterIndexingPressureComponent {
   nodes = signal<NodePressureStats[]>([]);
 
   constructor() {
-    effect(() => saveSetting('refresh.pressure', this.refresh()));
-    const ticks$ = pollTicks(this.refresh, this.manual$);
-
     this.route.paramMap.pipe(
       map(p => p.get('uuid') || ''),
       distinctUntilChanged(),
-      tap(() => {
+      tap(uuid => {
+        this.uuid.set(uuid);
+        this.polling.reset();
         this.loading.set(true);
         this.nodes.set([]);
         this.error.set('');
         this.lastUpdated.set(null);
       }),
-      switchMap(uuid => ticks$.pipe(
-        exhaustMap(() => {
+      switchMap(uuid => this.polling.ticks$.pipe(
+        exhaustMap(manual => {
           this.fetching.set(true);
-          return this.backend.getClusterIndexingPressure(uuid).pipe(
+          return this.backend.getNodesPressure(uuid, manual).pipe(
             catchError(() => of({ success: false, error: 'Failed to load indexing pressure stats' } as StandardResponse))
           );
         })
@@ -84,8 +82,9 @@ export class ClusterIndexingPressureComponent {
       this.loading.set(false);
       this.fetching.set(false);
       if (response.success && response.data?.nodes) {
+        this.polling.sync(response.data.poll_interval);
         this.processNodes(response.data.nodes);
-        this.lastUpdated.set(new Date());
+        this.lastUpdated.set(new Date(response.data.collected_at * 1000));
         this.error.set('');
       } else {
         this.error.set(response.error || 'No data available');
@@ -94,7 +93,7 @@ export class ClusterIndexingPressureComponent {
   }
 
   refreshNow(): void {
-    this.manual$.next();
+    this.polling.refreshNow();
   }
 
   private processNodes(rawNodes: any) {

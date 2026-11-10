@@ -19,7 +19,8 @@ import { REFRESH_OPTIONS } from '../../shared/poller';
           {{ stale() ? 'Outdated:' : 'Updated' }} {{ lastUpdated() | date:'HH:mm:ss' }}
         </span>
       }
-      <mat-select class="rate" [value]="refresh()" (valueChange)="refresh.set($event)">
+      <mat-select class="rate" [value]="refresh()" (valueChange)="refresh.set($event)"
+                  matTooltip="Polling interval of this cluster, shared with all users. Manual: pauses only this tab.">
         @for (o of options; track o.value) {
           <mat-option [value]="o.value">{{ o.label }}</mat-option>
         }

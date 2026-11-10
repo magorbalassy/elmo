@@ -17,44 +17,47 @@ live node tiles, performance metrics, ingest stats, indexing pressure, tasks, sh
 | ES versions | 9 first, then 8. 7 maybe later. |
 | Auth | LDAP + local break-glass admin. Roles: `viewer`, `admin`. |
 | Deployment | Standalone Docker and Kubernetes (Helm chart). |
-| Data collection | Own collector in the backend: polls ES, transforms/aggregates, pushes to the UI. No external exporter required. |
+| Data collection | Own collector in the backend: polls ES while someone views the data, one shared sample per interval, transforms/aggregates. UI polls the backend. No external exporter required. |
 | History | Not decided yet (see Open questions). |
 
 ## Current state
 
 - Backend (FastAPI, async ES 9 client, SQLite): local + LDAP login with `viewer` / `admin` roles, encrypted cluster credentials,
   add/edit/delete/test clusters (basic auth, API key, CA, mTLS), instant clusters list + per-cluster status,
-  node summary for the tiles, endpoints for info, health, `_nodes/stats`, `_nodes/jvm`.
-- Material UI: login, change password, clusters page (add/edit form), cluster page (health bar, node tiles per tier with filters, auto refresh), indexing pressure page (auto refresh).
+  collector (UI-driven, shared samples, rates from counter deltas, polling interval per cluster and data type in the DB),
+  endpoints for node summary, indexing pressure, health, shards, tasks, settings, polling.
+- Material UI: login, change password, clusters page (add/edit form with polling intervals), cluster page (health bar with totals, node tiles per tier,
+  nodes table with AG Grid, filters, auto refresh), indexing pressure page (auto refresh).
 
 ## Architecture: the collector
 
-One async loop per cluster in the backend. Each poll group has its own interval, configurable globally and per cluster.
+The UI drives the collector: a data type of a cluster is fetched only when someone asks for it and the cached sample is
+older than its interval. Nobody looking (hidden tabs do not poll) = no polling. All viewers share one sample.
+Interval per cluster and data type, stored in the DB: set by admins in the cluster dialog, changeable by any user with the
+refresh selector of a page (applies to everyone).
 
-| Poll group | Default | ES calls (trimmed with `filter_path`) |
+| Data type | Default | ES calls (trimmed with `filter_path`) |
 |---|---|---|
-| Node stats | 10s | `_nodes/stats/os,jvm,fs,thread_pool,breaker,indices` |
-| Indexing pressure | 10s | `_nodes/stats/indexing_pressure` |
-| Cluster health | 30s | `_cluster/health`, `_health_report` |
-| Shards / tasks | 30s | `_cat/shards` summary, `_tasks` |
-| Node info | on connect + on change | `_nodes` (roles, tier, version, IP, heap max, compressed oops) |
-| Cluster settings | on connect + manual refresh | `_cluster/settings` |
+| Node stats | 10s | `_nodes/stats/os,jvm,fs,indices,thread_pool,indexing_pressure`, `_cat/master` |
+| Indexing pressure | 10s | `_nodes/stats/indexing_pressure,jvm` |
+| Cluster health | 30s | `_cluster/health` |
+| Shards | 30s | `_cat/shards` summary |
+| Tasks | 30s | `_tasks` summary |
+| Cluster settings | manual | `_cluster/settings` |
+| Node info | on change | `_nodes/os,jvm` (version, cores, compressed oops) |
 
-Node info is static: it is fetched once, and again only when the set of node IDs in the node stats response changes
-(node joined/left/restarted) or on manual refresh.
+Node info is static: it is fetched once, and again only when the set of node IDs in the node stats response changes.
 
 What the backend prepares, so the UI only renders:
-- rates from counter deltas: indexing/s, search/s, rejections/s (indexing pressure + thread pools), GC time
-- percentages: heap, disk, CPU, indexing pressure saturation (`all_in_bytes / limit_in_bytes`)
-- indexing pressure split: coordinating / primary / replica
-- per-tier and per-cluster aggregates
-- flags: swap enabled, compressed oops off, disk near watermark, heap > 85%, rejections > 0
-- a short in-memory buffer (~30 min) for sparklines
+- [x] rates from counter deltas: indexing/s, search/s, rejections/s (indexing pressure + thread pools), old GC count and time
+- [x] percentages: heap, disk, CPU, indexing pressure saturation (`all_in_bytes / limit_in_bytes`)
+- [ ] indexing pressure split: coordinating / primary / replica (still computed in the UI)
+- [x] per-cluster aggregates; [ ] per-tier aggregates
+- [x] flags: swap enabled, compressed oops off; [ ] disk near watermark, heap > 85%, rejections > 0
+- [ ] a short in-memory buffer (~30 min) for sparklines
+- [ ] `_health_report`, breakers
 
-Load control:
-- light polling (health, node count) for every cluster → fleet overview
-- detailed polling only while someone views that cluster; one poll shared by all viewers
-- data pushed to browsers via SSE
+SSE (server push) was dropped: with shared samples in the backend, UI polling costs Elasticsearch nothing extra.
 
 Version-specific response parsing lives in a small per-version adapter (9 first, 8/7 later).
 
@@ -63,7 +66,7 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 ### Phase 0 — Foundation
 - [x] Commit the `elmo-ui-mat` move; point `Dockerfile`, `dev/docker-compose.dev.yml`, `dev/dev-start.sh` to it
 - [x] Port node tiles, refresh rate, tiered/list view, swap + compressed oops status from `elmo-ui`; quick timeout (no retries) on the health / indexing pressure pages; name/IP + tier filter
-- [ ] Retire `elmo-ui` (PrimeNG) after the node tiles are ported
+- [x] Retire `elmo-ui` (PrimeNG) after the node tiles are ported
 - [x] Backend: elasticsearch-py 9 client, `AsyncElasticsearch`, drop the `requests` version detection
 - [x] Storage: SQLite for users, clusters, sessions (replaces JSON files); keep the storage layer swappable
 - [x] Encrypt cluster credentials (key from `ELMO_SECRET_KEY`); bcrypt for local passwords
@@ -76,10 +79,11 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 - [ ] pytest for backend, CI on push (lint, test, build)
 
 ### Phase 1 — Observe (read-only)
-- [ ] Collector with configurable intervals + SSE
+- [x] Collector with configurable intervals (per cluster and data type)
 - [ ] Fleet overview: all clusters, health, version, node count, key alerts
 - [ ] Node tiles (default, tiered by data tier, colored per tier) with filter by role/tier and name search
-- [ ] Nodes table view (AG Grid) for sorting by heap, disk, CPU, rates
+- [x] Nodes table view (AG Grid) for sorting by heap, disk, CPU, rates
+- [ ] Nodes table: choose / reorder columns (remembered), node click → drawer (hot threads, tasks, thread pools)
 - [ ] Indexing pressure view: saturation, coordinating/primary/replica split, rejection rate, heap context
 - [ ] Thread pools (write/search queues, rejections), circuit breakers
 - [ ] Shards: unassigned + reasons (allocation explain), relocations/recoveries

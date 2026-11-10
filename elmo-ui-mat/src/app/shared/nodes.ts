@@ -22,6 +22,53 @@ export interface NodeSummary {
   swap_total?: number;
   swap_used?: number;
   compressed_oops?: boolean | null;
+  version?: string;
+  uptime_ms?: number;
+  cpu_cores?: number;
+  write_queue?: number;
+  search_queue?: number;
+  pressure_percent?: number;
+  // Per second since the previous sample (null on the first sample / after a restart)
+  index_rate?: number | null;
+  search_rate?: number | null;
+  write_rejected_rate?: number | null;
+  search_rejected_rate?: number | null;
+  pressure_rejected_rate?: number | null;
+  gc_old_rate?: number | null;
+  gc_old_time_rate?: number | null;  // ms spent in old GC per second
+}
+
+// Cluster-wide sums (CPU: average over the nodes)
+export interface ClusterTotals {
+  cpu_percent?: number | null;
+  heap_used?: number | null;
+  heap_max?: number | null;
+  heap_percent?: number | null;
+  mem_used?: number | null;
+  mem_total?: number | null;
+  mem_percent?: number | null;
+  disk_used?: number | null;
+  disk_total?: number | null;
+  disk_percent?: number | null;
+  index_rate?: number | null;
+  search_rate?: number | null;
+}
+
+// Rates: "-" when unknown, no decimals from 100/s, 1 decimal from 1/s, 2 below
+export function formatRate(value?: number | null): string {
+  if (value === null || value === undefined) return '-';
+  if (value === 0) return '0';
+  if (value >= 100) return Math.round(value).toLocaleString();
+  return value >= 1 ? value.toFixed(1) : value.toFixed(2);
+}
+
+export function formatUptime(ms?: number | null): string {
+  if (ms === null || ms === undefined) return '-';
+  const minutes = Math.floor(ms / 60000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 }
 
 export type NodeGroup = 'hot' | 'warm' | 'cold' | 'frozen' | 'content' | 'master' | 'ml' | 'coordinating';

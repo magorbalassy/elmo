@@ -14,7 +14,7 @@ import os
 from typing import Dict, Optional, Tuple
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import FastAPI, HTTPException, Depends, Header, Body
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,6 +29,8 @@ from database import init_db
 from local_auth import LocalAuth
 from session_store import SessionStore
 from cluster_store import ClusterStore
+from poll_store import PollStore, DEFAULT_INTERVALS
+from collector import ClusterCollector, Sample
 
 # Configure logging
 logging.basicConfig(
@@ -41,9 +43,8 @@ logger = logging.getLogger(__name__)
 LIST_HEALTH_TIMEOUT = 5
 # Connection test when adding/editing a cluster
 CONNECT_TEST_TIMEOUT = 10
-# Polled detail pages (node tiles, indexing pressure): single attempt, no retries
+# Raw node stats (not collected): single attempt, no retries
 NODES_TIMEOUT = 10
-HEALTH_TIMEOUT = 5
 
 # --- Global State ---
 init_db()  # create/upgrade schema before the stores are used
@@ -51,6 +52,8 @@ active_clusters: Dict[str, ElasticCluster] = {}
 local_auth = LocalAuth()
 session_store = SessionStore()
 cluster_store = ClusterStore()
+poll_store = PollStore()
+collectors: Dict[str, ClusterCollector] = {}
 ldap_auth = LDAPAuthenticator(LDAP) if LDAP else None
 if ldap_auth:
     logger.info(f"LDAP authentication enabled: {LDAP.url}")
@@ -209,6 +212,37 @@ async def connect_new(config: ClusterConfig) -> ElasticCluster:
     except Exception:
         await cluster.close()
         raise
+
+
+def get_collector(cluster_uuid: str) -> Optional[ClusterCollector]:
+    """Collector of an active cluster; a new one when the cluster client was replaced (edit)."""
+    cluster = active_clusters.get(cluster_uuid)
+    if not cluster:
+        collectors.pop(cluster_uuid, None)
+        return None
+    collector = collectors.get(cluster_uuid)
+    if not collector or collector.cluster is not cluster:
+        collector = ClusterCollector(cluster, lambda: poll_store.get(cluster_uuid))
+        collectors[cluster_uuid] = collector
+    return collector
+
+
+def sample_response(collector: ClusterCollector, data_type: str, sample: Sample) -> StandardResponse:
+    """Collected data + its polling interval (the UI follows it) + collection time."""
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    return StandardResponse(success=True, data={
+        **sample.data,
+        "poll_interval": collector.interval(data_type),
+        "collected_at": sample.collected_at,
+    })
+
+
+async def collected(cluster_uuid: str, data_type: str, refresh: bool) -> StandardResponse:
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    return sample_response(collector, data_type, await collector.get(data_type, force=refresh))
 
 
 # --- Lifecycle ---
@@ -511,20 +545,64 @@ async def get_nodes_stats(
 
 
 @api_router.get("/clusters/{cluster_uuid}/nodes/summary", response_model=StandardResponse)
-async def get_nodes_summary(cluster_uuid: str, current_user: User = Depends(get_current_user)):
-    """Cluster health + compact per-node summary for the node tiles (polled by the UI)."""
-    if cluster_uuid not in active_clusters:
+async def get_nodes_summary(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
+    """Compact per-node summary + rates + totals for the node tiles / table, with cluster health (collected)."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
         return StandardResponse(success=False, error="Cluster not found")
+    nodes, health = await asyncio.gather(collector.get("nodes", refresh), collector.get("health", refresh))
+    if health.error:
+        return StandardResponse(success=False, error=health.error)
+    response = sample_response(collector, "nodes", nodes)
+    if response.success:
+        response.data["health"] = health.data
+    return response
 
+
+@api_router.get("/clusters/{cluster_uuid}/nodes/pressure", response_model=StandardResponse)
+async def get_nodes_pressure(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
+    """Indexing pressure + heap per node (collected)."""
+    return await collected(cluster_uuid, "pressure", refresh)
+
+
+@api_router.get("/clusters/{cluster_uuid}/shards", response_model=StandardResponse)
+async def get_shards(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
+    """Shard counts per state / node and the shards that are not started (collected)."""
+    return await collected(cluster_uuid, "shards", refresh)
+
+
+@api_router.get("/clusters/{cluster_uuid}/tasks", response_model=StandardResponse)
+async def get_tasks(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
+    """Task counts per action / node and the longest running tasks (collected)."""
+    return await collected(cluster_uuid, "tasks", refresh)
+
+
+@api_router.get("/clusters/{cluster_uuid}/settings", response_model=StandardResponse)
+async def get_settings(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
+    """Persistent / transient cluster settings (collected)."""
+    return await collected(cluster_uuid, "settings", refresh)
+
+
+@api_router.get("/clusters/{cluster_uuid}/polling", response_model=StandardResponse)
+async def get_polling(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """Polling interval per data type (seconds, 0 = manual refresh only) and the defaults."""
+    if not cluster_store.get(cluster_uuid):
+        return StandardResponse(success=False, error="Cluster not found")
+    return StandardResponse(success=True, data={"intervals": poll_store.get(cluster_uuid), "defaults": DEFAULT_INTERVALS})
+
+
+@api_router.put("/clusters/{cluster_uuid}/polling", response_model=StandardResponse)
+async def set_polling(cluster_uuid: str, values: Dict[str, int] = Body(...),
+                      current_user: User = Depends(get_current_user)):
+    """Change polling intervals of a cluster (any user; applies to everyone viewing it)."""
+    if not cluster_store.get(cluster_uuid):
+        return StandardResponse(success=False, error="Cluster not found")
     try:
-        cluster = active_clusters[cluster_uuid]
-        health, summary = await asyncio.gather(
-            cluster.health(timeout=HEALTH_TIMEOUT), cluster.get_nodes_summary(timeout=NODES_TIMEOUT)
-        )
-        return StandardResponse(success=True, data={**summary, "health": health})
-    except Exception as e:
-        logger.error(f"Failed to get nodes summary for {cluster_uuid}: {e}")
-        return StandardResponse(success=False, error=str(e) or type(e).__name__)
+        intervals = poll_store.set(cluster_uuid, values)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    logger.info(f"User {current_user.username} changed polling of {cluster_uuid}: {values}")
+    return StandardResponse(success=True, data={"intervals": intervals, "defaults": DEFAULT_INTERVALS})
 
 
 @api_router.get("/clusters/{cluster_uuid}/nodes/jvm", response_model=StandardResponse)
@@ -543,18 +621,10 @@ async def get_nodes_jvm(cluster_uuid: str, current_user: User = Depends(get_curr
 
 
 @api_router.get("/clusters/{cluster_uuid}/health", response_model=StandardResponse)
-async def get_cluster_health_endpoint(cluster_uuid: str, current_user: User = Depends(get_current_user)):
-    """Get cluster health from _cluster/health."""
-    if cluster_uuid not in active_clusters:
-        return StandardResponse(success=False, error="Cluster not found")
-
-    try:
-        cluster = active_clusters[cluster_uuid]
-        health = await cluster.health(timeout=HEALTH_TIMEOUT)
-        return StandardResponse(success=True, data=health)
-    except Exception as e:
-        logger.error(f"Failed to get health for {cluster_uuid}: {e}")
-        return StandardResponse(success=False, error=str(e))
+async def get_cluster_health_endpoint(cluster_uuid: str, refresh: bool = False,
+                                      current_user: User = Depends(get_current_user)):
+    """Cluster health from _cluster/health (collected)."""
+    return await collected(cluster_uuid, "health", refresh)
 
 
 @api_router.delete("/clusters/{cluster_uuid}", response_model=StandardResponse)
@@ -564,9 +634,11 @@ async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends
         return StandardResponse(success=False, error="Cluster not found")
 
     cluster = active_clusters.pop(cluster_uuid)
+    collectors.pop(cluster_uuid, None)
     await cluster.close()
 
     cluster_store.delete(cluster_uuid)
+    poll_store.delete(cluster_uuid)
 
     logger.info(f"User {current_user.username} deleted cluster {cluster_uuid}")
     return StandardResponse(success=True, message="Cluster removed")

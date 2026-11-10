@@ -120,6 +120,21 @@
         </div>
       }
 
+      <div class="section-title">Polling</div>
+      <div class="hint">How often Elmo asks the cluster while someone views the data (shared by all users, also changeable on the pages). Longer for heavy clusters.</div>
+      <div class="polling-grid">
+        @for (t of pollTypes; track t.id) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{ t.label }}</mat-label>
+            <mat-select [(ngModel)]="intervals[t.id]">
+              @for (o of pollOptions; track o.value) {
+                <mat-option [value]="o.value">{{ o.value === 0 ? 'Manual refresh only' : o.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+      </div>
+
       @if (testResult()) {
         <div class="success"><mat-icon>check_circle</mat-icon> {{ testResult() }}</div>
       }

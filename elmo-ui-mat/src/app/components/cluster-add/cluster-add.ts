@@ -10,7 +10,10 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { BackendService, ClusterAuthType, ClusterRequest, ClusterSettings } from '../../services/backend';
+import { MatSelectModule } from '@angular/material/select';
+import { of, switchMap } from 'rxjs';
+import { BackendService, ClusterAuthType, ClusterRequest, ClusterSettings, PollDataType, PollIntervals, StandardResponse } from '../../services/backend';
+import { REFRESH_OPTIONS } from '../../shared/poller';
 
 // Dialog data: no data = add, { cluster_uuid } = edit
 export interface ClusterFormData {
@@ -33,7 +36,8 @@ type PemField = 'ca_cert' | 'client_cert' | 'client_key';
     MatSlideToggleModule,
     MatIconModule,
     MatTooltipModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
+    MatSelectModule
   ],
   templateUrl: './cluster-add.html',
   styleUrl: './cluster-add.scss'
@@ -57,6 +61,19 @@ export class ClusterAddComponent {
   clientCert = '';
   clientKey = '';
 
+  readonly pollOptions = REFRESH_OPTIONS;
+  readonly pollTypes: { id: PollDataType; label: string }[] = [
+    { id: 'nodes', label: 'Node stats' },
+    { id: 'pressure', label: 'Indexing pressure' },
+    { id: 'health', label: 'Cluster health' },
+    { id: 'shards', label: 'Shards' },
+    { id: 'tasks', label: 'Tasks' },
+    { id: 'settings', label: 'Cluster settings' },
+  ];
+  // Defaults until loaded (same as backend/poll_store.py)
+  intervals: PollIntervals = { nodes: 10, pressure: 10, health: 30, shards: 30, tasks: 30, settings: 0 };
+  private loadedIntervals: PollIntervals | null = null;
+
   // Edit mode: secrets stored in the backend (never sent to the UI)
   stored = signal<ClusterSettings | null>(null);
 
@@ -68,6 +85,15 @@ export class ClusterAddComponent {
 
   constructor() {
     if (this.uuid) {
+      this.backend.getPolling(this.uuid).subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.intervals = { ...res.data.intervals };
+            this.loadedIntervals = { ...res.data.intervals };
+          }
+        },
+        error: () => {}
+      });
       this.backend.getClusterSettings(this.uuid).subscribe({
         next: (res) => {
           this.loadingSettings.set(false);
@@ -172,6 +198,13 @@ export class ClusterAddComponent {
     });
   }
 
+  private changedIntervals(): Partial<PollIntervals> {
+    const base = this.loadedIntervals ?? { nodes: 10, pressure: 10, health: 30, shards: 30, tasks: 30, settings: 0 };
+    return Object.fromEntries(this.pollTypes
+      .filter(t => this.intervals[t.id] !== base[t.id])
+      .map(t => [t.id, this.intervals[t.id]]));
+  }
+
   cancel(): void {
     this.dialogRef.close(false);
   }
@@ -185,7 +218,17 @@ export class ClusterAddComponent {
       ? this.backend.updateCluster(this.uuid, this.request())
       : this.backend.addCluster(this.request());
 
-    call.subscribe({
+    // Polling intervals are saved after the connection settings (new cluster: needs its uuid)
+    call.pipe(
+      switchMap(response => {
+        const uuid = this.uuid || response.data?.cluster_uuid;
+        const changed = this.changedIntervals();
+        if (!response.success || !uuid || !Object.keys(changed).length) return of(response);
+        return this.backend.setPolling(uuid, changed).pipe(
+          switchMap(res => of(res.success ? response : { success: false, error: `Cluster saved, but polling not: ${res.error}` } as StandardResponse))
+        );
+      })
+    ).subscribe({
       next: (response) => {
         this.loading.set(false);
         if (response.success) {

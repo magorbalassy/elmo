@@ -5,7 +5,7 @@ For now it is read-only: a task viewer (no actions on tasks yet), and maybe we c
 Planned items are marked with *(planned)*, see [ROADMAP.md](ROADMAP.md) for the plan and order.  
 Display perf metrics, ingest stats, indexing pressure, system metrics, jvm stats etc. We could have some system metrics overview as well like this: https://github.com/acidvegas/elastop
 The backend and frontend will be containerized.
-Metrics are collected by our own collector in the backend, which polls Elasticsearch and prepares (parses/transforms/aggregates) the data for the visualizations *(planned)*. [elasticsearch_exporter](https://github.com/prometheus-community/elasticsearch_exporter) stays an option.
+Metrics are collected by our own collector in the backend, which polls Elasticsearch and prepares (parses/transforms/aggregates) the data for the visualizations (see "Collector" below). [elasticsearch_exporter](https://github.com/prometheus-community/elasticsearch_exporter) stays an option.
 The UI could be similar to ECE , where we can check / manage several clusters.
 Discovery and management for Elastic clusters on Kubernetes (ECK) as well - to be kinda like a UI for those.
 
@@ -53,6 +53,19 @@ The responses of this API have a standard format, defined by a model.
 Admins can add, edit and delete Elasticsearch clusters. The connection is tested before saving (there is also a separate "Test connection" button). Edit is for connection changes of the same cluster (URL, credentials, certificates, name): the new settings must reach the same cluster (same cluster UUID), a different cluster has to be added as a new one.  
 The credentials (password, API key, client key) are stored encrypted using an application encryption key, which is defined with an environment variable. They are never sent back to the UI: on edit, an empty secret field keeps the stored value.  
 The clusters are not contacted at startup. The clusters list comes from the stored config (instant), the status of each cluster is loaded separately after login, so an unreachable cluster only delays its own card (at most 5s, no retries).  
+
+#### Collector
+
+The pages do not query Elasticsearch directly: the collector (`backend/collector.py`) fetches the data and keeps the last sample per cluster and data type.
+- The UI drives it: a data type of a cluster is fetched only while someone views it, at most once per polling interval. Nobody looking (or only hidden browser tabs) = no polling.
+- Several viewers of the same cluster share one sample, so the load on Elasticsearch does not grow with the number of users. Requests arriving together share one fetch.
+- Polling interval per cluster and data type (stored in the database, missing = default): node stats 10s, indexing pressure 10s, health 30s, shards 30s, tasks 30s, cluster settings 0 (= fetched once, then only on manual refresh). Admins set them in the cluster dialog, any user can change them with the refresh selector of a page; the change applies to everyone, the pages follow the interval returned with each response.
+- The refresh button asks for a new sample (unless the current one is younger than 1s).
+- Errors are cached for the interval too, so an unreachable cluster is not asked again by every viewer. Each fetch is a single attempt (no retries), at most 10s.
+- Rates (index/s, search/s, rejections/s, old GC) are computed from the previous node stats sample, using the timestamps reported by Elasticsearch. The first sample, a new node or a restarted node (counter went down) show "-" until the next sample.
+- One backend replica only: with several replicas each one would poll Elasticsearch on its own.
+
+Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure`, `/health`, `/shards` (counts per state / node, shards not started), `/tasks` (counts per action / node, the 100 longest running), `/settings`, and `GET/PUT /polling` for the intervals.
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -106,22 +119,20 @@ The home page when opening the app and authenticated, contains cards with the ad
 
 ### Cluster health page
 
-Cluster health on top, node tiles below. The page is refreshed automatically (5s / 10s / 30s / 60s / paused, default 10s), polling pauses while the browser tab is hidden. If a refresh fails, the last data stays visible with an "update failed" note. Refresh rate and view are remembered in the browser.
+Cluster health on top, nodes below (tiles or table). The page is refreshed automatically with the cluster's node stats interval (5s / 10s / 30s / 1m / 2m / 5m, shared by all users, see "Collector"); "Manual" pauses only the current tab. Polling pauses while the browser tab is hidden. If a refresh fails, the last data stays visible with an "update failed" note. The view is remembered in the browser.
 
 The data comes from one backend endpoint (`GET /api/clusters/{uuid}/nodes/summary`), which prepares a compact summary per node (the UI only renders):
 - health data from `GET _cluster/health`
-- node data from `GET _nodes/stats/os,jvm,fs` (trimmed with `filter_path`), elected master from `GET _cat/master`
-- JVM compressed pointers information from `GET _nodes/jvm`, the value of the `using_compressed_ordinary_object_pointers` field. Static: fetched once, again only when the set of nodes changes.
+- node data from `GET _nodes/stats/os,jvm,fs,indices,thread_pool,indexing_pressure` (indices only `indexing,search`, trimmed with `filter_path`), elected master from `GET _cat/master`
+- version, CPU cores and compressed pointers (`using_compressed_ordinary_object_pointers`) from `GET _nodes/os,jvm`. Static: fetched once, again only when the set of nodes changes.
 
-Timeouts: single attempt (no retries), 10s for node data, 5s for health.
-
-Health bar: status, nodes (data nodes), shards (primary / total), unassigned and relocating/initializing shards (only when > 0), and two cluster-wide flags (green: all nodes OK, yellow: some nodes, red: all nodes, tooltip lists the nodes):
+Health bar: status, nodes (data nodes), shards (primary / total), unassigned and relocating/initializing shards (only when > 0), cluster totals (CPU average, heap, RAM, disk, index/s, search/s), and two cluster-wide flags (green: all nodes OK, yellow: some nodes, red: all nodes, tooltip lists the nodes):
 - compressed oops on
 - swap off
 
 The detailed health cards are in a collapsible "Health details" section.
 
-The node tiles are shown in a section per tier by default, or all-in-one (one grid sorted by name), switched with an icon.  
+The nodes are shown as tiles in a section per tier (default), as tiles in one grid sorted by name, or as a table, switched with an icon.  
 Nodes can be filtered by name / IP and by tier (chips with node counts).
 
 Tier of a node: the hottest data tier role (hot > warm > cold > frozen); nodes with only `data` / `data_content` are in the content group; nodes without data role are master, ML or coordinating/ingest.
@@ -142,6 +153,8 @@ The tiles per node contain:
 - disk usage bar (orange > 85%, red > 90%, the ES default watermarks) and used / free in GB
 - memory used / total
 - swap warning (only when swap is enabled)
+
+The nodes table (AG Grid, sortable, resizable columns, one row per node) has: name (star for the elected master), tier, roles, IP, version (highlighted when it differs from most nodes), CPU % (cores), load 1m, heap / RAM / disk bars (disk with used / total), uptime, index/s, search/s, write queue, write rejections/s, indexing pressure %, indexing pressure rejections/s, old GC per minute and old GC ms/s. Rejections, a write queue, old GCs and pressure over 50% are shown in red.
 
 ### Indexing pressure component
 

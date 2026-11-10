@@ -2,7 +2,8 @@
   <div class="page-header">
     <h2>Indexing Pressure</h2>
     <app-refresh-control
-      [(refresh)]="refresh"
+      [refresh]="polling.refresh()"
+      (refreshChange)="polling.select(uuid(), $event)"
       [lastUpdated]="lastUpdated()"
       [stale]="!!error() && nodes().length > 0"
       [loading]="fetching()"

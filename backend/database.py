@@ -61,6 +61,15 @@ MIGRATIONS = [
     ALTER TABLE clusters ADD COLUMN client_cert TEXT;
     ALTER TABLE clusters ADD COLUMN client_key TEXT;
     """,
+    # 4: collector polling interval per cluster and data type (missing rows = defaults)
+    """
+    CREATE TABLE poll_intervals (
+        cluster_uuid TEXT NOT NULL,
+        data_type    TEXT NOT NULL,
+        seconds      INTEGER NOT NULL,
+        PRIMARY KEY (cluster_uuid, data_type)
+    );
+    """,
 ]
 
 

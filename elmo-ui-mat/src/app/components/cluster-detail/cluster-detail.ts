@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
+import { catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
@@ -18,17 +18,21 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { NodeTileComponent } from '../node-tile/node-tile';
-import { loadSetting, pollTicks, saveSetting } from '../../shared/poller';
-import { NODE_GROUPS, NodeGroup, NodeSummary, flagColor } from '../../shared/nodes';
+import { NodeTableComponent } from '../node-table/node-table';
+import { ClusterPolling, formatBytes, loadSetting, saveSetting } from '../../shared/poller';
+import { ClusterTotals, NODE_GROUPS, NodeGroup, NodeSummary, flagColor, formatRate } from '../../shared/nodes';
 
 interface NodesSummary {
   cluster_name: string;
   health: any;
   nodes: NodeSummary[];
+  totals: ClusterTotals;
+  poll_interval: number;
+  collected_at: number;
   flags: { swap_on: string[]; compressed_oops_off: string[]; compressed_oops_unknown: string[] };
 }
 
-type ViewMode = 'tiered' | 'all';
+type ViewMode = 'tiered' | 'all' | 'table';
 
 @Component({
   selector: 'app-cluster-detail',
@@ -48,7 +52,8 @@ type ViewMode = 'tiered' | 'all';
     MatProgressBarModule,
     MatProgressSpinnerModule,
     RefreshControlComponent,
-    NodeTileComponent
+    NodeTileComponent,
+    NodeTableComponent
   ],
   templateUrl: './cluster-detail.html',
   styleUrl: './cluster-detail.scss'
@@ -56,10 +61,11 @@ type ViewMode = 'tiered' | 'all';
 export class ClusterDetailComponent {
   private backend = inject(BackendService);
   private route = inject(ActivatedRoute);
-  private manual$ = new Subject<void>();
+  // Polling interval of the cluster's node stats (stored in the backend, shared by all users)
+  polling = new ClusterPolling(this.backend, 'nodes', 10);
+  uuid = signal('');
 
   // Per-browser settings
-  refresh = signal<number>(loadSetting('refresh.nodes', 10));
   viewMode = signal<ViewMode>(loadSetting('nodes.view', 'tiered'));
 
   // Filters
@@ -73,6 +79,10 @@ export class ClusterDetailComponent {
 
   health = computed(() => this.data()?.health ?? null);
   nodes = computed(() => this.data()?.nodes ?? []);
+  totals = computed(() => this.data()?.totals ?? null);
+
+  readonly bytes = formatBytes;
+  readonly rate = formatRate;
 
   // Tier / role groups present in the cluster, with node counts (filter chips)
   groups = computed(() => NODE_GROUPS
@@ -115,25 +125,24 @@ export class ClusterDetailComponent {
   });
 
   constructor() {
-    effect(() => saveSetting('refresh.nodes', this.refresh()));
     effect(() => saveSetting('nodes.view', this.viewMode()));
-
-    const ticks$ = pollTicks(this.refresh, this.manual$);
 
     // Per cluster: poll; a request still running skips the next tick (slow cluster), a new cluster cancels it
     this.route.paramMap.pipe(
       map(p => p.get('uuid') || ''),
       distinctUntilChanged(),
-      tap(() => {
+      tap(uuid => {
+        this.uuid.set(uuid);
+        this.polling.reset();
         this.data.set(null);
         this.error.set('');
         this.lastUpdated.set(null);
         this.groupFilter.set([]);
       }),
-      switchMap(uuid => ticks$.pipe(
-        exhaustMap(() => {
+      switchMap(uuid => this.polling.ticks$.pipe(
+        exhaustMap(manual => {
           this.fetching.set(true);
-          return this.backend.getNodesSummary(uuid).pipe(
+          return this.backend.getNodesSummary(uuid, manual).pipe(
             catchError(() => of({ success: false, error: 'Failed to connect to backend' } as StandardResponse))
           );
         })
@@ -142,8 +151,9 @@ export class ClusterDetailComponent {
     ).subscribe(res => {
       this.fetching.set(false);
       if (res.success && res.data) {
+        this.polling.sync(res.data.poll_interval);
         this.data.set(res.data);
-        this.lastUpdated.set(new Date());
+        this.lastUpdated.set(new Date(res.data.collected_at * 1000));
         this.error.set('');
       } else {
         this.error.set(res.error || 'Failed to load nodes');
@@ -152,7 +162,11 @@ export class ClusterDetailComponent {
   }
 
   refreshNow(): void {
-    this.manual$.next();
+    this.polling.refreshNow();
+  }
+
+  pct(value?: number | null): string {
+    return value === null || value === undefined ? '-' : `${Math.round(value)}%`;
   }
 
   toggleGroup(id: NodeGroup): void {

@@ -1,7 +1,8 @@
 <div class="page-header">
   <h2>{{ data()?.cluster_name || 'Cluster' }}</h2>
   <app-refresh-control
-    [(refresh)]="refresh"
+    [refresh]="polling.refresh()"
+    (refreshChange)="polling.select(uuid(), $event)"
     [lastUpdated]="lastUpdated()"
     [stale]="!!error() && !!data()"
     [loading]="fetching()"
@@ -57,6 +58,32 @@
         <div class="health-item" matTooltip="Relocating / initializing shards">
           <mat-icon>sync</mat-icon>
           <span class="value">{{ h.relocating_shards }} / {{ h.initializing_shards }}</span>
+        </div>
+      }
+      @if (totals(); as t) {
+        <div class="health-item" matTooltip="CPU: average over the nodes">
+          <mat-icon>memory</mat-icon>
+          <span class="value">{{ pct(t.cpu_percent) }}</span>
+        </div>
+        <div class="health-item" [matTooltip]="'Heap: ' + bytes(t.heap_used) + ' / ' + bytes(t.heap_max)">
+          <span class="muted">Heap</span>
+          <span class="value">{{ pct(t.heap_percent) }}</span>
+        </div>
+        <div class="health-item" [matTooltip]="'RAM: ' + bytes(t.mem_used) + ' / ' + bytes(t.mem_total)">
+          <span class="muted">RAM</span>
+          <span class="value">{{ pct(t.mem_percent) }}</span>
+        </div>
+        <div class="health-item" [matTooltip]="'Disk: ' + bytes(t.disk_used) + ' used of ' + bytes(t.disk_total)">
+          <span class="muted">Disk</span>
+          <span class="value">{{ bytes(t.disk_used) }} / {{ bytes(t.disk_total) }}</span>
+        </div>
+        <div class="health-item" matTooltip="Documents indexed per second, all nodes">
+          <span class="muted">Index/s</span>
+          <span class="value">{{ rate(t.index_rate) }}</span>
+        </div>
+        <div class="health-item" matTooltip="Search queries per second, all nodes">
+          <span class="muted">Search/s</span>
+          <span class="value">{{ rate(t.search_rate) }}</span>
         </div>
       }
       <div class="health-item" [matTooltip]="oopsFlag().tooltip">
@@ -162,11 +189,14 @@
     <mat-button-toggle-group class="view-toggle" [value]="viewMode()" (change)="viewMode.set($event.value)" hideSingleSelectionIndicator>
       <mat-button-toggle value="tiered" matTooltip="Section per tier"><mat-icon>view_agenda</mat-icon></mat-button-toggle>
       <mat-button-toggle value="all" matTooltip="All nodes in one grid"><mat-icon>apps</mat-icon></mat-button-toggle>
+      <mat-button-toggle value="table" matTooltip="Table (sortable)"><mat-icon>table_rows</mat-icon></mat-button-toggle>
     </mat-button-toggle-group>
   </div>
 
   @if (filteredNodes().length === 0) {
     <p class="muted">No nodes match the filter.</p>
+  } @else if (viewMode() === 'table') {
+    <app-node-table [nodes]="filteredNodes()" />
   } @else if (viewMode() === 'tiered') {
     @for (section of sections(); track section.id) {
       <div class="tier-section">
