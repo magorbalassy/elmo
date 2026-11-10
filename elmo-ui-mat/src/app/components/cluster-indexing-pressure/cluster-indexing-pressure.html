@@ -70,7 +70,7 @@
   <div class="section-card">
     <div class="table-toolbar">
       <mat-slide-toggle [checked]="indexingOnly()" (change)="indexingOnly.set($event.checked)"
-                        matTooltip="Data nodes (hot, warm, cold, content). Coordinating-only, master, ML and frozen nodes are hidden.">
+                        matTooltip="Nodes that receive new writes: hot, content and generic data nodes. Warm, cold, frozen, master, ML and coordinating-only nodes are hidden.">
         Only nodes that index data
         @if (indexingOnly() && hiddenCount()) { <span class="muted">({{ hiddenCount() }} hidden)</span> }
       </mat-slide-toggle>

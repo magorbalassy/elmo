@@ -14,12 +14,14 @@ def node(ts, roles, rejections=(0, 0, 0), all_bytes=50, replica=30):
 
 def test_percentages_and_can_index():
     s = summarize_pressure({"nodes": {"a": node(1000, ["data_hot"]), "b": node(1000, ["ingest"]),
-                                      "c": node(1000, ["data_frozen"])}}, None)
+                                      "c": node(1000, ["data_frozen"]), "d": node(1000, ["data_warm"]),
+                                      "e": node(1000, ["data_cold"]), "f": node(1000, ["data_content"])}}, None)
     by = {n["id"]: n for n in s["nodes"]}
     a = by["a"]
     assert (a["percent"], a["coordinating_primary_percent"], a["replica_percent"]) == (50.0, 20.0, 20.0)
     assert a["heap_percent"] == 25.0 and a["role_letters"] == "h" and a["group"] == "hot"
-    assert a["can_index"] and not by["b"]["can_index"] and not by["c"]["can_index"]
+    assert a["can_index"] and by["f"]["can_index"]
+    assert not any(by[x]["can_index"] for x in ("b", "c", "d", "e"))
     assert a["rejections_rate"] is None
 
 

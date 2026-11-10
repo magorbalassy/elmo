@@ -16,8 +16,9 @@ PRESSURE_STATS_FILTER = [
 ]
 REPLICA_LIMIT_FACTOR = 1.5
 STAGES = ("coordinating", "primary", "replica")
-# Roles of nodes that hold shards they can index into (frozen is read-only)
-INDEXING_ROLES = {"data", "data_content", "data_hot", "data_warm", "data_cold"}
+# Roles of nodes that receive new writes: hot / content tiers, or generic data nodes (no tiers).
+# Warm / cold / frozen nodes hold older, usually read-only data.
+INDEXING_ROLES = {"data", "data_content", "data_hot"}
 
 
 def _counters(n: Dict[str, Any]) -> Dict[str, Any]:

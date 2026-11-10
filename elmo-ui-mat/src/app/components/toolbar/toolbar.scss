@@ -13,11 +13,6 @@ mat-toolbar {
   span {
     color: var(--mat-sys-on-primary) !important;
   }
-
-  // mat-select cluster picker
-  mat-select {
-    color: var(--mat-sys-on-primary);
-  }
 }
 
 // Override dark mode — keep toolbar the same dark cyan as light mode

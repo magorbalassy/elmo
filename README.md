@@ -220,7 +220,7 @@ One row per node (table, sorted by use of the limit), prepared in the backend fr
 - used of limit (all indexing memory / `indexing_pressure.memory.limit`), coordinating + primary % (rejected at 100%), replica % (of 1.5 x the limit, rejected at 100%); orange from 50%, red from 80%
 - where the memory is: coordinating / primary / replica split, shows the bottleneck
 - rejections per second (since the previous sample) and since the node started, heap
-- "Only nodes that index data" (on by default, remembered): hides coordinating-only, master, ML and frozen nodes
+- "Only nodes that index data" (on by default, remembered): only hot, content and generic data nodes (they receive new writes); hides warm, cold, frozen, master, ML and coordinating-only nodes
 - a collapsible explanation of what indexing pressure is and what to look at
 
 The background below is the original analysis the page is based on.
