@@ -1,0 +1,115 @@
+# advisor.py: settings parsing, watermarks, each check group, ordering and counts (no Elasticsearch)
+import advisor as adv
+
+GB = adv.GB
+
+
+def node(name, **kw):
+    n = {"name": name, "roles": ["master", "data_hot"], "compressed_oops": True, "heap_max": 8 * GB, "swap_total": 0,
+         "mlockall": False, "heap_init": 8 * GB, "heap_max_config": 8 * GB, "max_file_descriptors": 65535,
+         "version": "9.1.0", "jvm_version": "24", "disk_total": 1000 * GB, "disk_free": 500 * GB, "disk_percent": 50.0,
+         "heap_percent": 40.0, "write_rejected_rate": 0, "search_rejected_rate": 0, "pressure_rejected_rate": None,
+         "breaker_tripped_rate": 0}
+    n.update(kw)
+    return n
+
+
+SETTINGS = {
+    "persistent": {"cluster": {"routing": {"allocation": {"disk": {"watermark": {"low": "80%"}}}}}},
+    "transient": {"indices": {"recovery": {"max_bytes_per_sec": "100mb"}}},
+    "defaults": {"cluster": {"max_shards_per_node": "1000", "routing": {"allocation": {"disk": {
+        "threshold_enabled": "true",
+        "watermark": {"low": "85%", "high": "90%", "flood_stage": "95%", "low.max_headroom": "200GB",
+                      "high.max_headroom": "150GB", "flood_stage.max_headroom": "100GB"}}}}}},
+}
+HEALTH = {"active_shards": 10, "initializing_shards": 0, "unassigned_shards": 0, "number_of_pending_tasks": 0,
+          "task_max_waiting_in_queue_millis": 0}
+
+
+def by_id(result):
+    return {c["id"]: c for c in result["checks"]}
+
+
+def test_parsing():
+    s = adv.effective_settings(SETTINGS)
+    assert s["cluster.routing.allocation.disk.watermark.low"] == "80%"          # persistent wins
+    assert s["cluster.routing.allocation.disk.watermark.low.max_headroom"] == "200GB"
+    assert adv.parse_bytes("200GB") == 200 * GB and adv.parse_bytes("-1") is None and adv.parse_bytes("x") is None
+    assert adv.required_free("90%", "150GB", 100 * GB) == 10 * GB               # small disk: ratio
+    assert adv.required_free("90%", "150GB", 10000 * GB) == 150 * GB            # big disk: headroom caps it
+    assert adv.required_free("0.9", "-1", 10000 * GB) == 1000 * GB
+    assert adv.required_free("500gb", None, 10000 * GB) == 500 * GB
+
+
+def test_all_pass():
+    nodes = {"nodes": [node("a"), node("b"), node("c")]}
+    r = adv.evaluate(nodes, HEALTH, {"all": []}, {"settings": {**SETTINGS, "transient": {}}, "ilm": {},
+                     "voting": [], "health_report": {"status": "green", "indicators": {"disk": {"status": "green"}}}}, {})
+    assert r["failed"] == 0 and r["unknown"] == 0 and r["health_report_status"] == "green"
+    assert all(c["status"] == "pass" for c in r["checks"])
+
+
+def test_findings():
+    nodes = {"nodes": [
+        node("a", compressed_oops=False, swap_total=GB, heap_init=4 * GB, max_file_descriptors=4096, version="9.0.0"),
+        node("b", disk_free=150 * GB, heap_percent=90.0, write_rejected_rate=2.5, breaker_tripped_rate=0.1),  # 85% used
+        node("c", disk_free=70 * GB, compressed_oops=None, heap_max=32 * GB, jvm_version="21"),
+        node("d", disk_free=10 * GB, mlockall=True, swap_total=GB),                # flood stage; memory locked
+    ]}
+    shards = {"all": [{"index": "big", "shard": 0, "prirep": "p", "store": 60 * GB},
+                      {"index": "big", "shard": 0, "prirep": "r", "store": 60 * GB}]}
+    ilm = {"indices": {"x": {"index": "x", "policy": "p", "phase": "hot", "failed_step": "rollover",
+                             "step_info": {"reason": "no alias"}}}}
+    report = {"status": "yellow", "indicators": {"disk": {"status": "yellow", "symptom": "low disk",
+                                                          "impacts": [{"description": "ingest at risk"}]}}}
+    health = {**HEALTH, "active_shards": 3500, "task_max_waiting_in_queue_millis": 45_000}
+    r = adv.evaluate(nodes, health, shards, {"settings": SETTINGS, "ilm": ilm, "voting": [{"node_name": "old"}],
+                                             "health_report": report}, {})
+    c = by_id(r)
+    assert c["compressed_oops"]["nodes"] == ["a", "c"]
+    assert c["swap"]["nodes"] == ["a"]                                           # d has memory locked
+    assert c["heap_xms_xmx"]["nodes"] == ["a"] and c["file_descriptors"]["nodes"] == ["a"]
+    assert c["es_versions"]["status"] == "fail" and c["jvm_versions"]["severity"] == "info"
+    assert c["disk_low"]["nodes"] == ["b"]                                       # persistent low 80%
+    assert c["disk_high"]["nodes"] == ["c"] and c["disk_flood"]["nodes"] == ["d"]
+    assert c["shard_capacity"]["status"] == "fail" and c["shard_capacity"]["severity"] == "warning"  # 87.5%
+    assert c["large_shards"]["items"] == ["big [0]: 60.0 GB"]
+    assert c["ilm_errors"]["items"] == ["x: p / hot / rollover: no alias"]
+    assert c["masters_even"]["status"] == "fail" and c["masters_few"]["status"] == "pass"
+    assert c["transient_settings"]["items"] == ["indices.recovery.max_bytes_per_sec = 100mb"]
+    assert c["voting_exclusions"]["items"] == ["old"]
+    assert c["heap_high"]["nodes"] == ["b"] and c["rejections"]["nodes"] == ["b"] and c["breaker_trips"]["nodes"] == ["b"]
+    assert c["pending_tasks"]["status"] == "fail"
+    assert c["es_disk"]["severity"] == "warning" and c["es_disk"]["items"] == ["ingest at risk"]
+    assert r["checks"][0]["severity"] == "critical" and r["checks"][0]["status"] == "fail"   # most severe first
+    assert r["counts"]["critical"] == 2
+
+
+def test_shard_capacity_and_unknowns():
+    nodes = {"nodes": [node("a"), node("b")]}
+    health = {**HEALTH, "active_shards": 1950}
+    r = adv.evaluate(nodes, health, None, {"settings": SETTINGS, "errors": {"ilm": "forbidden"}}, {"shards": "timeout"})
+    c = by_id(r)
+    assert c["shard_capacity"]["status"] == "fail" and c["shard_capacity"]["severity"] == "critical"   # 95%+
+    assert c["large_shards"]["status"] == "unknown" and "timeout" in c["large_shards"]["summary"]
+    assert c["ilm_errors"]["status"] == "unknown" and "forbidden" in c["ilm_errors"]["summary"]
+    assert c["masters_few"]["status"] == "fail"                                  # 2 masters
+    r = adv.evaluate(None, None, None, None, {"nodes": "down"})
+    assert by_id(r)["nodes"]["status"] == "unknown" and by_id(r)["es_health_report"]["status"] == "unknown"
+
+
+def test_disk_thresholds_disabled():
+    s = {"defaults": {"cluster": {"routing": {"allocation": {"disk": {"threshold_enabled": "false"}}}}}}
+    c = by_id(adv.evaluate({"nodes": [node("a")]}, HEALTH, {"all": []}, {"settings": s}, {}))
+    assert c["disk_thresholds"]["status"] == "fail"
+
+
+def test_health_details():
+    body = {"indicators": {"disk": {"status": "yellow", "symptom": "s", "impacts": [{"severity": 1, "description": "d",
+            "impact_areas": ["ingest"]}], "diagnosis": [{"cause": "c", "action": "a", "help_url": "u",
+            "affected_resources": {"nodes": [{"node_id": "n1", "name": "node-1"}], "indices": ["i1"]}}]}}}
+    d = adv.summarize_health_details({"disk": body, "ilm": RuntimeError("boom")})
+    assert d["ilm"] == {"error": "boom"}
+    diag = d["disk"]["diagnosis"][0]
+    assert diag["cause"] == "c" and {"type": "nodes", "items": ["node-1"]} in diag["resources"]
+    assert {"type": "indices", "items": ["i1"]} in diag["resources"]

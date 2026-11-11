@@ -70,7 +70,7 @@ export interface IndexFilters {
   rates: boolean;
 }
 
-export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'settings';
+export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'settings' | 'advisor';
 // Seconds, null = auto (by shard count: shards, indices, index_stats)
 export type PollIntervals = Record<PollDataType, number | null>;
 
@@ -284,6 +284,16 @@ export class BackendService {
   // Detail of one index (settings, aliases, ILM, shards), on demand
   getIndexDetail(uuid: string, index: string): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/indices/${encodeURIComponent(index)}/detail`);
+  }
+
+  // Health advisor (checks over the collected data + health report); refresh = fetch the advisor data again
+  getAdvisor(uuid: string, refresh = false): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/advisor`, { params: refresh ? { refresh: true } : {} });
+  }
+
+  // Verbose health report of the indicators that are not green, on demand
+  getHealthDetails(uuid: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/advisor/health_details`);
   }
 
   // Hot threads of one node (id), captured on demand

@@ -14,6 +14,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
+import advisor
 import index_summary
 import node_summary
 import perf_stats
@@ -36,6 +37,8 @@ MAX_CHILDREN = 100
 HOT_THREADS_INTERVAL = "500ms"
 # Shards: at most this many not started shards listed (the counts cover all)
 MAX_PROBLEMS = 1000
+# Advisor: voting exclusions (cluster state metadata, large on big clusters) at most every this many seconds
+VOTING_INTERVAL = 600
 # Background loop: checks every this many seconds which data types are due
 POLL_TICK = 1.0
 # After failed fetches the wait doubles per consecutive failure (from the interval), at most this many seconds
@@ -318,6 +321,8 @@ class ClusterCollector:
         self.perf_history = perf_stats.PerfHistory()
         self._pressure_counters: Optional[Dict[str, Dict[str, Any]]] = None
         self._index_counters: Optional[Dict[str, Any]] = None
+        # advisor: last voting exclusions (monotonic time, list or error)
+        self._voting: Optional[Tuple[float, Any]] = None
         # on demand (hot threads, allocation explain): last result per kind, requests in flight
         self._on_demand_samples: Dict[Tuple[Any, ...], Sample] = {}
         self._on_demand_inflight: Dict[Tuple[Any, ...], asyncio.Task] = {}
@@ -331,6 +336,7 @@ class ClusterCollector:
             "indices": self._fetch_indices,
             "index_stats": self._fetch_index_stats,
             "settings": lambda: self.cluster.get_cluster_settings(timeout=FETCH_TIMEOUT),
+            "advisor": self._fetch_advisor,
         }
 
     def interval(self, data_type: str) -> int:
@@ -462,6 +468,17 @@ class ClusterCollector:
             return index_summary.index_detail(raw, index, indices.data, shards.data)
         return await self._on_demand(("index", index), fetch)
 
+    async def health_details(self) -> Sample:
+        """Verbose health report of the indicators that are not green in the last advisor sample, on demand."""
+        async def fetch() -> Dict[str, Any]:
+            report = (self._samples.get("advisor") or Sample()).data or {}
+            indicators = (report.get("health_report") or {}).get("indicators") or {}
+            names = [n for n, i in indicators.items() if i.get("status") != "green"]
+            results = await asyncio.gather(*(self.cluster.get_health_report(
+                feature=n, verbose=True, timeout=FETCH_TIMEOUT) for n in names), return_exceptions=True)
+            return {"indicators": advisor.summarize_health_details(dict(zip(names, results)))}
+        return await self._on_demand(("health_details",), fetch)
+
     async def _on_demand(self, key: Tuple[Any, ...], fetch: Callable[[], Awaitable[Any]]) -> Sample:
         """Fetch requested by a click: several viewers within FORCE_MIN_AGE share one result."""
         sample = self._on_demand_samples.get(key)
@@ -555,6 +572,26 @@ class ClusterCollector:
         summary = index_summary.summarize_index_stats(stats, time.time(), self._index_counters)
         self._index_counters = summary.pop("counters")
         return summary
+
+    async def _fetch_advisor(self) -> Dict[str, Any]:
+        """Health report (light), cluster settings with the defaults the checks need, ILM errors and (at most every
+        VOTING_INTERVAL) voting exclusions. A part that fails is left out, its error in `errors`; all failing
+        fails the sample."""
+        due = not self._voting or time.monotonic() - self._voting[0] >= VOTING_INTERVAL
+        report, settings, ilm, voting = await asyncio.gather(
+            self.cluster.get_health_report(verbose=False, timeout=FETCH_TIMEOUT),
+            self.cluster.get_advisor_settings(timeout=FETCH_TIMEOUT),
+            self.cluster.get_ilm_errors(timeout=FETCH_TIMEOUT),
+            self.cluster.get_voting_exclusions(timeout=FETCH_TIMEOUT) if due else asyncio.sleep(0, None),
+            return_exceptions=True)
+        if due:
+            self._voting = (time.monotonic(), voting)
+        voting = self._voting[1] if self._voting else None
+        parts = {"health_report": report, "settings": settings, "ilm": ilm, "voting": voting}
+        errors = {k: str(v) or type(v).__name__ for k, v in parts.items() if isinstance(v, Exception)}
+        if len(errors) == len(parts):
+            raise RuntimeError("; ".join(f"{k}: {v}" for k, v in errors.items()))
+        return {**{k: None if isinstance(v, Exception) else v for k, v in parts.items()}, "errors": errors}
 
     async def _fetch_tasks(self) -> Dict[str, Any]:
         return summarize_tasks(await self.cluster.get_tasks(timeout=FETCH_TIMEOUT))

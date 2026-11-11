@@ -32,6 +32,7 @@ from session_store import SessionStore
 from cluster_store import ClusterStore
 from poll_store import AUTO_TYPES, DEFAULT_INTERVALS, MAX_INTERVAL, MIN_INTERVAL, PollStore, auto_interval
 from index_summary import index_list
+import advisor
 from collector import ClusterCollector, Sample, node_shards, shard_list, task_list
 
 # Configure logging
@@ -685,6 +686,36 @@ async def get_index_detail(cluster_uuid: str, index: str, current_user: User = D
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
     sample = await collector.index_detail(index)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    return StandardResponse(success=True, data={**sample.data, "collected_at": sample.collected_at})
+
+
+@api_router.get("/clusters/{cluster_uuid}/advisor", response_model=StandardResponse)
+async def get_advisor(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
+    """Health advisor: Elmo's checks over the collected node stats, health, shards and advisor samples (health
+    report, cluster settings, ILM errors, voting exclusions) and the health report indicators. `refresh` fetches
+    the advisor sample again; the other samples are read as cached. Polling fields are the advisor's."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    names = ("nodes", "health", "shards", "advisor")
+    samples = dict(zip(names, await asyncio.gather(
+        *(collector.read(n, force=refresh and n == "advisor") for n in names))))
+    errors = {n: s.error for n, s in samples.items() if s.error}
+    data = advisor.evaluate(*(samples[n].data for n in names), errors=errors)
+    collected_at = samples["advisor"].collected_at or max(s.collected_at for s in samples.values())
+    return sample_response(collector, "advisor", Sample(data=data, collected_at=collected_at))
+
+
+@api_router.get("/clusters/{cluster_uuid}/advisor/health_details", response_model=StandardResponse)
+async def get_health_details(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """Verbose health report (cause, action, docs link, affected resources) of the indicators that are not green,
+    on demand."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.health_details()
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     return StandardResponse(success=True, data={**sample.data, "collected_at": sample.collected_at})

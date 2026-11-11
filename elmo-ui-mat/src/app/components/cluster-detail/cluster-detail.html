@@ -97,15 +97,9 @@
           <span class="value">{{ rate(t.search_rate) }}</span>
         </div>
       }
-      <div class="health-item" [matTooltip]="oopsFlag().tooltip">
-        <span class="dot" [style.background-color]="flagCssColor(oopsFlag().color)"></span>
-        <span>Compressed oops</span>
-      </div>
-      <div class="health-item" [matTooltip]="swapFlag().tooltip">
-        <span class="dot" [style.background-color]="flagCssColor(swapFlag().color)"></span>
-        <span>Swap off</span>
-      </div>
     </mat-card>
+
+    <app-advisor-card [uuid]="uuid()" [tick]="lastUpdated()" [nodes]="nodes()" />
 
     <!-- Detailed health (collapsible) -->
     <mat-expansion-panel class="details-panel">

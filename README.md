@@ -151,12 +151,39 @@ Cluster health on top, nodes below (tiles or table). The page follows the cluste
 
 The data comes from one backend endpoint (`GET /api/clusters/{uuid}/nodes/summary`), which prepares a compact summary per node (the UI only renders):
 - health data from `GET _cluster/health`
-- node data from `GET _nodes/stats/os,jvm,fs,indices,thread_pool,indexing_pressure` (indices only `indexing,search`, trimmed with `filter_path`), elected master from `GET _cat/master`
-- version, CPU cores and compressed pointers (`using_compressed_ordinary_object_pointers`) from `GET _nodes/os,jvm`. Static: fetched once, again only when the set of nodes changes.
+- node data from `GET _nodes/stats/os,jvm,fs,indices,thread_pool,indexing_pressure,process,breaker` (indices only `indexing,search`, trimmed with `filter_path`), elected master from `GET _cat/master`
+- version, CPU cores, compressed pointers, JVM version, Xms / Xmx and memory lock from `GET _nodes/os,jvm,process`. Static: fetched once, again only when the set of nodes changes.
 
-Health bar: status, nodes (data nodes), shards (primary / total), unassigned and relocating/initializing shards (only when > 0), cluster totals (CPU average, heap, RAM, disk, index/s, search/s), and two cluster-wide flags (green: all nodes OK, yellow: some nodes, red: all nodes, tooltip lists the nodes):
-- compressed oops on
-- swap off
+Health bar: status, nodes (data nodes), shards (primary / total), unassigned and relocating/initializing shards (only when > 0), cluster totals (CPU average, heap, RAM, disk, index/s, search/s).
+
+#### Health advisor
+
+A card under the health bar: the failed checks, most severe first (critical, warning, info), with a count per severity and the status of the Elasticsearch health report. "Show passed" lists the passed checks too (remembered in the browser). Click a check for its threshold, the affected nodes (click to open the node drawer), the affected items and a link to the Shards / Indices page. A check whose data is not available is shown as unknown with the reason.
+
+Each check covers the whole cluster (fixed thresholds):
+
+| Check | Threshold | Severity |
+|---|---|---|
+| Compressed oops off | oops off, or heap > 31 GB when unknown | warning |
+| Swap on, memory not locked | swap > 0 and `bootstrap.memory_lock` off | warning |
+| Xms different from Xmx | | warning |
+| Low file descriptor limit | < 65,535 | warning |
+| Mixed Elasticsearch / JVM versions | more than one | warning / info |
+| Disk thresholds disabled | `threshold_enabled: false` | warning |
+| Disk over the low / high / flood stage watermark | the cluster's watermarks (and max headroom), data nodes except frozen-only | warning / critical / critical |
+| Shards near the cluster limit | > 80% / > 95% of `cluster.max_shards_per_node` x data nodes | warning / critical |
+| Shards larger than 50 GB | primaries | warning |
+| ILM errors | indices in the ERROR step | warning |
+| Fewer than 3 / even number of master-eligible nodes | | warning / info |
+| Transient cluster settings | any | warning |
+| Voting configuration exclusions | any | warning |
+| Heap above 85% | at the last sample | warning |
+| Rejections (write / search pools, indexing pressure) | > 0 since the last sample | warning |
+| Circuit breaker trips | > 0 since the last sample | warning |
+| Slow pending cluster tasks | oldest > 30s | warning |
+| Elasticsearch health report indicators | red / yellow / unknown | critical / warning / info |
+
+Data: the node stats, health and shards samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, `*,.*/_ilm/explain?only_errors` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
 
 The detailed health cards are in a collapsible "Health details" section.
 

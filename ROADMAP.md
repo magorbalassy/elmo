@@ -46,6 +46,7 @@ stored in the DB and set by admins in the cluster page's polling panel (applies 
 | Index rates | auto | `_stats/indexing,search` per index |
 | Tasks | 30s | `_tasks` summary |
 | Cluster settings | 5m | `_cluster/settings` |
+| Health advisor | 5m | `_health_report?verbose=false`, `_cluster/settings` (with the needed defaults), `_ilm/explain?only_errors`; voting exclusions (`_cluster/state/metadata?local`) at most every 10 min |
 | Node info | on change | `_nodes/os,jvm` (version, cores, compressed oops) |
 
 Auto = by shard count (from cluster health / shards): 30s under 2,000 shards, 60s up to 10,000, 120s above; an interval set by hand wins, "Auto" in the polling panel goes back to it.
@@ -95,7 +96,7 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 - [x] Indices page: flat or grouped by data stream, write indices only, hide system / hidden, indexing / search rates (toggle), detail panel (settings, aliases, ILM, shards)
 - [x] Tasks view (list, group by action, long-running first) — read-only
 - [x] Background polling per cluster and data type: on / off (cluster toggle, polling panel), intervals, last fetch / duration / error per data type; pages read the cache
-- [ ] Health report + health advisor flags (swap, compressed oops, heap > 31 GB, watermarks, shards per node)
+- [x] Health advisor card on the cluster page: own checks (node setup, disk & shards, masters & settings, load) + Elasticsearch health report, details on demand
 - [ ] Ingest pipeline stats
 
 ### Phase 2 — ECK (read-only)

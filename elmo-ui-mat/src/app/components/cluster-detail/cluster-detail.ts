@@ -22,8 +22,9 @@ import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { NodeTileComponent } from '../node-tile/node-tile';
 import { NodeTableComponent } from '../node-table/node-table';
 import { PollingPanelComponent } from '../polling-panel/polling-panel';
+import { AdvisorCardComponent } from '../advisor-card/advisor-card';
 import { ClusterPolling, formatBytes, loadSetting, saveSetting } from '../../shared/poller';
-import { ClusterTotals, NODE_GROUPS, NodeGroup, NodeSummary, flagColor, formatRate } from '../../shared/nodes';
+import { ClusterTotals, NODE_GROUPS, NodeGroup, NodeSummary, formatRate } from '../../shared/nodes';
 
 interface NodesSummary {
   cluster_name: string;
@@ -57,6 +58,7 @@ type ViewMode = 'tiered' | 'all' | 'table';
     MatSlideToggleModule,
     RefreshControlComponent,
     PollingPanelComponent,
+    AdvisorCardComponent,
     NodeTileComponent,
     NodeTableComponent
   ],
@@ -113,27 +115,6 @@ export class ClusterDetailComponent {
   sections = computed(() => this.groups()
     .map(g => ({ ...g, nodes: this.filteredNodes().filter(n => n.group === g.id) }))
     .filter(s => s.nodes.length > 0));
-
-  swapFlag = computed(() => {
-    const names = this.data()?.flags.swap_on ?? [];
-    return {
-      color: flagColor(names.length, this.nodes().length),
-      tooltip: names.length ? `Swap enabled on: ${this.nameList(names)}` : 'Swap disabled on all nodes'
-    };
-  });
-
-  oopsFlag = computed(() => {
-    const flags = this.data()?.flags;
-    const off = flags?.compressed_oops_off ?? [];
-    const unknown = flags?.compressed_oops_unknown ?? [];
-    if (unknown.length && unknown.length >= this.nodes().length) {
-      return { color: 'grey', tooltip: 'Compressed oops: unknown (JVM info not available)' };
-    }
-    return {
-      color: flagColor(off.length, this.nodes().length),
-      tooltip: off.length ? `Compressed oops OFF on: ${this.nameList(off)}` : 'Compressed oops on all nodes'
-    };
-  });
 
   constructor() {
     effect(() => saveSetting('nodes.view', this.viewMode()));
@@ -208,10 +189,6 @@ export class ClusterDetailComponent {
     this.groupFilter.update(list => list.includes(id) ? list.filter(g => g !== id) : [...list, id]);
   }
 
-  private nameList(names: string[]): string {
-    return names.length > 10 ? `${names.slice(0, 10).join(', ')} and ${names.length - 10} more` : names.join(', ');
-  }
-
   getHealthColor(status: string): string {
     switch (status) {
       case 'green': return '#4caf50';
@@ -219,10 +196,6 @@ export class ClusterDetailComponent {
       case 'red': return '#f44336';
       default: return '#9e9e9e';
     }
-  }
-
-  flagCssColor(color: string): string {
-    return this.getHealthColor(color);
   }
 
   getActivePercent(): number {

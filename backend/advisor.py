@@ -1,0 +1,398 @@
+# Health advisor: Elmo's own checks over the collected samples (nodes, health, shards and the advisor sample:
+# health report, cluster settings, ILM errors, voting exclusions) plus the Elasticsearch health report
+# indicators. Fixed thresholds. Each check covers the whole cluster and names the affected nodes / items.
+
+import re
+from typing import Any, Dict, List, Optional
+
+GB = 1024 ** 3
+# Thresholds (fixed)
+OOPS_HEAP = 31 * GB          # heap above this without known compressed oops info
+MIN_FILE_DESCRIPTORS = 65535
+SHARD_CAPACITY_WARN = 80     # % of max_shards_per_node x data nodes
+SHARD_CAPACITY_CRIT = 95
+LARGE_SHARD = 50 * GB
+HEAP_HIGH = 85               # %
+PENDING_TASK_MS = 30_000
+# Lists in a finding are cut after this many entries (the count covers all)
+MAX_ITEMS = 50
+
+SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
+HEALTH_SEVERITY = {"red": "critical", "yellow": "warning", "unknown": "info"}
+DEFAULT_WATERMARKS = {"low": "85%", "high": "90%", "flood_stage": "95%"}
+DEFAULT_MAX_SHARDS_PER_NODE = 1000
+
+CATEGORIES = {
+    "node": "Node setup",
+    "disk": "Disk & shards",
+    "masters": "Masters & settings",
+    "load": "Load",
+    "es": "Elasticsearch health report",
+}
+
+
+def flatten(tree: Any, prefix: str = "") -> Dict[str, Any]:
+    """Nested settings -> flat keys ("cluster.routing.allocation.disk.watermark.low")."""
+    if not isinstance(tree, dict):
+        return {prefix: tree} if prefix else {}
+    result: Dict[str, Any] = {}
+    for key, value in tree.items():
+        result.update(flatten(value, f"{prefix}.{key}" if prefix else key))
+    return result
+
+
+def effective_settings(settings: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Defaults, overridden by persistent, overridden by transient (as Elasticsearch applies them)."""
+    settings = settings or {}
+    return {**flatten(settings.get("defaults")), **flatten(settings.get("persistent")), **flatten(settings.get("transient"))}
+
+
+_UNITS = {"b": 1, "kb": 1024, "mb": 1024 ** 2, "gb": GB, "tb": 1024 ** 4, "pb": 1024 ** 5}
+
+
+def parse_bytes(value: Any) -> Optional[int]:
+    """"500gb" / "100MB" / "1024" -> bytes; "-1" or invalid -> None."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([kmgtp]?b)?\s*", str(value).lower())
+    if not m:
+        return None
+    return int(float(m.group(1)) * _UNITS[m.group(2) or "b"])
+
+
+def required_free(watermark: Any, headroom: Any, total: int) -> Optional[float]:
+    """Free bytes a node must keep for a watermark: "85%" / "0.85" -> total x 15% (but at most the max headroom
+    when one applies), "500gb" -> 500gb free."""
+    text = str(watermark).strip()
+    ratio = None
+    if text.endswith("%"):
+        try:
+            ratio = float(text[:-1]) / 100
+        except ValueError:
+            return None
+    else:
+        try:
+            ratio = float(text)
+        except ValueError:
+            ratio = None
+    if ratio is not None and ratio <= 1:
+        free = total * (1 - ratio)
+        cap = parse_bytes(headroom) if headroom not in (None, "-1") else None
+        return round(min(free, cap) if cap is not None else free)
+    return parse_bytes(text)
+
+
+def _check(id_: str, category: str, title: str, severity: str, failed: bool, summary: str, threshold: str = "",
+           nodes: Optional[List[str]] = None, items: Optional[List[str]] = None, link: Optional[str] = None,
+           unknown: bool = False) -> Dict[str, Any]:
+    nodes, items = nodes or [], items or []
+    return {
+        "id": id_, "category": category, "title": title, "severity": severity,
+        "status": "unknown" if unknown else "fail" if failed else "pass",
+        "summary": summary, "threshold": threshold,
+        "nodes": nodes[:MAX_ITEMS], "nodes_total": len(nodes),
+        "items": items[:MAX_ITEMS], "items_total": len(items),
+        "link": link,
+    }
+
+
+def _unknown(id_: str, category: str, title: str, severity: str, why: str, threshold: str = "") -> Dict[str, Any]:
+    return _check(id_, category, title, severity, False, why, threshold, unknown=True)
+
+
+def _gb(value: Optional[float]) -> str:
+    return "-" if value is None else f"{value / GB:.1f} GB"
+
+
+def _is_data(node: Dict[str, Any]) -> bool:
+    return any(r == "data" or r.startswith("data_") for r in node.get("roles") or [])
+
+
+def _frozen_only(node: Dict[str, Any]) -> bool:
+    data_roles = [r for r in node.get("roles") or [] if r == "data" or r.startswith("data_")]
+    return data_roles == ["data_frozen"]
+
+
+def node_checks(nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    c = "node"
+    oops_off = [n["name"] for n in nodes if n.get("compressed_oops") is False]
+    big_unknown = [n["name"] for n in nodes if n.get("compressed_oops") is None and (n.get("heap_max") or 0) > OOPS_HEAP]
+    bad = oops_off + big_unknown
+    checks = [_check(
+        "compressed_oops", c, "Compressed oops off", "warning", bool(bad),
+        f"{len(bad)} node(s) without compressed object pointers: the heap is too large and wastes memory"
+        if bad else "Compressed oops on (or heap under 31 GB) on all nodes",
+        "compressed oops off, or heap > 31 GB when unknown", bad)]
+
+    swap = [n["name"] for n in nodes if n.get("swap_total") and n.get("mlockall") is not True]
+    checks.append(_check(
+        "swap", c, "Swap on, memory not locked", "warning", bool(swap),
+        f"{len(swap)} node(s) can swap the heap out (swap on, bootstrap.memory_lock off)"
+        if swap else "No node can swap the heap out", "swap > 0 and mlockall off", swap))
+
+    xms = [f"{n['name']} (Xms {_gb(n.get('heap_init'))}, Xmx {_gb(n.get('heap_max_config'))})" for n in nodes
+           if n.get("heap_init") and n.get("heap_max_config") and n["heap_init"] != n["heap_max_config"]]
+    checks.append(_check(
+        "heap_xms_xmx", c, "Xms different from Xmx", "warning", bool(xms),
+        f"{len(xms)} node(s) start with a smaller heap than their maximum (heap resizes cause pauses)"
+        if xms else "Xms equals Xmx on all nodes", "Xms != Xmx",
+        [x.split(" (")[0] for x in xms], xms))
+
+    fds = [n for n in nodes if n.get("max_file_descriptors") is not None and 0 <= n["max_file_descriptors"] < MIN_FILE_DESCRIPTORS]
+    checks.append(_check(
+        "file_descriptors", c, "Low file descriptor limit", "warning", bool(fds),
+        f"{len(fds)} node(s) with a file descriptor limit under {MIN_FILE_DESCRIPTORS:,}"
+        if fds else f"File descriptor limit at least {MIN_FILE_DESCRIPTORS:,} on all nodes",
+        f"< {MIN_FILE_DESCRIPTORS:,}", [n["name"] for n in fds],
+        [f"{n['name']}: {n['max_file_descriptors']:,}" for n in fds]))
+
+    for key, id_, title, severity in (("version", "es_versions", "Mixed Elasticsearch versions", "warning"),
+                                      ("jvm_version", "jvm_versions", "Mixed JVM versions", "info")):
+        groups: Dict[str, List[str]] = {}
+        for n in nodes:
+            if n.get(key):
+                groups.setdefault(n[key], []).append(n["name"])
+        mixed = len(groups) > 1
+        checks.append(_check(
+            id_, c, title, severity, mixed,
+            f"{len(groups)} versions: " + ", ".join(f"{v} ({len(ns)})" for v, ns in sorted(groups.items()))
+            if mixed else f"All nodes on {next(iter(groups), '?')}", "more than one version",
+            [], [f"{v}: {', '.join(ns[:10])}{' ...' if len(ns) > 10 else ''}" for v, ns in sorted(groups.items())] if mixed else []))
+    return checks
+
+
+def disk_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]], shards: Optional[Dict[str, Any]],
+                settings: Optional[Dict[str, Any]], ilm: Any, errors: Dict[str, str]) -> List[Dict[str, Any]]:
+    c = "disk"
+    checks: List[Dict[str, Any]] = []
+    if settings is None:
+        why = f"Cluster settings not available: {errors.get('settings', 'not collected yet')}"
+        for id_, title, sev in (("disk_thresholds", "Disk thresholds disabled", "warning"),
+                                ("disk_low", "Disk over the low watermark", "warning"),
+                                ("disk_high", "Disk over the high watermark", "critical"),
+                                ("disk_flood", "Disk over the flood stage watermark", "critical"),
+                                ("shard_capacity", "Shards near the cluster limit", "warning")):
+            checks.append(_unknown(id_, c, title, sev, why))
+    else:
+        s = effective_settings(settings)
+        prefix = "cluster.routing.allocation.disk."
+        enabled = str(s.get(prefix + "threshold_enabled", "true")).lower() != "false"
+        checks.append(_check(
+            "disk_thresholds", c, "Disk thresholds disabled", "warning", not enabled,
+            "cluster.routing.allocation.disk.threshold_enabled is false: Elasticsearch ignores the watermarks and can fill disks completely"
+            if not enabled else "Disk watermarks are in effect", "threshold_enabled = false"))
+        levels: Dict[str, List[Dict[str, Any]]] = {"flood_stage": [], "high": [], "low": []}
+        marks = {lv: s.get(prefix + f"watermark.{lv}", DEFAULT_WATERMARKS[lv]) for lv in levels}
+        for n in nodes:
+            total, free = n.get("disk_total"), n.get("disk_free")
+            if not _is_data(n) or _frozen_only(n) or not total or free is None:
+                continue
+            for lv in ("flood_stage", "high", "low"):
+                need = required_free(marks[lv], s.get(prefix + f"watermark.{lv}.max_headroom"), total)
+                if need is not None and free < need:
+                    levels[lv].append(n)
+                    break
+        for lv, id_, title, sev, effect in (
+                ("low", "disk_low", "Disk over the low watermark", "warning", "no new shards are allocated to them"),
+                ("high", "disk_high", "Disk over the high watermark", "critical", "shards are moved away from them"),
+                ("flood_stage", "disk_flood", "Disk over the flood stage watermark", "critical",
+                 "their indices are made read-only")):
+            hit = levels[lv]
+            checks.append(_check(
+                id_, c, title, sev, bool(hit),
+                f"{len(hit)} data node(s): {effect}" if hit else f"No data node over the {lv.replace('_', ' ')} watermark",
+                f"{lv.replace('_', ' ')} watermark: {marks[lv]}", [n["name"] for n in hit],
+                [f"{n['name']}: {n.get('disk_percent')}% used, {_gb(n.get('disk_free'))} free" for n in hit]))
+
+        limit_per_node = s.get("cluster.max_shards_per_node", DEFAULT_MAX_SHARDS_PER_NODE)
+        try:
+            limit_per_node = int(limit_per_node)
+        except (TypeError, ValueError):
+            limit_per_node = DEFAULT_MAX_SHARDS_PER_NODE
+        data_nodes = [n for n in nodes if _is_data(n) and not _frozen_only(n)]
+        if health is None or not data_nodes:
+            checks.append(_unknown("shard_capacity", c, "Shards near the cluster limit", "warning",
+                                   "Cluster health or node stats not available"))
+        else:
+            count = sum(health.get(k) or 0 for k in ("active_shards", "initializing_shards", "unassigned_shards"))
+            limit = limit_per_node * len(data_nodes)
+            pct = round(count / limit * 100, 1) if limit else 0
+            sev = "critical" if pct > SHARD_CAPACITY_CRIT else "warning"
+            checks.append(_check(
+                "shard_capacity", c, "Shards near the cluster limit", sev, pct > SHARD_CAPACITY_WARN,
+                f"{count:,} shards of {limit:,} allowed ({pct}%): new indices fail at the limit",
+                f"> {SHARD_CAPACITY_WARN}% warning, > {SHARD_CAPACITY_CRIT}% critical "
+                f"(cluster.max_shards_per_node {limit_per_node:,} x {len(data_nodes)} data nodes)", link="shards"))
+
+    if shards is None:
+        checks.append(_unknown("large_shards", c, "Shards larger than 50 GB", "warning",
+                               f"Shard data not available: {errors.get('shards', 'not collected yet')}"))
+    else:
+        large = sorted((x for x in shards.get("all") or [] if x.get("prirep") == "p" and (x.get("store") or 0) > LARGE_SHARD),
+                       key=lambda x: x.get("store") or 0, reverse=True)
+        checks.append(_check(
+            "large_shards", c, "Shards larger than 50 GB", "warning", bool(large),
+            f"{len(large)} primary shard(s) over 50 GB: slow recoveries and relocations" if large
+            else "No primary shard over 50 GB", "> 50 GB per primary shard", [],
+            [f"{x['index']} [{x['shard']}]: {_gb(x.get('store'))}" for x in large], link="shards"))
+
+    if ilm is None:
+        checks.append(_unknown("ilm_errors", c, "ILM errors", "warning",
+                               f"ILM explain not available: {errors.get('ilm', 'not collected yet')}"))
+    else:
+        failed = sorted((ilm.get("indices") or {}).values(), key=lambda i: i.get("index") or "")
+        checks.append(_check(
+            "ilm_errors", c, "ILM errors", "warning", bool(failed),
+            f"{len(failed)} index(es) stuck in the ILM ERROR step" if failed else "No index in the ILM ERROR step",
+            "step = ERROR", [],
+            [f"{i.get('index')}: {i.get('policy') or '-'} / {i.get('phase') or '-'} / {i.get('failed_step') or '-'}"
+             f"{': ' + (i.get('step_info') or {}).get('reason', '') if (i.get('step_info') or {}).get('reason') else ''}"
+             for i in failed], link="indices"))
+    return checks
+
+
+def master_checks(nodes: List[Dict[str, Any]], settings: Optional[Dict[str, Any]], voting: Any,
+                  errors: Dict[str, str]) -> List[Dict[str, Any]]:
+    c = "masters"
+    masters = [n["name"] for n in nodes if "master" in (n.get("roles") or [])]
+    checks = [
+        _check("masters_few", c, "Fewer than 3 master-eligible nodes", "warning", len(masters) < 3,
+               f"{len(masters)} master-eligible node(s): losing one stops the cluster" if len(masters) < 3
+               else f"{len(masters)} master-eligible nodes", "< 3", masters),
+        _check("masters_even", c, "Even number of master-eligible nodes", "info", len(masters) > 0 and len(masters) % 2 == 0,
+               f"{len(masters)} master-eligible nodes: one of them adds no fault tolerance" if len(masters) % 2 == 0
+               else f"{len(masters)} master-eligible nodes (odd)", "even count", masters if len(masters) % 2 == 0 else []),
+    ]
+    if settings is None:
+        checks.append(_unknown("transient_settings", c, "Transient cluster settings", "warning",
+                               f"Cluster settings not available: {errors.get('settings', 'not collected yet')}"))
+    else:
+        transient = sorted(flatten(settings.get("transient")).items())
+        checks.append(_check(
+            "transient_settings", c, "Transient cluster settings", "warning", bool(transient),
+            f"{len(transient)} transient setting(s): deprecated, lost on a full cluster restart; use persistent ones"
+            if transient else "No transient cluster settings", "any transient setting", [],
+            [f"{k} = {v}" for k, v in transient]))
+    if voting is None:
+        checks.append(_unknown("voting_exclusions", c, "Voting configuration exclusions", "warning",
+                               f"Cluster state not available: {errors.get('voting', 'not collected yet')}"))
+    else:
+        names = [v.get("node_name") or v.get("node_id") for v in voting]
+        checks.append(_check(
+            "voting_exclusions", c, "Voting configuration exclusions", "warning", bool(names),
+            f"{len(names)} node(s) excluded from voting (left over after maintenance?)" if names
+            else "No voting configuration exclusions", "any exclusion", [], names))
+    return checks
+
+
+def load_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    c = "load"
+    heap = [n for n in nodes if (n.get("heap_percent") or 0) > HEAP_HIGH]
+    checks = [_check("heap_high", c, "Heap above 85%", "warning", bool(heap),
+                     f"{len(heap)} node(s) with high heap use" if heap else "Heap under 85% on all nodes",
+                     f"> {HEAP_HIGH}% (at the last sample)", [n["name"] for n in heap],
+                     [f"{n['name']}: {n['heap_percent']}%" for n in heap])]
+    rejected = []
+    for n in nodes:
+        rates = {k: n.get(f"{k}_rejected_rate") for k in ("write", "search", "pressure")}
+        if any((v or 0) > 0 for v in rates.values()):
+            rejected.append((n, rates))
+    checks.append(_check(
+        "rejections", c, "Rejections", "warning", bool(rejected),
+        f"{len(rejected)} node(s) rejected requests since the last sample" if rejected
+        else "No rejections since the last sample", "> 0 /s (write / search thread pool, indexing pressure)",
+        [n["name"] for n, _ in rejected],
+        [f"{n['name']}: " + ", ".join(f"{k} {v:g}/s" for k, v in r.items() if (v or 0) > 0) for n, r in rejected]))
+    trips = [n for n in nodes if (n.get("breaker_tripped_rate") or 0) > 0]
+    checks.append(_check(
+        "breaker_trips", c, "Circuit breaker trips", "warning", bool(trips),
+        f"{len(trips)} node(s) tripped a circuit breaker since the last sample" if trips
+        else "No circuit breaker trips since the last sample", "> 0 /s", [n["name"] for n in trips],
+        [f"{n['name']}: {n['breaker_tripped_rate']:g}/s" for n in trips]))
+    if health is None:
+        checks.append(_unknown("pending_tasks", c, "Slow pending cluster tasks", "warning", "Cluster health not available"))
+    else:
+        wait = health.get("task_max_waiting_in_queue_millis") or 0
+        checks.append(_check(
+            "pending_tasks", c, "Slow pending cluster tasks", "warning", wait > PENDING_TASK_MS,
+            f"The oldest of {health.get('number_of_pending_tasks', 0)} pending cluster task(s) waits {wait / 1000:.0f}s: "
+            "the master is overloaded" if wait > PENDING_TASK_MS
+            else f"{health.get('number_of_pending_tasks', 0)} pending cluster task(s), oldest {wait / 1000:.0f}s",
+            f"oldest > {PENDING_TASK_MS // 1000}s"))
+    return checks
+
+
+def health_report_checks(report: Optional[Dict[str, Any]], errors: Dict[str, str]) -> List[Dict[str, Any]]:
+    if report is None:
+        return [_unknown("es_health_report", "es", "Elasticsearch health report", "info",
+                         f"Health report not available: {errors.get('health_report', 'not collected yet')}")]
+    checks = []
+    for name, ind in sorted((report.get("indicators") or {}).items()):
+        status = ind.get("status") or "unknown"
+        impacts = [i.get("description") for i in ind.get("impacts") or [] if i.get("description")]
+        checks.append(_check(
+            f"es_{name}", "es", name.replace("_", " ").capitalize(), HEALTH_SEVERITY.get(status, "info"),
+            status != "green", ind.get("symptom") or status, f"indicator {status}", [], impacts))
+    return checks
+
+
+def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], shards: Optional[Dict[str, Any]],
+             advisor: Optional[Dict[str, Any]], errors: Dict[str, str]) -> Dict[str, Any]:
+    """All checks (failed ones first by severity), counts of failed checks per severity, the health report
+    status. A sample that is missing makes its checks "unknown"."""
+    advisor = advisor or {}
+    errors = {**(advisor.get("errors") or {}), **errors}
+    node_list = (nodes or {}).get("nodes") or []
+    checks: List[Dict[str, Any]] = []
+    if nodes is None:
+        why = f"Node stats not available: {errors.get('nodes', 'not collected yet')}"
+        checks.append(_unknown("nodes", "node", "Node checks", "warning", why))
+    else:
+        checks += node_checks(node_list)
+    checks += disk_checks(node_list, health, shards, advisor.get("settings"), advisor.get("ilm"), errors)
+    checks += master_checks(node_list, advisor.get("settings"), advisor.get("voting"), errors) if nodes is not None else []
+    checks += load_checks(node_list, health) if nodes is not None else []
+    checks += health_report_checks(advisor.get("health_report"), errors)
+    order = {"fail": 0, "unknown": 1, "pass": 2}
+    checks.sort(key=lambda x: (order[x["status"]], SEVERITY_ORDER[x["severity"]], list(CATEGORIES).index(x["category"])))
+    failed = [x for x in checks if x["status"] == "fail"]
+    report = advisor.get("health_report")
+    return {
+        "checks": checks,
+        "counts": {sev: sum(1 for x in failed if x["severity"] == sev) for sev in SEVERITY_ORDER},
+        "failed": len(failed),
+        "unknown": sum(1 for x in checks if x["status"] == "unknown"),
+        "total": len(checks),
+        "categories": CATEGORIES,
+        "health_report_status": report.get("status") if report else None,
+        "errors": errors,
+    }
+
+
+def summarize_health_details(reports: Dict[str, Any]) -> Dict[str, Any]:
+    """Verbose health report of the indicators that are not green: symptom, impacts, diagnosis (cause,
+    action, docs link, affected resources) per indicator; a failed indicator as its error."""
+    result = {}
+    for name, body in reports.items():
+        if isinstance(body, Exception):
+            result[name] = {"error": str(body) or type(body).__name__}
+            continue
+        ind = (body.get("indicators") or {}).get(name) or {}
+        result[name] = {
+            "status": ind.get("status"),
+            "symptom": ind.get("symptom"),
+            "details": ind.get("details"),
+            "impacts": [{"severity": i.get("severity"), "description": i.get("description"),
+                         "areas": i.get("impact_areas")} for i in ind.get("impacts") or []],
+            "diagnosis": [{
+                "cause": d.get("cause"), "action": d.get("action"), "help_url": d.get("help_url"),
+                "resources": [{"type": r.get("type"),
+                               "items": [x if isinstance(x, str) else (x.get("name") or x.get("node_id") or str(x))
+                                         for x in (r.get("indices") or r.get("nodes") or r.get("slm_policies")
+                                                   or r.get("ilm_policies") or r.get("feature_states") or [])][:MAX_ITEMS]}
+                              for r in d.get("affected_resources") or []]
+                if isinstance(d.get("affected_resources"), list) else
+                [{"type": k, "items": [x if isinstance(x, str) else (x.get("name") or x.get("node_id") or str(x))
+                                       for x in v][:MAX_ITEMS]}
+                 for k, v in (d.get("affected_resources") or {}).items() if isinstance(v, list)],
+            } for d in ind.get("diagnosis") or []],
+        }
+    return result

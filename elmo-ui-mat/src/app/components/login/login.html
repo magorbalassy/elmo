@@ -5,34 +5,34 @@
     </mat-card-header>
 
     <mat-card-content>
-      <div class="form">
+      <form class="form" (ngSubmit)="login()">
         @if (error()) {
           <div class="error">{{ error() }}</div>
         }
 
         <mat-form-field appearance="outline">
           <mat-label>Username</mat-label>
-          <input matInput [(ngModel)]="username" autocomplete="username" />
+          <input matInput name="username" [(ngModel)]="username" autocomplete="username" />
           <mat-icon matPrefix>person</mat-icon>
         </mat-form-field>
 
         <mat-form-field appearance="outline">
           <mat-label>Password</mat-label>
-          <input matInput [(ngModel)]="password" [type]="hidePassword ? 'password' : 'text'" autocomplete="current-password" />
+          <input matInput name="password" [(ngModel)]="password" [type]="hidePassword ? 'password' : 'text'" autocomplete="current-password" />
           <mat-icon matPrefix>lock</mat-icon>
           <button mat-icon-button matSuffix (click)="hidePassword = !hidePassword" type="button">
             <mat-icon>{{ hidePassword ? 'visibility_off' : 'visibility' }}</mat-icon>
           </button>
         </mat-form-field>
 
-        <button mat-flat-button color="primary" (click)="login()" [disabled]="loading() || !username || !password">
+        <button mat-flat-button color="primary" type="submit" [disabled]="loading() || !username || !password">
           @if (loading()) {
             <mat-spinner diameter="20"></mat-spinner>
           } @else {
             Login
           }
         </button>
-      </div>
+      </form>
     </mat-card-content>
   </mat-card>
 </div>

@@ -25,6 +25,7 @@ export const POLL_TYPES: { id: PollDataType; label: string; api: string }[] = [
   { id: 'index_stats', label: 'Index rates', api: '_stats per index: indexing / search rates on the indices page' },
   { id: 'tasks', label: 'Tasks', api: '_tasks: tasks page, node drawer' },
   { id: 'settings', label: 'Cluster settings', api: '_cluster/settings' },
+  { id: 'advisor', label: 'Health advisor', api: '_health_report (light), settings, ILM errors; voting exclusions every 10 min' },
 ];
 
 // Background polling of one cluster: on / off for the cluster and per data type, intervals (admin),

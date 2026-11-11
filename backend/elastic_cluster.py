@@ -256,6 +256,32 @@ class ElasticCluster:
         """Persistent and transient cluster settings (flat)."""
         return _body(await self._quick(timeout).cluster.get_settings(flat_settings=True))
 
+    async def get_health_report(self, feature: Optional[str] = None, verbose: bool = False,
+                                timeout: Optional[float] = None) -> Dict[str, Any]:
+        """_health_report (all indicators, or one `feature`); verbose=False is the light one meant for polling."""
+        return _body(await self._quick(timeout).health_report(feature=feature, verbose=verbose))
+
+    async def get_advisor_settings(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Persistent / transient cluster settings and the defaults the advisor needs (disk watermarks,
+        shards per node), nested (flat keys can not be trimmed with filter_path)."""
+        return _body(await self._quick(timeout).cluster.get_settings(
+            include_defaults=True,
+            filter_path="persistent,transient,defaults.cluster.routing.allocation.disk,defaults.cluster.max_shards_per_node"))
+
+    async def get_ilm_errors(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Indices whose ILM step is in ERROR ("*,.*": also hidden ones like data stream backing indices)."""
+        return _body(await self._quick(timeout).ilm.explain_lifecycle(
+            index="*,.*", only_errors=True,
+            filter_path="indices.*.index,indices.*.policy,indices.*.phase,indices.*.step,indices.*.failed_step,"
+                        "indices.*.step_info.type,indices.*.step_info.reason"))
+
+    async def get_voting_exclusions(self, timeout: Optional[float] = None) -> List[Dict[str, Any]]:
+        """Voting configuration exclusions, from the answering node's own copy of the cluster state (local:
+        no load on the master; the metadata is large on big clusters, so asked rarely)."""
+        body = _body(await self._quick(timeout).cluster.state(
+            metric="metadata", local=True, filter_path="metadata.cluster_coordination.voting_config_exclusions"))
+        return ((body or {}).get("metadata") or {}).get("cluster_coordination", {}).get("voting_config_exclusions") or []
+
     async def get_nodes_jvm(self) -> Dict[str, Any]:
         """Get nodes JVM info (flags, compressed pointers, etc)."""
         # _nodes/jvm corresponds to nodes.info with metric='jvm'

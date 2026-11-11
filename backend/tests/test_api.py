@@ -205,7 +205,8 @@ def test_polling_intervals(client, state):
     url = f"/api/clusters/{uuid}/polling"
     d = client.get(url, headers=h).json()["data"]
     assert d["intervals"] == {"nodes": 10, "pressure": 10, "performance": 10, "health": 30, "shards": 30,
-                              "indices": 30, "index_stats": 30, "tasks": 30, "settings": 300}
+                              "indices": 30, "index_stats": 30, "tasks": 30, "settings": 300,
+                              "advisor": 300}
     assert d["auto"] == d["auto_types"] == ["index_stats", "indices", "shards"] and d["shard_count"] < 2000
     assert d["all"] is True and all(d["enabled"].values()) and d["status"]["health"]["polled"] is True
     r = client.put(url, json={"intervals": {"nodes": 5, "tasks": 120}}, headers=h).json()
@@ -278,6 +279,19 @@ def test_collected_data_types(client, state):
     assert dt["key_settings"]["index.number_of_replicas"] == "0" and dt["row"]["index"] == "elmo-test-shards"
     assert dt["ilm"].get("managed") is False and dt["shards"][0]["prirep"] == "p"
     assert client.get(f"/api/clusters/{uuid}/indices/nope/detail", headers=h).json()["data"]["errors"]
+
+
+def test_advisor(client, state):
+    h, uuid = state["h"], state["uuid"]
+    d = client.get(f"/api/clusters/{uuid}/advisor", headers=h).json()["data"]
+    checks = {c["id"]: c for c in d["checks"]}
+    assert d["total"] == len(d["checks"]) > 20 and d["poll_interval"] == 300 and d["health_report_status"]
+    assert checks["disk_thresholds"]["status"] == "fail"           # the test cluster runs with thresholds disabled
+    assert checks["masters_few"]["status"] == "fail" and checks["es_master_is_stable"]["status"] == "pass"
+    assert checks["ilm_errors"]["status"] == "pass" and checks["voting_exclusions"]["status"] == "pass"
+    assert d["checks"][0]["status"] != "pass"                       # problems first
+    det = client.get(f"/api/clusters/{uuid}/advisor/health_details", headers=h).json()
+    assert det["success"] and isinstance(det["data"]["indicators"], dict)
 
 
 def test_hot_threads(client, state):

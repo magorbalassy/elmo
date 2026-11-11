@@ -45,6 +45,7 @@ export class LoginComponent {
   }
 
   login(): void {
+    if (this.loading() || !this.username || !this.password) return;
     this.loading.set(true);
     this.error.set('');
 

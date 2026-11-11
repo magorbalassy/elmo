@@ -1,0 +1,230 @@
+// Card under the health bar (same look as the page section cards)
+:host {
+  display: block;
+  padding: 0.6rem 1rem 0.75rem;
+  margin-bottom: 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+  font-size: 0.85rem;
+
+  --sev-critical: #e53935;
+  --sev-warning: #fb8c00;
+  --sev-info: #1e88e5;
+  --sev-pass: #43a047;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+
+  h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 500;
+  }
+
+  .lead {
+    color: var(--sev-pass);
+
+    &.warning { color: var(--sev-warning); }
+    &.critical { color: var(--sev-critical); }
+  }
+}
+
+.counts {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+.chip {
+  padding: 0.1rem 0.5rem;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #fff;
+
+  &.critical { background: var(--sev-critical); }
+  &.warning { background: var(--sev-warning); }
+  &.info { background: var(--sev-info); }
+}
+
+.ok {
+  color: var(--sev-pass);
+  font-weight: 500;
+}
+
+.es {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #9e9e9e;
+
+  &.green { background: #43a047; }
+  &.yellow { background: #fbc02d; }
+  &.red { background: #e53935; }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.mono {
+  font-family: monospace;
+}
+
+mat-icon.small {
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+
+.error-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  margin-top: 0.5rem;
+  border-radius: 6px;
+  color: var(--mat-sys-on-error-container);
+  background: var(--mat-sys-error-container);
+}
+
+.checks {
+  margin-top: 0.5rem;
+}
+
+.check {
+  border-top: 1px solid var(--mat-sys-outline-variant);
+
+  .sev { font-size: 20px; width: 20px; height: 20px; flex-shrink: 0; }
+  &.fail.critical .sev { color: var(--sev-critical); }
+  &.fail.warning .sev { color: var(--sev-warning); }
+  &.fail.info .sev { color: var(--sev-info); }
+  &.pass .sev { color: var(--sev-pass); }
+  &.unknown .sev { color: var(--mat-sys-on-surface-variant); }
+  &.pass .name { font-weight: 400; }
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.25rem;
+  cursor: pointer;
+  min-width: 0;
+
+  &:hover { background: var(--mat-sys-surface-container); }
+
+  .name { font-weight: 500; white-space: nowrap; }
+  .cat {
+    font-size: 0.72rem;
+    padding: 0 0.4rem;
+    border-radius: 6px;
+    white-space: nowrap;
+    color: var(--mat-sys-on-surface-variant);
+    border: 1px solid var(--mat-sys-outline-variant);
+  }
+  .summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--mat-sys-on-surface-variant);
+  }
+  .chev { color: var(--mat-sys-on-surface-variant); flex-shrink: 0; }
+}
+
+.body {
+  padding: 0.25rem 0.5rem 0.6rem 2.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.kv {
+  display: flex;
+  gap: 0.75rem;
+
+  > span:first-child {
+    min-width: 7rem;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.nodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+}
+
+.node-link {
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: monospace;
+  font-size: inherit;
+  color: var(--mat-sys-primary);
+  text-decoration: underline;
+}
+
+.items {
+  margin: 0;
+  padding-left: 1.2rem;
+  max-height: 14rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.diag {
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  background: var(--mat-sys-surface-container);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+
+  a { color: var(--mat-sys-primary); }
+}
+
+.empty {
+  padding: 0.5rem 0.25rem;
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: 1rem;
+}
+
+@media (max-width: 700px) {
+  .row { flex-wrap: wrap; }
+  .row .summary { flex-basis: 100%; white-space: normal; }
+}

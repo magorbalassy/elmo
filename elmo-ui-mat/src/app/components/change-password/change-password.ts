@@ -43,6 +43,7 @@ export class ChangePasswordComponent {
   }
 
   save(): void {
+    if (!this.canSubmit()) return;
     this.loading.set(true);
     this.error.set('');
 

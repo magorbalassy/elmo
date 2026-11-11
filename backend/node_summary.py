@@ -4,7 +4,7 @@
 from typing import Any, Dict, List, Optional
 
 # _nodes/stats trimmed to what the tiles / table need
-NODES_STATS_METRICS = "os,jvm,fs,indices,thread_pool,indexing_pressure"
+NODES_STATS_METRICS = "os,jvm,fs,indices,thread_pool,indexing_pressure,process,breaker"
 NODES_STATS_INDEX_METRICS = "indexing,search"  # indices stats only for the rates, not all index metrics
 NODES_STATS_FILTER = [
     "cluster_name",
@@ -24,12 +24,14 @@ NODES_STATS_FILTER = [
     "nodes.*.indexing_pressure.memory.total.coordinating_rejections",
     "nodes.*.indexing_pressure.memory.total.primary_rejections",
     "nodes.*.indexing_pressure.memory.total.replica_rejections",
+    "nodes.*.process.max_file_descriptors", "nodes.*.breakers.*.tripped",
 ]
-# Static per node (_nodes/os,jvm), refetched only when the node set changes
-NODES_INFO_METRICS = "os,jvm"
+# Static per node (_nodes/os,jvm,process), refetched only when the node set changes
+NODES_INFO_METRICS = "os,jvm,process"
 NODES_INFO_FILTER = [
     "nodes.*.version", "nodes.*.os.allocated_processors", "nodes.*.os.available_processors",
-    "nodes.*.jvm.using_compressed_ordinary_object_pointers",
+    "nodes.*.jvm.using_compressed_ordinary_object_pointers", "nodes.*.jvm.version",
+    "nodes.*.jvm.mem.heap_init_in_bytes", "nodes.*.jvm.mem.heap_max_in_bytes", "nodes.*.process.mlockall",
 ]
 
 # Tier groups, in display order
@@ -101,15 +103,22 @@ def _pct(part: Optional[float], total: Optional[float]) -> Optional[float]:
 
 
 def parse_node_info(info: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
-    """_nodes/os,jvm -> node id -> version, CPU cores, compressed oops."""
+    """_nodes/os,jvm,process -> node id -> version, CPU cores, compressed oops, JVM version, Xms / Xmx,
+    memory locked."""
     result = {}
     for node_id, n in (info.get("nodes") or {}).items():
         os_ = n.get("os", {})
-        oops = n.get("jvm", {}).get("using_compressed_ordinary_object_pointers")
+        jvm = n.get("jvm", {})
+        oops = jvm.get("using_compressed_ordinary_object_pointers")
+        mlockall = n.get("process", {}).get("mlockall")
         result[node_id] = {
             "version": n.get("version"),
             "cpu_cores": os_.get("allocated_processors") or os_.get("available_processors"),
             "compressed_oops": None if oops is None else str(oops).lower() == "true",
+            "jvm_version": jvm.get("version"),
+            "heap_init": jvm.get("mem", {}).get("heap_init_in_bytes"),
+            "heap_max_config": jvm.get("mem", {}).get("heap_max_in_bytes"),
+            "mlockall": None if mlockall is None else str(mlockall).lower() == "true",
         }
     return result
 
@@ -123,6 +132,7 @@ def node_counters(stats: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         old_gc = n.get("jvm", {}).get("gc", {}).get("collectors", {}).get("old", {})
         pressure = n.get("indexing_pressure", {}).get("memory", {}).get("total", {})
         pressure_rejected = [pressure.get(k) for k in ("coordinating_rejections", "primary_rejections", "replica_rejections")]
+        tripped = [b.get("tripped") for b in (n.get("breakers") or {}).values() if b.get("tripped") is not None]
         result[node_id] = {
             "timestamp": n.get("timestamp"),
             "index_total": indices.get("indexing", {}).get("index_total"),
@@ -132,6 +142,7 @@ def node_counters(stats: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             "pressure_rejected": sum(pressure_rejected) if all(v is not None for v in pressure_rejected) else None,
             "gc_old_count": old_gc.get("collection_count"),
             "gc_old_ms": old_gc.get("collection_time_in_millis"),
+            "breaker_tripped": sum(tripped) if tripped else None,
         }
     return result
 
@@ -190,6 +201,11 @@ def summarize_node(node_id: str, n: Dict[str, Any], master_id: Optional[str], in
         "swap_total": swap.get("total_in_bytes"),
         "swap_used": swap.get("used_in_bytes"),
         "compressed_oops": info.get("compressed_oops"),
+        "jvm_version": info.get("jvm_version"),
+        "heap_init": info.get("heap_init"),
+        "heap_max_config": info.get("heap_max_config"),
+        "mlockall": info.get("mlockall"),
+        "max_file_descriptors": n.get("process", {}).get("max_file_descriptors"),
         # Current values
         "write_queue": pools.get("write", {}).get("queue"),
         "search_queue": pools.get("search", {}).get("queue"),
@@ -202,6 +218,7 @@ def summarize_node(node_id: str, n: Dict[str, Any], master_id: Optional[str], in
         "pressure_rejected_rate": _rate(counters, prev_counters, "pressure_rejected"),
         "gc_old_rate": _rate(counters, prev_counters, "gc_old_count"),
         "gc_old_time_rate": _rate(counters, prev_counters, "gc_old_ms"),  # ms spent in old GC per second
+        "breaker_tripped_rate": _rate(counters, prev_counters, "breaker_tripped"),
     }
 
 
