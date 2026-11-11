@@ -12,9 +12,11 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
+import index_summary
 import node_summary
 import perf_stats
 import pressure_summary
+from poll_store import auto_interval
 from elastic_cluster import ElasticCluster
 
 logger = logging.getLogger(__name__)
@@ -30,6 +32,8 @@ MAX_DESCRIPTION = 2000
 MAX_CHILDREN = 100
 # Hot threads (on demand): sampling time per thread, and at most one capture per node within FORCE_MIN_AGE
 HOT_THREADS_INTERVAL = "500ms"
+# Shards: at most this many not started shards listed (the counts cover all)
+MAX_PROBLEMS = 1000
 
 
 @dataclass
@@ -47,22 +51,150 @@ def _int(value: Any) -> Optional[int]:
         return None
 
 
-def summarize_shards(shards: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Counts per state and per node, every shard that is not STARTED, and the shards of each node
-    (`by_node`, node name -> shards; served per node only, see node_shards)."""
+def _problem_order(s: Dict[str, Any]) -> Tuple[int, int, str, int]:
+    """Unassigned primaries first, then unassigned replicas, initializing, relocating; longest unassigned first."""
+    rank = {"UNASSIGNED": 0, "INITIALIZING": 2, "RELOCATING": 3}.get(s.get("state") or "", 4)
+    if rank == 0 and s.get("prirep") != "p":
+        rank = 1
+    return rank, -(s.get("unassigned_for") or 0), s.get("index") or "", s.get("shard") or 0
+
+
+def summarize_shards(shards: List[Dict[str, Any]], recoveries: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Counts per state, node and unassigned reason, the shards that are not STARTED (`problems`, at most
+    MAX_PROBLEMS), active recoveries, all shards largest first (`all`, see shard_list) and the shards of each
+    node (`by_node`, node name -> shards, see node_shards). `all` and `by_node` are not served as they are.
+    A relocating shard counts on its source node, `relocating_to` is the target node."""
     per_node: Dict[str, Counter] = {}
     by_node: Dict[str, List[Dict[str, Any]]] = {}
     for s in shards:
+        s["shard"] = _int(s.get("shard"))
         s["docs"], s["store"] = _int(s.get("docs")), _int(s.get("store"))
-        if s.get("node"):
-            per_node.setdefault(s["node"], Counter())[s.get("state")] += 1
-            by_node.setdefault(s["node"], []).append(s)
+        s["unassigned_for"] = _ms(s.pop("unassigned.for", None))
+        s["unassigned_reason"] = s.pop("unassigned.reason", None)
+        details = s.pop("unassigned.details", None) or None
+        s["unassigned_details"] = details[:MAX_DESCRIPTION] if details else None
+        # RELOCATING: "source -> target_ip target_id target_name"
+        node = s.get("node") or None
+        if node and " -> " in node:
+            node, target = node.split(" -> ", 1)
+            s["relocating_to"] = target.split()[-1] if target.split() else None
+        s["node"] = node
+        if node:
+            per_node.setdefault(node, Counter())[s.get("state")] += 1
+            by_node.setdefault(node, []).append(s)
+    unassigned = [s for s in shards if s.get("state") == "UNASSIGNED"]
+    problems = sorted((s for s in shards if s.get("state") != "STARTED"), key=_problem_order)
     return {
         "total": len(shards),
+        "primaries": sum(1 for s in shards if s.get("prirep") == "p"),
         "states": dict(Counter(s.get("state") for s in shards)),
+        "unassigned_primaries": sum(1 for s in unassigned if s.get("prirep") == "p"),
+        "unassigned_reasons": dict(Counter(s.get("unassigned_reason") or "unknown" for s in unassigned).most_common()),
         "per_node": {node: dict(c) for node, c in sorted(per_node.items())},
-        "not_started": [s for s in shards if s.get("state") != "STARTED"],
+        "problems_total": len(problems),
+        "problems": problems[:MAX_PROBLEMS],
+        "recoveries": summarize_recoveries(recoveries or []),
+        "all": sorted(shards, key=lambda s: s.get("store") or 0, reverse=True),
         "by_node": by_node,
+    }
+
+
+def _ms(value: Any) -> Optional[int]:
+    """Duration from _cat with time=ms ("1234" or "1234ms")."""
+    if isinstance(value, str) and value.endswith("ms"):
+        value = value[:-2]
+    try:
+        return round(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _float(value: Any) -> Optional[float]:
+    """Percentages from _cat ("45.2%")."""
+    try:
+        return float(str(value).rstrip("%"))
+    except (TypeError, ValueError):
+        return None
+
+
+def summarize_recoveries(recoveries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Active recoveries, longest running first, with the average speed (recovered bytes / elapsed time)."""
+    result = []
+    for r in recoveries:
+        ms, recovered = _ms(r.get("time")), _int(r.get("bytes_recovered"))
+        result.append({
+            "index": r.get("index"),
+            "shard": _int(r.get("shard")),
+            "type": r.get("type"),
+            "stage": r.get("stage"),
+            "source_node": r.get("source_node") if r.get("source_node") not in (None, "n/a") else None,
+            "target_node": r.get("target_node"),
+            "time_ms": ms,
+            "files_percent": _float(r.get("files_percent")),
+            "bytes_percent": _float(r.get("bytes_percent")),
+            "bytes_total": _int(r.get("bytes_total")),
+            "bytes_recovered": recovered,
+            "translog_percent": _float(r.get("translog_ops_percent")),
+            "bytes_per_sec": round(recovered * 1000 / ms) if ms and recovered is not None else None,
+        })
+    return sorted(result, key=lambda r: r["time_ms"] or 0, reverse=True)
+
+
+def shard_list(summary: Dict[str, Any], limit: int, search: str = "", state: str = "", node: str = "") -> Dict[str, Any]:
+    """The largest `limit` shards matching: index or node name contains `search` (case insensitive),
+    `state`, `node` (name, also the target of a relocation)."""
+    search = search.strip().lower()
+    matching = [
+        s for s in summary["all"]
+        if (not state or s.get("state") == state)
+        and (not node or node in (s.get("node"), s.get("relocating_to")))
+        and (not search or search in (s.get("index") or "").lower() or search in (s.get("node") or "").lower())
+    ]
+    return {"total": summary["total"], "matching": len(matching), "limit": limit, "shards": matching[:limit],
+            "nodes": list(summary["per_node"].keys())}
+
+
+def summarize_explain(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """Allocation explain made readable for many nodes: nodes with the same decision and the same deciders
+    saying NO / THROTTLE are grouped, the biggest group first. Explanations often name node specific values
+    (disk usage, shard copy), so each decider lists its distinct explanations with their nodes. `raw` is the
+    full answer."""
+    groups: Dict[Any, Dict[str, Any]] = {}
+    for n in raw.get("node_allocation_decisions") or []:
+        name = n.get("node_name") or n.get("node_id")
+        deciders = sorted((d for d in n.get("deciders") or [] if d.get("decision") != "YES"),
+                          key=lambda d: d.get("decider") or "")
+        key = (n.get("node_decision"), tuple((d.get("decider"), d.get("decision")) for d in deciders))
+        group = groups.setdefault(key, {
+            "decision": n.get("node_decision"),
+            "reasons": [{"decider": d.get("decider"), "decision": d.get("decision"), "explanations": {}}
+                        for d in deciders],
+            "nodes": [],
+        })
+        group["nodes"].append(name)
+        for reason, d in zip(group["reasons"], deciders):
+            reason["explanations"].setdefault(d.get("explanation") or "", []).append(name)
+    for group in groups.values():
+        for reason in group["reasons"]:
+            reason["explanations"] = [{"text": t, "nodes": nodes} for t, nodes in
+                                      sorted(reason["explanations"].items(), key=lambda e: len(e[1]), reverse=True)]
+    can_remain = raw.get("can_remain_decisions") or []
+    return {
+        "index": raw.get("index"),
+        "shard": raw.get("shard"),
+        "primary": raw.get("primary"),
+        "current_state": raw.get("current_state"),
+        "current_node": (raw.get("current_node") or {}).get("name"),
+        "unassigned_info": raw.get("unassigned_info"),
+        "can_allocate": raw.get("can_allocate"),
+        "allocate_explanation": raw.get("allocate_explanation"),
+        "can_remain_on_current_node": raw.get("can_remain_on_current_node"),
+        "can_remain_reasons": [d for d in can_remain if d.get("decision") != "YES"],
+        "can_rebalance_cluster": raw.get("can_rebalance_cluster"),
+        "can_rebalance_to_other_node": raw.get("can_rebalance_to_other_node"),
+        "rebalance_explanation": raw.get("rebalance_explanation"),
+        "node_groups": sorted(groups.values(), key=lambda g: len(g["nodes"]), reverse=True),
+        "raw": raw,
     }
 
 
@@ -152,9 +284,11 @@ def task_list(summary: Dict[str, Any], limit: int, include: Optional[List[str]] 
 
 class ClusterCollector:
 
-    def __init__(self, cluster: ElasticCluster, intervals: Callable[[], Dict[str, int]]):
+    def __init__(self, cluster: ElasticCluster, intervals: Callable[[], Dict[str, Optional[int]]]):
         self.cluster = cluster
         self._intervals = intervals
+        # shard count from the last health / shards sample, for the auto intervals (None = not known yet)
+        self.shard_count: Optional[int] = None
         self._samples: Dict[str, Sample] = {}
         self._inflight: Dict[str, asyncio.Task] = {}
         # nodes: static info per node (refetched when the node set changes) and counters of the previous sample
@@ -164,8 +298,10 @@ class ClusterCollector:
         self._perf_counters: Optional[Dict[str, Dict[str, Any]]] = None
         self.perf_history = perf_stats.PerfHistory()
         self._pressure_counters: Optional[Dict[str, Dict[str, Any]]] = None
-        self._hot_threads: Dict[Tuple[str, int], Sample] = {}
-        self._hot_inflight: Dict[Tuple[str, int], asyncio.Task] = {}
+        self._index_counters: Optional[Dict[str, Any]] = None
+        # on demand (hot threads, allocation explain): last result per kind, requests in flight
+        self._on_demand_samples: Dict[Tuple[Any, ...], Sample] = {}
+        self._on_demand_inflight: Dict[Tuple[Any, ...], asyncio.Task] = {}
         self._fetchers: Dict[str, Callable[[], Awaitable[Any]]] = {
             "nodes": self._fetch_nodes,
             "pressure": self._fetch_pressure,
@@ -173,14 +309,23 @@ class ClusterCollector:
             "health": lambda: self.cluster.health(timeout=FETCH_TIMEOUT),
             "shards": self._fetch_shards,
             "tasks": self._fetch_tasks,
+            "indices": self._fetch_indices,
+            "index_stats": self._fetch_index_stats,
             "settings": lambda: self.cluster.get_cluster_settings(timeout=FETCH_TIMEOUT),
         }
 
     def interval(self, data_type: str) -> int:
-        return self._intervals()[data_type]
+        """Polling interval in seconds; auto (None stored) -> by shard count."""
+        seconds = self._intervals()[data_type]
+        return auto_interval(self.shard_count) if seconds is None else seconds
+
+    def is_auto(self, data_type: str) -> bool:
+        return self._intervals()[data_type] is None
 
     async def get(self, data_type: str, force: bool = False) -> Sample:
         """Cached sample if still fresh, otherwise a new one (shared with concurrent requests)."""
+        if self.is_auto(data_type) and self.shard_count is None and data_type != "health":
+            await self.get("health")  # the auto interval needs the shard count
         sample = self._samples.get(data_type)
         if sample:
             interval = self.interval(data_type)
@@ -197,25 +342,47 @@ class ClusterCollector:
         return await asyncio.shield(task)
 
     async def hot_threads(self, node_id: str, threads: int) -> Sample:
-        """Hot threads of one node, on demand (not polled). Several viewers within FORCE_MIN_AGE share one capture."""
-        key = (node_id, threads)
-        sample = self._hot_threads.get(key)
+        """Hot threads of one node, on demand (not polled)."""
+        return await self._on_demand(("hot", node_id, threads), lambda: self.cluster.get_hot_threads(
+            node_id, threads=threads, interval=HOT_THREADS_INTERVAL, timeout=FETCH_TIMEOUT))
+
+    async def allocation_explain(self, index: str, shard: int, primary: bool, node: Optional[str] = None) -> Sample:
+        """Allocation explain of one shard copy, on demand (not polled)."""
+        async def fetch() -> Dict[str, Any]:
+            return summarize_explain(await self.cluster.allocation_explain(
+                index, shard, primary, current_node=node, timeout=FETCH_TIMEOUT))
+        return await self._on_demand(("explain", index, shard, primary, node), fetch)
+
+    async def index_detail(self, index: str) -> Sample:
+        """Detail of one index (settings, aliases, ILM explain), on demand; list row and shards from the shared
+        indices / shards samples (fetched only when older than their interval)."""
+        async def fetch() -> Dict[str, Any]:
+            raw, indices, shards = await asyncio.gather(
+                self.cluster.get_index_detail(index, timeout=FETCH_TIMEOUT), self.get("indices"), self.get("shards"))
+            return index_summary.index_detail(raw, index, indices.data, shards.data)
+        return await self._on_demand(("index", index), fetch)
+
+    async def _on_demand(self, key: Tuple[Any, ...], fetch: Callable[[], Awaitable[Any]]) -> Sample:
+        """Fetch requested by a click: several viewers within FORCE_MIN_AGE share one result."""
+        sample = self._on_demand_samples.get(key)
         if sample and time.monotonic() - sample.monotonic < FORCE_MIN_AGE:
             return sample
-        task = self._hot_inflight.get(key)
+        task = self._on_demand_inflight.get(key)
         if not task:
-            async def capture() -> Sample:
+            async def run() -> Sample:
                 try:
-                    data, error = await self.cluster.get_hot_threads(
-                        node_id, threads=threads, interval=HOT_THREADS_INTERVAL, timeout=FETCH_TIMEOUT), None
+                    data, error = await fetch(), None
                 except Exception as e:
                     data, error = None, str(e) or type(e).__name__
                 result = Sample(data=data, error=error, collected_at=time.time(), monotonic=time.monotonic())
-                self._hot_threads[key] = result
+                # only the last result per kind of request is kept (no growing cache)
+                for old in [k for k in self._on_demand_samples if k[0] == key[0]]:
+                    del self._on_demand_samples[old]
+                self._on_demand_samples[key] = result
                 return result
-            task = asyncio.create_task(capture())
-            self._hot_inflight[key] = task
-            task.add_done_callback(lambda _: self._hot_inflight.pop(key, None))
+            task = asyncio.create_task(run())
+            self._on_demand_inflight[key] = task
+            task.add_done_callback(lambda _: self._on_demand_inflight.pop(key, None))
         return await asyncio.shield(task)
 
     async def _collect(self, data_type: str) -> Sample:
@@ -226,6 +393,10 @@ class ClusterCollector:
             logger.warning(f"Collecting {data_type} of {self.cluster.cluster_name or self.cluster.url} failed: {error}")
         sample = Sample(data=data, error=error, collected_at=time.time(), monotonic=time.monotonic())
         self._samples[data_type] = sample
+        if data and data_type == "health":
+            self.shard_count = sum(data.get(k) or 0 for k in ("active_shards", "initializing_shards", "unassigned_shards"))
+        elif data and data_type == "shards":
+            self.shard_count = data["total"]
         return sample
 
     async def _fetch_nodes(self) -> Dict[str, Any]:
@@ -266,7 +437,20 @@ class ClusterCollector:
         return summary
 
     async def _fetch_shards(self) -> Dict[str, Any]:
-        return summarize_shards(await self.cluster.get_shards_list(timeout=FETCH_TIMEOUT))
+        shards, recoveries = await asyncio.gather(
+            self.cluster.get_shards_list(timeout=FETCH_TIMEOUT), self.cluster.get_recoveries(timeout=FETCH_TIMEOUT))
+        return summarize_shards(shards, recoveries)
+
+    async def _fetch_indices(self) -> Dict[str, Any]:
+        cat, streams = await asyncio.gather(
+            self.cluster.get_indices_list(timeout=FETCH_TIMEOUT), self.cluster.get_data_streams(timeout=FETCH_TIMEOUT))
+        return index_summary.summarize_indices(cat, streams)
+
+    async def _fetch_index_stats(self) -> Dict[str, Any]:
+        stats = await self.cluster.get_index_stats(timeout=FETCH_TIMEOUT)
+        summary = index_summary.summarize_index_stats(stats, time.time(), self._index_counters)
+        self._index_counters = summary.pop("counters")
+        return summary
 
     async def _fetch_tasks(self) -> Dict[str, Any]:
         return summarize_tasks(await self.cluster.get_tasks(timeout=FETCH_TIMEOUT))

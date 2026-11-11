@@ -1,0 +1,92 @@
+<div class="header">
+  <h3 class="mono" [matTooltip]="target().index">{{ target().index }} [{{ target().shard }}]</h3>
+  <div class="actions">
+    <span class="muted">{{ target().primary ? 'primary' : 'replica' }}{{ target().node ? ' on ' + target().node : '' }}</span>
+    <button mat-icon-button (click)="refresh()" [disabled]="loading()" matTooltip="Explain again">
+      @if (loading()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>refresh</mat-icon> }
+    </button>
+    <button mat-icon-button (click)="closed.emit()" matTooltip="Close (Esc)"><mat-icon>close</mat-icon></button>
+  </div>
+</div>
+<p class="hint">Allocation explain: why Elasticsearch puts (or doesn't put) this shard copy where it is. Asked when you click, not polled.</p>
+
+@if (error()) {
+  <div class="error-banner"><mat-icon>error</mat-icon> {{ error() }}</div>
+}
+
+@if (data(); as d) {
+  <section>
+    <div class="kv"><span>State</span><b>{{ d.current_state }}</b></div>
+    @if (d.current_node) { <div class="kv"><span>Node</span><b>{{ d.current_node }}</b></div> }
+    @if (d.unassigned_info; as info) {
+      @for (e of infoEntries(info); track e.key) {
+        <div class="kv">
+          <span>{{ e.key }}</span>
+          @if (e.key === 'reason') {
+            <b [matTooltip]="reasonHelp[e.value] || ''">{{ e.value }}</b>
+          } @else {
+            <span class="value">{{ e.value }}</span>
+          }
+        </div>
+      }
+    }
+  </section>
+
+  @if (d.can_allocate) {
+    <section class="verdict" [class]="level(d.can_allocate)">
+      <div><b>Can allocate: {{ d.can_allocate }}</b></div>
+      @if (d.allocate_explanation) { <div>{{ d.allocate_explanation }}</div> }
+    </section>
+  }
+  @if (d.can_remain_on_current_node) {
+    <section class="verdict" [class]="level(d.can_remain_on_current_node)">
+      <div><b>Can stay on {{ d.current_node }}: {{ d.can_remain_on_current_node }}</b></div>
+      @for (r of d.can_remain_reasons; track r.decider) {
+        <div><span class="decider">{{ r.decider }}</span> {{ r.explanation }}</div>
+      }
+    </section>
+  }
+  @if (d.can_rebalance_cluster) {
+    <section class="verdict neutral">
+      <div><b>Rebalancing: cluster {{ d.can_rebalance_cluster }}, to another node {{ d.can_rebalance_to_other_node ?? '-' }}</b></div>
+      @if (d.rebalance_explanation) { <div>{{ d.rebalance_explanation }}</div> }
+    </section>
+  }
+
+  @if (d.node_groups.length) {
+    <h4>Decision per node <span class="muted">(nodes with the same reasons grouped)</span></h4>
+    @for (g of d.node_groups; track $index; let i = $index) {
+      <section class="group">
+        <div class="group-head">
+          <span class="badge" [class]="level(g.decision)">{{ g.decision }}</span>
+          <b>{{ g.nodes.length }} node{{ g.nodes.length === 1 ? '' : 's' }}</b>
+        </div>
+        <div class="nodes mono">
+          {{ (expanded().has(i) ? g.nodes : g.nodes.slice(0, nodesShown)).join(', ') }}
+          @if (g.nodes.length > nodesShown) {
+            <button class="link" (click)="toggleNodes(i)">{{ expanded().has(i) ? 'show less' : 'show all ' + g.nodes.length }}</button>
+          }
+        </div>
+        @for (r of g.reasons; track r.decider) {
+          <div class="reason">
+            <span class="decider">{{ r.decider }}</span> <span class="muted">{{ r.decision }}</span>
+            @for (e of r.explanations; track $index) {
+              <div class="explanation">
+                {{ e.text }}
+                @if (r.explanations.length > 1) { <span class="muted">({{ e.nodes.length }} node{{ e.nodes.length === 1 ? '' : 's' }}: {{ e.nodes.slice(0, 5).join(', ') }}{{ e.nodes.length > 5 ? ', ...' : '' }})</span> }
+              </div>
+            }
+          </div>
+        }
+        @if (!g.reasons.length) { <div class="reason muted">No decider says no.</div> }
+      </section>
+    }
+  }
+
+  <button mat-button (click)="showRaw.set(!showRaw())">
+    <mat-icon>{{ showRaw() ? 'expand_less' : 'data_object' }}</mat-icon> {{ showRaw() ? 'Hide' : 'Show' }} full answer (JSON)
+  </button>
+  @if (showRaw()) { <pre class="raw">{{ rawJson() }}</pre> }
+} @else if (loading()) {
+  <div class="loading"><mat-spinner diameter="32"></mat-spinner></div>
+}

@@ -42,10 +42,14 @@ refresh selector of a page (applies to everyone).
 | Indexing pressure | 10s | `_nodes/stats/indexing_pressure,jvm` |
 | Performance | 10s | `_nodes/stats/indices,thread_pool,jvm,breaker,fs,transport,http` (+ 2 h history) |
 | Cluster health | 30s | `_cluster/health` |
-| Shards | 30s | `_cat/shards` summary |
+| Shards | auto | `_cat/shards` summary, `_cat/recovery?active_only` |
+| Indices | auto | `_cat/indices`, `_data_stream` |
+| Index rates | auto | `_stats/indexing,search` per index (only while the rates toggle is on) |
 | Tasks | 30s | `_tasks` summary |
 | Cluster settings | manual | `_cluster/settings` |
 | Node info | on change | `_nodes/os,jvm` (version, cores, compressed oops) |
+
+Auto = by shard count (from cluster health / shards): 30s under 2,000 shards, 60s up to 10,000, 120s above; an interval set by hand wins, "Auto" in the cluster dialog goes back to it.
 
 Node info is static: it is fetched once, and again only when the set of node IDs in the node stats response changes.
 
@@ -88,7 +92,8 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 - [ ] Indexing pressure view: saturation, coordinating/primary/replica split, rejection rate, heap context
 - [x] Performance page (ECharts): indexing / search rates and latencies, thread pools, JVM / GC, merges, caches, circuit breakers, disk / network
 - [x] Node drawer (click a node tile / table row on the Health, Performance and Indexing Pressure pages): overview, performance charts, thread pools & breakers, tasks, shards, hot threads (on demand)
-- [ ] Shards: unassigned + reasons (allocation explain), relocations/recoveries
+- [x] Shards page: not started shards with unassigned reasons, allocation explain (on click), active recoveries, all shards (search / filters)
+- [x] Indices page: flat or grouped by data stream, write indices only, hide system / hidden, indexing / search rates (toggle), detail panel (settings, aliases, ILM, shards)
 - [x] Tasks view (list, group by action, long-running first) — read-only
 - [ ] Health report + health advisor flags (swap, compressed oops, heap > 31 GB, watermarks, shards per node)
 - [ ] Ingest pipeline stats

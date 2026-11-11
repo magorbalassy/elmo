@@ -1,0 +1,128 @@
+<div class="page-header">
+  <h2>Indices</h2>
+  <app-refresh-control
+    [refresh]="polling.refresh()"
+    (refreshChange)="polling.select(uuid(), $event)"
+    [lastUpdated]="lastUpdated()"
+    [stale]="!!error() && !!data()"
+    [loading]="fetching()"
+    (refreshNow)="refreshNow()" />
+</div>
+
+@if (!data()) {
+  @if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+      <button mat-flat-button (click)="refreshNow()"><mat-icon>refresh</mat-icon> Retry</button>
+    </div>
+  } @else {
+    <div class="loading"><mat-spinner></mat-spinner></div>
+  }
+} @else {
+  @if (error()) {
+    <div class="stale-banner">
+      <mat-icon>sync_problem</mat-icon>
+      Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+    </div>
+  }
+
+  @if (data(); as d) {
+    <div class="summary-cards">
+      <div class="section-card stat">
+        <div class="stat-label">Indices</div>
+        <div class="stat-value">{{ d.total.toLocaleString() }}</div>
+        <div class="stat-sub">{{ d.system.toLocaleString() }} system / hidden, {{ d.status['close'] ?? 0 }} closed</div>
+      </div>
+      <div class="section-card stat" [class.warn]="healthCount('yellow') > 0" [class.danger]="healthCount('red') > 0">
+        <div class="stat-label">Red / yellow</div>
+        <div class="stat-value">{{ healthCount('red') }} / {{ healthCount('yellow') }}</div>
+        <div class="stat-sub">red: primaries missing, yellow: replicas missing</div>
+      </div>
+      <div class="section-card stat">
+        <div class="stat-label">Data streams</div>
+        <div class="stat-value">{{ d.data_streams.toLocaleString() }}</div>
+        <div class="stat-sub">hidden ones included</div>
+      </div>
+      <div class="section-card stat">
+        <div class="stat-label">Size (all copies)</div>
+        <div class="stat-value">{{ bytes(d.store) }}</div>
+        <div class="stat-sub">{{ d.docs.toLocaleString() }} docs</div>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="toolbar compact-fields">
+        <mat-button-toggle-group [value]="view()" (change)="view.set($event.value)" hideSingleSelectionIndicator>
+          <mat-button-toggle value="flat" matTooltip="One row per index">Indices</mat-button-toggle>
+          <mat-button-toggle value="streams" matTooltip="Data streams with their backing indices (click to open), other indices as they are">Data streams</mat-button-toggle>
+        </mat-button-toggle-group>
+
+        <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
+          <mat-icon matPrefix>search</mat-icon>
+          <input matInput placeholder="Index or data stream name" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+          @if (search()) {
+            <button matSuffix mat-icon-button (click)="search.set('')"><mat-icon>close</mat-icon></button>
+          }
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="health-select" subscriptSizing="dynamic">
+          <mat-label>Health</mat-label>
+          <mat-select [value]="health()" (valueChange)="health.set($event)">
+            <mat-option value="">All</mat-option>
+            @for (h of ['red', 'yellow', 'green']; track h) { <mat-option [value]="h">{{ h }} ({{ healthCount(h) }})</mat-option> }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="sort-select" subscriptSizing="dynamic">
+          <mat-label>Sort by</mat-label>
+          <mat-select [value]="sort()" (valueChange)="sort.set($event)">
+            @for (s of sorts; track s.value) {
+              <mat-option [value]="s.value" [disabled]="!rates() && (s.value === 'index_rate' || s.value === 'search_rate')">{{ s.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="limit-select" subscriptSizing="dynamic">
+          <mat-label>Show</mat-label>
+          <mat-select [value]="limit()" (valueChange)="limit.set($event)">
+            @for (l of limits; track l) { <mat-option [value]="l">first {{ l }}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+
+        @if (hasFilters()) {
+          <button mat-button (click)="clearFilters()"><mat-icon>filter_alt_off</mat-icon> Clear filters</button>
+        }
+      </div>
+
+      <div class="toolbar toggles">
+        <mat-slide-toggle [checked]="hideSystem()" (change)="hideSystem.set($event.checked)"
+                          matTooltip="Hidden and system indices (names starting with a dot, e.g. .kibana, .security), and hidden data streams. The backing indices (.ds-...) of normal data streams stay.">
+          Hide system / hidden
+        </mat-slide-toggle>
+        <mat-slide-toggle [checked]="writeOnly()" (change)="writeOnly.set($event.checked)"
+                          matTooltip="Of each data stream only its write index (the newest backing index, receiving new documents). Indices outside data streams stay.">
+          Write indices only
+        </mat-slide-toggle>
+        <mat-slide-toggle [checked]="rates()" (change)="rates.set($event.checked); !$event.checked && (sort() === 'index_rate' || sort() === 'search_rate') && sort.set('size')"
+                          matTooltip="Indexing and search rates per index. Asks the cluster for index stats as well (only while this is on); the first refresh has no rates yet.">
+          Indexing / search rates
+        </mat-slide-toggle>
+        <span class="spacer"></span>
+        <span class="muted">
+          {{ d.rows.length.toLocaleString() }} shown
+          @if (d.matching > d.rows.length) { (first of {{ d.matching.toLocaleString() }} matching) }
+        </span>
+      </div>
+
+      <ag-grid-angular class="grid" [theme]="theme()" [rowData]="rows()" [columnDefs]="columns()"
+                       [defaultColDef]="defaultColDef" [getRowId]="getRowId" [postSortRows]="postSortRows"
+                       [tooltipShowDelay]="300" [suppressCellFocus]="true" [enableCellTextSelection]="true"
+                       [rowClass]="'clickable'" (rowClicked)="onRowClicked($event)" />
+    </div>
+  }
+}
+
+@if (detail(); as name) {
+  <app-index-detail [uuid]="uuid()" [index]="name" (closed)="detail.set(null)" />
+}

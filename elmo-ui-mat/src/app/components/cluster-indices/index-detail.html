@@ -1,0 +1,121 @@
+<div class="header">
+  <h3 class="mono" [matTooltip]="index()">{{ index() }}</h3>
+  <div class="actions">
+    <button mat-icon-button (click)="refresh()" [disabled]="loading()" matTooltip="Load again">
+      @if (loading()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>refresh</mat-icon> }
+    </button>
+    <button mat-icon-button (click)="closed.emit()" matTooltip="Close (Esc)"><mat-icon>close</mat-icon></button>
+  </div>
+</div>
+<p class="hint">Settings, aliases and ILM are asked when you open the panel (not polled); size and shards come from the shared index / shard data (refreshed at their polling interval).</p>
+
+@if (error()) {
+  <div class="error-banner"><mat-icon>error</mat-icon> {{ error() }}</div>
+}
+
+@if (data(); as d) {
+  @for (e of d.errors | keyvalue; track e.key) {
+    <div class="error-banner"><mat-icon>error</mat-icon> {{ e.key }}: {{ e.value }}</div>
+  }
+
+  @if (d.row; as r) {
+    <section>
+      <h4>Index</h4>
+      <div class="kv"><span>Health / status</span><b><span class="dot" [class]="r.health"></span> {{ r.health || '-' }} / {{ r.status || '-' }}</b></div>
+      <div class="kv"><span>Primaries / replicas</span><b>{{ r.pri ?? '-' }} / {{ r.rep ?? '-' }}</b></div>
+      <div class="kv"><span>Docs</span><b>{{ r.docs?.toLocaleString() ?? '-' }}</b><span class="muted">{{ r.docs_deleted ? r.docs_deleted.toLocaleString() + ' deleted' : '' }}</span></div>
+      <div class="kv"><span>Size</span><b>{{ bytes(r.store) }}</b><span class="muted">{{ bytes(r.pri_store) }} primaries</span></div>
+      <div class="kv"><span>Created</span><b>{{ r.created ? (r.created | date:'medium') : '-' }}</b></div>
+    </section>
+  }
+
+  @if (d.data_stream; as ds) {
+    <section>
+      <h4>Data stream</h4>
+      <div class="kv"><span>Name</span><b class="mono">{{ ds.name }}</b></div>
+      <div class="kv"><span>Write index</span><b class="mono">{{ ds.write_index || '-' }}</b><span class="muted">{{ ds.write_index === d.index ? '(this one)' : '' }}</span></div>
+      <div class="kv"><span>Template / ILM policy</span><b>{{ ds.template || '-' }} / {{ ds.ilm_policy || '-' }}</b></div>
+      <div class="kv"><span>Generation</span><b>{{ ds.generation ?? '-' }}</b><span class="muted">{{ ds.hidden ? 'hidden' : '' }} {{ ds.system ? 'system' : '' }}</span></div>
+    </section>
+  }
+
+  @if (!d.errors['ilm']) {
+    <section [class.failed]="ilmFailed()">
+      <h4>Lifecycle (ILM)</h4>
+      @if (d.ilm['managed'] === false) {
+        <p class="muted">Not managed by ILM.</p>
+      } @else {
+        @for (k of ['policy', 'phase', 'action', 'step', 'age']; track k) {
+          @if (hasIlm(k)) { <div class="kv"><span>{{ k }}</span><b>{{ ilmValue(k) }}</b></div> }
+        }
+        @for (k of ['phase_time_millis', 'step_time_millis']; track k) {
+          @if (hasIlm(k)) { <div class="kv"><span>{{ k === 'phase_time_millis' ? 'phase since' : 'step since' }}</span><span>{{ ilmValue(k) }}</span></div> }
+        }
+        @if (ilmFailed()) {
+          <div class="kv"><span>Failed step</span><b class="warn">{{ ilmValue('failed_step') }}</b><span class="muted">{{ hasIlm('failed_step_retry_count') ? 'retries: ' + ilmValue('failed_step_retry_count') : '' }}{{ hasIlm('is_auto_retryable_error') ? ', auto retry: ' + ilmValue('is_auto_retryable_error') : '' }}</span></div>
+        }
+        @if (hasIlm('step_info')) { <pre class="step-info">{{ ilmValue('step_info') }}</pre> }
+      }
+    </section>
+  }
+
+  @if (keySettings().length) {
+    <section>
+      <h4>Key settings</h4>
+      @for (s of keySettings(); track s.key) {
+        <div class="kv"><span class="mono">{{ s.key }}</span><b class="mono">{{ s.value }}</b></div>
+      }
+    </section>
+  }
+
+  @if (!d.errors['aliases']) {
+    <section>
+      <h4>Aliases</h4>
+      @for (a of d.aliases; track a.name) {
+        <div class="kv"><span class="mono">{{ a.name }}</span><b>{{ a.is_write_index ? 'write index' : '' }}</b><span class="muted">{{ a.is_hidden ? 'hidden' : '' }} {{ a.filter ? 'filtered' : '' }} {{ a.routing ? 'routing' : '' }}</span></div>
+      } @empty {
+        <p class="muted">No aliases.</p>
+      }
+    </section>
+  }
+
+  <section>
+    <h4>Shards <span class="muted">({{ d.shards.length }})</span></h4>
+    @if (d.shards.length) {
+      <table class="shards">
+        <thead><tr><th>Shard</th><th>Copy</th><th>State</th><th>Node</th><th class="num">Docs</th><th class="num">Size</th></tr></thead>
+        <tbody>
+          @for (s of d.shards; track $index) {
+            <tr>
+              <td>{{ s.shard }}</td>
+              <td>{{ s.prirep === 'p' ? 'primary' : 'replica' }}</td>
+              <td [class.warn]="s.state === 'UNASSIGNED'" [matTooltip]="s.unassigned_reason ? (reasonHelp[s.unassigned_reason] || s.unassigned_reason) : ''">
+                {{ s.state }}{{ s.unassigned_reason ? ' (' + s.unassigned_reason + ')' : '' }}
+              </td>
+              <td class="mono">{{ s.node || '-' }}{{ s.relocating_to ? ' → ' + s.relocating_to : '' }}</td>
+              <td class="num">{{ s.docs?.toLocaleString() ?? '-' }}</td>
+              <td class="num">{{ bytes(s.store) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="muted">No shards found (the shard data may be older than this index).</p>
+    }
+  </section>
+
+  @if (allSettings().length) {
+    <button mat-button (click)="showAll.set(!showAll())">
+      <mat-icon>{{ showAll() ? 'expand_less' : 'tune' }}</mat-icon> {{ showAll() ? 'Hide' : 'Show' }} all settings ({{ allSettings().length }})
+    </button>
+    @if (showAll()) {
+      <section>
+        @for (s of allSettings(); track s.key) {
+          <div class="kv wide"><span class="mono">{{ s.key }}</span><span class="mono value">{{ s.value }}</span></div>
+        }
+      </section>
+    }
+  }
+} @else if (loading()) {
+  <div class="loading"><mat-spinner diameter="32"></mat-spinner></div>
+}

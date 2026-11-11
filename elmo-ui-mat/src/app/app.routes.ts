@@ -9,5 +9,7 @@ export const routes: Routes = [
   { path: 'clusters/:uuid/health', canActivate: [authGuard], loadComponent: () => import('./components/cluster-detail/cluster-detail').then(m => m.ClusterDetailComponent) },
   { path: 'clusters/:uuid/performance', canActivate: [authGuard], loadComponent: () => import('./components/cluster-performance/cluster-performance').then(m => m.ClusterPerformanceComponent) },
   { path: 'clusters/:uuid/tasks', canActivate: [authGuard], loadComponent: () => import('./components/cluster-tasks/cluster-tasks').then(m => m.ClusterTasksComponent) },
+  { path: 'clusters/:uuid/indices', canActivate: [authGuard], loadComponent: () => import('./components/cluster-indices/cluster-indices').then(m => m.ClusterIndicesComponent) },
+  { path: 'clusters/:uuid/shards', canActivate: [authGuard], loadComponent: () => import('./components/cluster-shards/cluster-shards').then(m => m.ClusterShardsComponent) },
   { path: 'clusters/:uuid/indexing-pressure', canActivate: [authGuard], loadComponent: () => import('./components/cluster-indexing-pressure/cluster-indexing-pressure').then(m => m.ClusterIndexingPressureComponent) },
 ];

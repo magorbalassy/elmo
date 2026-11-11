@@ -12,7 +12,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { of, switchMap } from 'rxjs';
-import { BackendService, ClusterAuthType, ClusterRequest, ClusterSettings, PollDataType, PollIntervals, StandardResponse } from '../../services/backend';
+import { AUTO_POLL_TYPES, BackendService, ClusterAuthType, ClusterRequest, ClusterSettings, DEFAULT_POLL_INTERVALS, PollDataType, PollIntervals, StandardResponse } from '../../services/backend';
 import { REFRESH_OPTIONS } from '../../shared/poller';
 
 // Dialog data: no data = add, { cluster_uuid } = edit
@@ -69,11 +69,16 @@ export class ClusterAddComponent {
     { id: 'performance', label: 'Performance' },
     { id: 'health', label: 'Cluster health' },
     { id: 'shards', label: 'Shards' },
+    { id: 'indices', label: 'Indices' },
+    { id: 'index_stats', label: 'Index rates' },
     { id: 'tasks', label: 'Tasks' },
     { id: 'settings', label: 'Cluster settings' },
   ];
-  // Defaults until loaded (same as backend/poll_store.py)
-  intervals: PollIntervals = { nodes: 10, pressure: 10, performance: 10, health: 30, shards: 30, tasks: 30, settings: 0 };
+  // Defaults until loaded (same as backend/poll_store.py); null = auto by shard count
+  intervals: PollIntervals = { ...DEFAULT_POLL_INTERVALS };
+  readonly autoTypes = AUTO_POLL_TYPES;
+  // Auto interval in effect and the shard count it comes from (known once loaded)
+  auto = signal<{ seconds: number; shards: number | null } | null>(null);
   private loadedIntervals: PollIntervals | null = null;
 
   // Edit mode: secrets stored in the backend (never sent to the UI)
@@ -90,8 +95,11 @@ export class ClusterAddComponent {
       this.backend.getPolling(this.uuid).subscribe({
         next: (res) => {
           if (res.success) {
-            this.intervals = { ...res.data.intervals };
-            this.loadedIntervals = { ...res.data.intervals };
+            const intervals = { ...res.data.intervals };
+            for (const t of res.data.auto as PollDataType[]) intervals[t] = null;
+            this.intervals = intervals;
+            this.loadedIntervals = { ...intervals };
+            this.auto.set({ seconds: res.data.intervals['shards'], shards: res.data.shard_count });
           }
         },
         error: () => {}
@@ -201,7 +209,7 @@ export class ClusterAddComponent {
   }
 
   private changedIntervals(): Partial<PollIntervals> {
-    const base = this.loadedIntervals ?? { nodes: 10, pressure: 10, performance: 10, health: 30, shards: 30, tasks: 30, settings: 0 };
+    const base = this.loadedIntervals ?? DEFAULT_POLL_INTERVALS;
     return Object.fromEntries(this.pollTypes
       .filter(t => this.intervals[t.id] !== base[t.id])
       .map(t => [t.id, this.intervals[t.id]]));

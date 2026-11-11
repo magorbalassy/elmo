@@ -1,0 +1,150 @@
+<div class="page-header">
+  <h2>Shards</h2>
+  <app-refresh-control
+    [refresh]="polling.refresh()"
+    (refreshChange)="polling.select(uuid(), $event)"
+    [lastUpdated]="lastUpdated()"
+    [stale]="!!error() && !!summary()"
+    [loading]="fetching()"
+    (refreshNow)="refreshNow()" />
+</div>
+
+@if (!summary()) {
+  @if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+      <button mat-flat-button (click)="refreshNow()"><mat-icon>refresh</mat-icon> Retry</button>
+    </div>
+  } @else {
+    <div class="loading"><mat-spinner></mat-spinner></div>
+  }
+} @else {
+  @if (error()) {
+    <div class="stale-banner">
+      <mat-icon>sync_problem</mat-icon>
+      Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+    </div>
+  }
+
+  @if (summary(); as s) {
+    <div class="summary-cards">
+      <div class="section-card stat">
+        <div class="stat-label">Shards</div>
+        <div class="stat-value">{{ s.total.toLocaleString() }}</div>
+        <div class="stat-sub">{{ s.primaries.toLocaleString() }} primaries</div>
+      </div>
+      <div class="section-card stat" [class.warn]="count('UNASSIGNED') > 0" [class.danger]="s.unassigned_primaries > 0">
+        <div class="stat-label">Unassigned</div>
+        <div class="stat-value">{{ count('UNASSIGNED').toLocaleString() }}</div>
+        <div class="stat-sub">{{ s.unassigned_primaries }} primaries (data missing)</div>
+      </div>
+      <div class="section-card stat">
+        <div class="stat-label">Initializing / relocating</div>
+        <div class="stat-value">{{ count('INITIALIZING') }} / {{ count('RELOCATING') }}</div>
+        <div class="stat-sub">being built / moving to another node</div>
+      </div>
+      <div class="section-card stat">
+        <div class="stat-label">Active recoveries</div>
+        <div class="stat-value">{{ s.recoveries.length }}</div>
+        <div class="stat-sub">shard copies being copied or restored</div>
+      </div>
+    </div>
+
+    <!-- Problems: every shard that is not STARTED -->
+    <div class="section-card">
+      <div class="section-card-title">
+        Not started
+        <span class="muted hint">click a shard to see why (allocation explain)</span>
+      </div>
+      @if (s.problems_total === 0) {
+        <p class="all-good"><mat-icon>check_circle</mat-icon> All shards are started.</p>
+      } @else {
+        @if (reasons().length) {
+          <div class="chip-strip">
+            <span class="muted">Unassigned by reason:</span>
+            @for (r of reasons(); track r.reason) {
+              <button class="chip" [class.active]="reasonFilter() === r.reason" (click)="toggleReason(r.reason)"
+                      [matTooltip]="(reasonHelp[r.reason] || r.reason) + ' - click to filter'">
+                {{ r.reason }} <span class="count">{{ r.count }}</span>
+              </button>
+            }
+          </div>
+        }
+        @if (s.problems_total > s.problems.length) {
+          <p class="muted small">Showing the first {{ s.problems.length }} of {{ s.problems_total.toLocaleString() }} (unassigned primaries first).</p>
+        }
+        <ag-grid-angular class="problems-grid" [theme]="theme()" [rowData]="problems()" [columnDefs]="problemColumns"
+                         [defaultColDef]="defaultColDef" [getRowId]="getShardId" [tooltipShowDelay]="300"
+                         [suppressCellFocus]="true" [enableCellTextSelection]="true"
+                         [rowClass]="'clickable'" (rowClicked)="onShardClicked($event)" />
+      }
+    </div>
+
+    <!-- Active recoveries -->
+    @if (s.recoveries.length) {
+      <div class="section-card">
+        <div class="section-card-title">Active recoveries</div>
+        <ag-grid-angular class="recovery-grid" [theme]="theme()" [rowData]="s.recoveries" [columnDefs]="recoveryColumns"
+                         [defaultColDef]="defaultColDef" [getRowId]="getRecoveryId" [tooltipShowDelay]="300"
+                         [suppressCellFocus]="true" [enableCellTextSelection]="true" />
+      </div>
+    }
+  }
+
+  <!-- All shards -->
+  <div class="section-card">
+    <div class="section-card-title">All shards</div>
+    <div class="toolbar compact-fields">
+      <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
+        <mat-icon matPrefix>search</mat-icon>
+        <input matInput placeholder="Index or node name" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+        @if (search()) {
+          <button matSuffix mat-icon-button (click)="search.set('')"><mat-icon>close</mat-icon></button>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="state-select" subscriptSizing="dynamic">
+        <mat-label>State</mat-label>
+        <mat-select [value]="stateFilter()" (valueChange)="stateFilter.set($event)">
+          <mat-option value="">All states</mat-option>
+          @for (st of states; track st) { <mat-option [value]="st">{{ st }} ({{ count(st) }})</mat-option> }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="node-select" subscriptSizing="dynamic">
+        <mat-label>Node</mat-label>
+        <mat-select [value]="nodeFilter()" (valueChange)="nodeFilter.set($event)">
+          <mat-option value="">All nodes</mat-option>
+          @for (n of list()?.nodes ?? []; track n) { <mat-option [value]="n">{{ n }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="limit-select" subscriptSizing="dynamic">
+        <mat-label>Show</mat-label>
+        <mat-select [value]="limit()" (valueChange)="limit.set($event)">
+          @for (l of limits; track l) { <mat-option [value]="l">{{ l }} largest</mat-option> }
+        </mat-select>
+      </mat-form-field>
+
+      @if (hasFilters()) {
+        <button mat-button (click)="clearFilters()"><mat-icon>filter_alt_off</mat-icon> Clear filters</button>
+      }
+      <span class="spacer"></span>
+      @if (list(); as l) {
+        <span class="muted">
+          {{ l.shards.length.toLocaleString() }} shown
+          @if (l.matching > l.shards.length) { (largest of {{ l.matching.toLocaleString() }} matching) }
+        </span>
+      }
+    </div>
+    <ag-grid-angular class="grid" [theme]="theme()" [rowData]="list()?.shards ?? []" [columnDefs]="shardColumns"
+                     [defaultColDef]="defaultColDef" [getRowId]="getShardId" [tooltipShowDelay]="300"
+                     [suppressCellFocus]="true" [enableCellTextSelection]="true"
+                     [rowClass]="'clickable'" (rowClicked)="onShardClicked($event)" />
+  </div>
+}
+
+@if (explain(); as t) {
+  <app-shard-explain [uuid]="uuid()" [target]="t" (closed)="explain.set(null)" />
+}

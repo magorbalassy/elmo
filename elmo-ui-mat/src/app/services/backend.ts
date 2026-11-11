@@ -59,8 +59,24 @@ export interface ClusterSettings {
 }
 
 // Collector polling interval per data type, seconds (0 = manual refresh only)
-export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'tasks' | 'settings';
-export type PollIntervals = Record<PollDataType, number>;
+export interface IndexFilters {
+  limit: number;
+  search: string;
+  health: string;
+  hideSystem: boolean;
+  writeOnly: boolean;
+  view: 'flat' | 'streams';
+  sort: 'size' | 'docs' | 'index_rate' | 'search_rate';
+  rates: boolean;
+}
+
+export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'settings';
+// Seconds, 0 = manual refresh only, null = auto (by shard count: shards, indices, index_stats)
+export type PollIntervals = Record<PollDataType, number | null>;
+export const AUTO_POLL_TYPES: PollDataType[] = ['shards', 'indices', 'index_stats'];
+export const DEFAULT_POLL_INTERVALS: PollIntervals = {
+  nodes: 10, pressure: 10, performance: 10, health: 30, shards: null, indices: null, index_stats: null, tasks: 30, settings: 0,
+};
 
 export interface TaskFilters {
   limit: number;
@@ -213,6 +229,35 @@ export class BackendService {
   // Shards of one node (name)
   getNodeShards(uuid: string, node: string, refresh = false): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/shards`, { params: { refresh, node } });
+  }
+
+  // Shard counts, not started shards, unassigned reasons, active recoveries
+  getShards(uuid: string, refresh = false): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/shards`, { params: { refresh } });
+  }
+
+  // Largest `limit` shards matching the filters (index / node name contains `search`, state, node name)
+  getShardList(uuid: string, refresh: boolean, f: { limit: number; search: string; state: string; node: string }): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/shards/list`, { params: { refresh, ...f } });
+  }
+
+  // Allocation explain of one shard copy (node: the node holding an assigned copy), on demand
+  getAllocationExplain(uuid: string, index: string, shard: number, primary: boolean, node?: string | null): Observable<StandardResponse> {
+    const params: Record<string, string | number | boolean> = { index, shard, primary };
+    if (node) params['node'] = node;
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/shards/explain`, { params });
+  }
+
+  // Indices matching the filters (first `limit` by `sort`), flat or grouped by data stream; rates on request
+  getIndices(uuid: string, refresh: boolean, f: IndexFilters): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/indices`, {
+      params: { refresh, limit: f.limit, search: f.search, health: f.health, hide_system: f.hideSystem, write_only: f.writeOnly, view: f.view, sort: f.sort, rates: f.rates },
+    });
+  }
+
+  // Detail of one index (settings, aliases, ILM, shards), on demand
+  getIndexDetail(uuid: string, index: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/indices/${encodeURIComponent(index)}/detail`);
   }
 
   // Hot threads of one node (id), captured on demand

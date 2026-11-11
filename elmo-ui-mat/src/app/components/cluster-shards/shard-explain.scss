@@ -1,0 +1,192 @@
+// Fixed panel on the right, below the toolbar (like the node drawer)
+:host {
+  position: fixed;
+  top: 64px;
+  right: 0;
+  bottom: 0;
+  z-index: 900;
+  width: min(680px, 100vw);
+  padding: 0.75rem 1rem 1rem;
+  box-sizing: border-box;
+  background: var(--mat-sys-surface);
+  border-left: 1px solid var(--mat-sys-outline-variant);
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.2);
+  overflow-y: auto;
+  font-size: 0.85rem;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+
+  h3 {
+    margin: 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.mono {
+  font-family: monospace;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.hint {
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+  margin: 0.15rem 0 0.75rem;
+}
+
+.error-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 6px;
+  color: var(--mat-sys-on-error-container);
+  background: var(--mat-sys-error-container);
+}
+
+section {
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+  line-height: 1.45;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 0.5rem;
+  padding: 0.1rem 0;
+
+  > span:first-child {
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .value {
+    word-break: break-word;
+  }
+}
+
+.verdict {
+  border-left-width: 4px;
+
+  &.ok {
+    border-left-color: #43a047;
+  }
+
+  &.bad {
+    border-left-color: var(--mat-sys-error);
+  }
+
+  &.wait {
+    border-left-color: #fb8c00;
+  }
+}
+
+h4 {
+  margin: 1rem 0 0.5rem;
+  font-weight: 500;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.badge {
+  padding: 0 8px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 18px;
+  color: #fff;
+  background: #757575;
+
+  &.ok {
+    background: #43a047;
+  }
+
+  &.bad {
+    background: #e53935;
+  }
+
+  &.wait {
+    background: #fb8c00;
+  }
+}
+
+.nodes {
+  margin: 0.25rem 0 0.4rem;
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+  word-break: break-word;
+}
+
+.link {
+  border: none;
+  background: none;
+  padding: 0 0.25rem;
+  color: var(--mat-sys-primary);
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.reason {
+  margin-top: 0.35rem;
+
+  .decider + .muted {
+    margin-left: 0.4rem;
+  }
+}
+
+.decider {
+  font-family: monospace;
+  font-weight: 600;
+}
+
+.explanation {
+  margin: 0.15rem 0 0 1rem;
+  word-break: break-word;
+}
+
+.raw {
+  font-family: monospace;
+  font-size: 11px;
+  white-space: pre;
+  overflow-x: auto;
+  padding: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: 2rem;
+}
+
+@media (max-width: 800px) {
+  :host {
+    top: 56px;
+  }
+}

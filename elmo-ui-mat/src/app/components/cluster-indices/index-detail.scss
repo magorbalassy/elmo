@@ -1,0 +1,177 @@
+// Fixed panel on the right, below the toolbar (like the node drawer and the allocation explain panel)
+:host {
+  position: fixed;
+  top: 64px;
+  right: 0;
+  bottom: 0;
+  z-index: 900;
+  width: min(680px, 100vw);
+  padding: 0.75rem 1rem 1rem;
+  box-sizing: border-box;
+  background: var(--mat-sys-surface);
+  border-left: 1px solid var(--mat-sys-outline-variant);
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.2);
+  overflow-y: auto;
+  font-size: 0.85rem;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+
+  h3 {
+    margin: 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.mono {
+  font-family: monospace;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.hint {
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+  margin: 0.15rem 0 0.75rem;
+}
+
+.error-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 6px;
+  color: var(--mat-sys-on-error-container);
+  background: var(--mat-sys-error-container);
+}
+
+section {
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+  line-height: 1.45;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 0.5rem;
+  padding: 0.1rem 0;
+
+  > span:first-child {
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .value {
+    word-break: break-word;
+  }
+}
+
+h4 {
+  margin: 0 0 0.35rem;
+  font-weight: 500;
+}
+
+.kv {
+  grid-template-columns: 11rem auto 1fr;
+  align-items: baseline;
+
+  > span:first-child {
+    overflow-wrap: anywhere;
+  }
+
+  &.wide {
+    grid-template-columns: minmax(12rem, 40%) 1fr;
+    font-size: 0.8rem;
+  }
+}
+
+.warn {
+  color: var(--mat-sys-error);
+}
+
+section.failed {
+  border-left: 4px solid var(--mat-sys-error);
+}
+
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #9e9e9e;
+  vertical-align: middle;
+
+  &.green {
+    background: #43a047;
+  }
+
+  &.yellow {
+    background: #fbc02d;
+  }
+
+  &.red {
+    background: #e53935;
+  }
+}
+
+.step-info {
+  font-family: monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0.4rem 0 0;
+}
+
+.shards {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.2rem 0.4rem;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+  }
+
+  th {
+    font-weight: 500;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .num {
+    text-align: right;
+  }
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: 2rem;
+}
+
+@media (max-width: 800px) {
+  :host {
+    top: 56px;
+  }
+}

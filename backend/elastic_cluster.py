@@ -194,9 +194,53 @@ class ElasticCluster:
         return master[0].get("id") if master else None
 
     async def get_shards_list(self, timeout: Optional[float] = None) -> List[Dict[str, Any]]:
-        """All shards with state, docs, size (bytes), node and unassigned reason (_cat/shards)."""
+        """All shards with state, docs, size (bytes), node and unassigned reason / duration / details (_cat/shards)."""
         return _body(await self._quick(timeout).cat.shards(
-            format="json", bytes="b", h="index,shard,prirep,state,docs,store,node,unassigned.reason"))
+            format="json", bytes="b", time="ms",
+            h="index,shard,prirep,state,docs,store,node,unassigned.reason,unassigned.for,unassigned.details"))
+
+    async def get_recoveries(self, timeout: Optional[float] = None) -> List[Dict[str, Any]]:
+        """Shard recoveries in progress (relocations, replica builds, snapshot restores...), bytes and ms."""
+        return _body(await self._quick(timeout).cat.recovery(
+            format="json", active_only=True, bytes="b", time="ms",
+            h="index,shard,time,type,stage,source_node,target_node,files_percent,bytes_percent,"
+              "bytes_total,bytes_recovered,translog_ops_percent"))
+
+    async def get_indices_list(self, timeout: Optional[float] = None) -> List[Dict[str, Any]]:
+        """All indices (hidden too) with health, status, shard counts, docs, sizes (bytes), creation (_cat/indices)."""
+        return _body(await self._quick(timeout).cat.indices(
+            format="json", bytes="b", expand_wildcards="all",
+            h="health,status,index,pri,rep,docs.count,docs.deleted,store.size,pri.store.size,creation.date"))
+
+    async def get_data_streams(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Data streams (hidden too) with their backing indices (the last one is the write index)."""
+        return _body(await self._quick(timeout).indices.get_data_stream(
+            name="*", expand_wildcards="all",
+            filter_path="data_streams.name,data_streams.indices.index_name,data_streams.hidden,data_streams.system,"
+                        "data_streams.status,data_streams.template,data_streams.ilm_policy,data_streams.generation"))
+
+    async def get_index_stats(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Indexing / search counters per index (only the counters used for the rates)."""
+        return _body(await self._quick(timeout).indices.stats(
+            metric="indexing,search", level="indices", expand_wildcards="all",
+            filter_path="indices.*.primaries.indexing.index_total,indices.*.total.search.query_total"))
+
+    async def get_index_detail(self, index: str, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Settings (flat), aliases and ILM explain of one index; a part that fails is returned as its error."""
+        client = self._quick(timeout)
+        settings, aliases, ilm = await asyncio.gather(
+            client.indices.get_settings(index=index, flat_settings=True),
+            client.indices.get_alias(index=index),
+            client.ilm.explain_lifecycle(index=index),
+            return_exceptions=True)
+        part = lambda r: {"error": str(r) or type(r).__name__} if isinstance(r, Exception) else _body(r)  # noqa: E731
+        return {"settings": part(settings), "aliases": part(aliases), "ilm": part(ilm)}
+
+    async def allocation_explain(self, index: str, shard: int, primary: bool, current_node: Optional[str] = None,
+                                 timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Why a shard copy is unassigned / where it is allowed to be (_cluster/allocation/explain)."""
+        return _body(await self._quick(timeout).cluster.allocation_explain(
+            index=index, shard=shard, primary=primary, current_node=current_node))
 
     async def get_hot_threads(self, node_id: str, threads: int = 3, interval: str = "500ms",
                               timeout: Optional[float] = None) -> str:

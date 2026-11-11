@@ -121,12 +121,15 @@
       }
 
       <div class="section-title">Polling</div>
-      <div class="hint">How often Elmo asks the cluster while someone views the data (shared by all users, also changeable on the pages). Longer for heavy clusters.</div>
+      <div class="hint">How often Elmo asks the cluster while someone views the data (shared by all users, also changeable on the pages). Longer for heavy clusters. Auto (shards, indices, index rates): 30s under 2,000 shards, 60s up to 10,000, 120s above{{ auto()?.shards !== null && auto()?.shards !== undefined ? '; this cluster has ' + auto()!.shards!.toLocaleString() + ' shards' : '' }}.</div>
       <div class="polling-grid">
         @for (t of pollTypes; track t.id) {
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ t.label }}</mat-label>
             <mat-select [(ngModel)]="intervals[t.id]">
+              @if (autoTypes.includes(t.id)) {
+                <mat-option [value]="null">Auto{{ auto() ? ' (' + auto()!.seconds + 's now)' : '' }}</mat-option>
+              }
               @for (o of pollOptions; track o.value) {
                 <mat-option [value]="o.value">{{ o.value === 0 ? 'Manual refresh only' : o.label }}</mat-option>
               }

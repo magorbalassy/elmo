@@ -85,13 +85,13 @@ The clusters are not contacted at startup. The clusters list comes from the stor
 The pages do not query Elasticsearch directly: the collector (`backend/collector.py`) fetches the data and keeps the last sample per cluster and data type.
 - The UI drives it: a data type of a cluster is fetched only while someone views it, at most once per polling interval. Nobody looking (or only hidden browser tabs) = no polling.
 - Several viewers of the same cluster share one sample, so the load on Elasticsearch does not grow with the number of users. Requests arriving together share one fetch.
-- Polling interval per cluster and data type (stored in the database, missing = default): node stats 10s, indexing pressure 10s, performance 10s, health 30s, shards 30s, tasks 30s, cluster settings 0 (= fetched once, then only on manual refresh). Admins set them in the cluster dialog, any user can change them with the refresh selector of a page; the change applies to everyone, the pages follow the interval returned with each response.
+- Polling interval per cluster and data type (stored in the database, missing = default): node stats 10s, indexing pressure 10s, performance 10s, health 30s, tasks 30s, cluster settings 0 (= fetched once, then only on manual refresh); shards, indices and index rates on auto: by shard count (cluster health), 30s under 2,000 shards, 60s up to 10,000, 120s above ("Auto" in the cluster dialog; a value set by hand wins). Admins set them in the cluster dialog, any user can change them with the refresh selector of a page; the change applies to everyone, the pages follow the interval returned with each response.
 - The refresh button asks for a new sample (unless the current one is younger than 5s).
 - Errors are cached for the interval too, so an unreachable cluster is not asked again by every viewer. Each fetch is a single attempt (no retries), at most 10s.
 - Rates (index/s, search/s, rejections/s, old GC) are computed from the previous node stats sample, using the timestamps reported by Elasticsearch. The first sample, a new node or a restarted node (counter went down) show "-" until the next sample.
 - One backend replica only: with several replicas each one would poll Elasticsearch on its own.
 
-Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure`, `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node, shards not started; with `node` the shards of one node), `/nodes/{id}/hot_threads` (on demand), `/tasks` (counts per action / node, the 100 longest running), `/settings`, and `GET/PUT /polling` for the intervals.
+Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure`, `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node / unassigned reason, shards not started, active recoveries; with `node` the shards of one node), `/shards/list` (largest shards matching `search` / `state` / `node`, `limit`), `/shards/explain` (allocation explain of one copy, on demand), `/indices` (counts, first `limit` indices by `sort` matching `search` / `health` / `hide_system` / `write_only`, `view=flat|streams`, `rates` for indexing / search rates), `/indices/{index}/detail` (on demand), `/nodes/{id}/hot_threads` (on demand), `/tasks` (counts per action / node, the 100 longest running), `/settings`, and `GET/PUT /polling` for the intervals (null = auto).
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -212,6 +212,27 @@ or one cluster line (sum, average or max depending on the metric), for the last 
 
 History: kept in the backend memory for 2 hours, compact (float32), only while someone has the page open, lost on a backend restart. About 4 bytes per metric, node and sample:
 a 150-node cluster with ~180 metrics per node (most of them thread pools) takes ~80 MB for 2 hours at 10s.
+
+### Indices page
+
+Indices of the cluster (`GET _cat/indices` and `GET _data_stream`, hidden ones included, collected at the auto interval):
+- cards: indices (system / hidden, closed), red / yellow, data streams, size of all copies and docs
+- view "Indices" (one row per index, with its data stream) or "Data streams" (data streams as rows with totals over their matching backing indices, newest first when opened; other indices as they are), remembered in the browser
+- "Hide system / hidden" (on by default): indices starting with a dot and hidden / system data streams; the `.ds-` backing indices of normal data streams stay
+- "Write indices only": of each data stream only its write index (the newest backing index); indices outside data streams stay
+- "Indexing / search rates" (off by default, remembered): one more collected call (`_stats/indexing,search`, counters only) while it is on; indexing docs/s counts primaries, search queries/s all shard copies; the first refresh has no rates yet
+- search (index or data stream name), health filter, sort by size / docs / indexing rate / search rate, first 100 / 500 / 1000 / 5000 (filtering, sorting and the limit are done by the backend on its sample)
+- columns: health, name (write index tagged), data stream, status, primaries / replicas, docs, deleted docs, size, primaries size, rates, created
+- click an index: panel with health / size, its data stream, ILM (policy, phase / action / step, since when, failed step and its error), key settings, aliases, its shards (state, node, size), all settings. Settings, aliases and ILM explain are asked on click; index row and shards come from the shared samples
+
+### Shards page
+
+Shards of the cluster (`GET _cat/shards` and `GET _cat/recovery?active_only=true`, collected, default every 30s):
+- cards: shards / primaries, unassigned (red when primaries are unassigned: data missing), initializing / relocating, active recoveries
+- not started shards: unassigned primaries first, then unassigned replicas, initializing, relocating (at most 1000 listed, the counts cover all); unassigned reason (with what it means), how long, details; chips per unassigned reason filter the table
+- active recoveries: type, stage, source → target node, bytes / files / translog progress, size, average speed, elapsed time
+- all shards: the largest 100 / 500 / 1000 / 5000 (remembered) matching the search (index or node name), state and node filters; filtering is done by the backend on its sample, a relocating shard matches its target node too
+- click a shard (in both tables): allocation explain (`GET _cluster/allocation/explain`) in a side panel, asked on click only (viewers within 5 s share one answer): state, unassigned info, can allocate / can stay / rebalancing verdicts, decision per node with nodes giving the same reasons grouped (explanations that differ per node, e.g. disk usage, are listed with their nodes), the full JSON answer
 
 ### Tasks page
 

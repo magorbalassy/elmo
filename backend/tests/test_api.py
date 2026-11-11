@@ -202,12 +202,18 @@ def test_nodes_summary_cache_refresh_and_rates(client, state):
 
 def test_polling_intervals(client, state):
     h, uuid = state["h"], state["uuid"]
-    iv = client.get(f"/api/clusters/{uuid}/polling", headers=h).json()["data"]["intervals"]
-    assert iv == {"nodes": 10, "pressure": 10, "performance": 10, "health": 30, "shards": 30, "tasks": 30, "settings": 0}
+    d = client.get(f"/api/clusters/{uuid}/polling", headers=h).json()["data"]
+    assert d["intervals"] == {"nodes": 10, "pressure": 10, "performance": 10, "health": 30, "shards": 30,
+                              "indices": 30, "index_stats": 30, "tasks": 30, "settings": 0}
+    assert d["auto"] == d["auto_types"] == ["index_stats", "indices", "shards"] and d["shard_count"] < 2000
     r = client.put(f"/api/clusters/{uuid}/polling", json={"nodes": 5, "tasks": 120}, headers=h).json()
     assert r["success"] and r["data"]["intervals"]["nodes"] == 5 and r["data"]["intervals"]["health"] == 30
     assert client.get(f"/api/clusters/{uuid}/nodes/summary", headers=h).json()["data"]["poll_interval"] == 5
-    for bad in ({"bogus": 5}, {"nodes": 99999}, {"nodes": -1}):
+    r = client.put(f"/api/clusters/{uuid}/polling", json={"shards": 300}, headers=h).json()["data"]
+    assert r["intervals"]["shards"] == 300 and "shards" not in r["auto"]
+    r = client.put(f"/api/clusters/{uuid}/polling", json={"shards": None}, headers=h).json()["data"]
+    assert r["intervals"]["shards"] == 30 and "shards" in r["auto"]
+    for bad in ({"bogus": 5}, {"nodes": 99999}, {"nodes": -1}, {"nodes": None}):
         assert client.put(f"/api/clusters/{uuid}/polling", json=bad, headers=h).json()["success"] is False
     assert client.get("/api/clusters/nope/polling", headers=h).json()["success"] is False
 
@@ -216,15 +222,33 @@ def test_collected_data_types(client, state):
     h, uuid = state["h"], state["uuid"]
     # at least one shard for the per-node shards (fresh test clusters have no indices)
     httpx.put(f"{ES_URL}/elmo-test-shards", params={"wait_for_active_shards": 1},
-              json={"settings": {"number_of_replicas": 0}})  # 400 when it exists already
+              json={"settings": {"number_of_replicas": 0}}, timeout=60)  # 400 when it exists already
     pn = client.get(f"/api/clusters/{uuid}/nodes/pressure", headers=h).json()["data"]["nodes"][0]
     assert pn["can_index"] is True and pn["limit"] > 0 and pn["percent"] is not None and pn["heap_percent"] > 0
     assert pn["rejections_rate"] is None and pn["rejections_total"] == 0  # first sample: no rate yet
     sd = client.get(f"/api/clusters/{uuid}/shards", headers=h).json()["data"]
-    assert isinstance(sd["total"], int) and "states" in sd and "not_started" in sd and "by_node" not in sd
+    assert isinstance(sd["total"], int) and "problems" in sd and isinstance(sd["recoveries"], list)
+    assert "by_node" not in sd and "all" not in sd
     node = next(iter(sd["per_node"]))
     ns = client.get(f"/api/clusters/{uuid}/shards", params={"node": node}, headers=h).json()["data"]
     assert ns["node"] == node and ns["total"] == len(ns["shards"]) > 0 and isinstance(ns["shards"][0]["store"], int)
+    sl = client.get(f"/api/clusters/{uuid}/shards/list", params={"search": "elmo-test-sh", "limit": 5}, headers=h).json()["data"]
+    assert sl["matching"] == 1 and sl["shards"][0]["index"] == "elmo-test-shards" and sl["nodes"] == [node]
+    ex = client.get(f"/api/clusters/{uuid}/shards/explain",
+                    params={"index": "elmo-test-shards", "shard": 0, "primary": True, "node": node}, headers=h).json()
+    assert ex["success"] and ex["data"]["current_state"] == "started" and ex["data"]["current_node"] == node
+    bad = client.get(f"/api/clusters/{uuid}/shards/explain", params={"index": "nope", "shard": 0}, headers=h).json()
+    assert bad["success"] is False and bad["error"]
+
+    ix = client.get(f"/api/clusters/{uuid}/indices", params={"search": "elmo-test-sh", "rates": True}, headers=h).json()["data"]
+    row = ix["rows"][0]
+    assert ix["matching"] == 1 and ix["rates"] and row["index"] == "elmo-test-shards" and row["kind"] == "index"
+    assert row["pri"] == 1 and isinstance(row["store"], int) and "index_rate" in row and ix["poll_interval"] == 30
+    assert client.get(f"/api/clusters/{uuid}/indices", params={"view": "bogus"}, headers=h).status_code == 422
+    dt = client.get(f"/api/clusters/{uuid}/indices/elmo-test-shards/detail", headers=h).json()["data"]
+    assert dt["key_settings"]["index.number_of_replicas"] == "0" and dt["row"]["index"] == "elmo-test-shards"
+    assert dt["ilm"].get("managed") is False and dt["shards"][0]["prirep"] == "p"
+    assert client.get(f"/api/clusters/{uuid}/indices/nope/detail", headers=h).json()["data"]["errors"]
 
 
 def test_hot_threads(client, state):

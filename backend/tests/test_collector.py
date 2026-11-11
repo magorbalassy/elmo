@@ -102,28 +102,85 @@ def test_summarize_shards():
     s = collector.summarize_shards([
         {"index": "a", "shard": "0", "prirep": "p", "state": "STARTED", "docs": "10", "store": "100", "node": "n1"},
         {"index": "a", "shard": "0", "prirep": "r", "state": "UNASSIGNED", "docs": None, "store": None, "node": None,
-         "unassigned.reason": "NODE_LEFT"},
-        {"index": "b", "shard": "0", "prirep": "r", "state": "RELOCATING", "docs": "5", "store": "900", "node": "n1"},
-    ])
-    assert s["states"] == {"STARTED": 1, "UNASSIGNED": 1, "RELOCATING": 1}
+         "unassigned.reason": "NODE_LEFT", "unassigned.for": "5000ms", "unassigned.details": "x" * 3000},
+        {"index": "c", "shard": "1", "prirep": "p", "state": "UNASSIGNED", "node": None,
+         "unassigned.reason": "ALLOCATION_FAILED", "unassigned.for": "10"},
+        {"index": "b", "shard": "0", "prirep": "r", "state": "RELOCATING", "docs": "5", "store": "900",
+         "node": "n1 -> 10.0.0.2 Xyz123 n2"},
+    ], [{"index": "b", "shard": "0", "time": "2000", "type": "peer", "stage": "index", "source_node": "n1",
+         "target_node": "n2", "files_percent": "50.0%", "bytes_percent": "25.5%", "bytes_total": "400",
+         "bytes_recovered": "100", "translog_ops_percent": "-1.0%"}])
+    assert s["states"] == {"STARTED": 1, "UNASSIGNED": 2, "RELOCATING": 1}
     assert s["per_node"] == {"n1": {"STARTED": 1, "RELOCATING": 1}}
-    assert len(s["not_started"]) == 2
+    assert s["unassigned_primaries"] == 1 and s["primaries"] == 2
+    assert s["unassigned_reasons"] == {"NODE_LEFT": 1, "ALLOCATION_FAILED": 1}
+    # unassigned primary first, then replica, then relocating
+    assert [(p["index"], p["state"]) for p in s["problems"]] == [("c", "UNASSIGNED"), ("a", "UNASSIGNED"), ("b", "RELOCATING")]
+    assert s["problems_total"] == 3
+    a_r = s["problems"][1]
+    assert a_r["unassigned_for"] == 5000 and len(a_r["unassigned_details"]) == collector.MAX_DESCRIPTION
+    reloc = s["problems"][2]
+    assert (reloc["node"], reloc["relocating_to"]) == ("n1", "n2")
+    rec = s["recoveries"][0]
+    assert (rec["bytes_percent"], rec["bytes_per_sec"], rec["time_ms"]) == (25.5, 50, 2000)
+
     n1 = collector.node_shards(s, "n1")
     assert [x["index"] for x in n1["shards"]] == ["b", "a"]  # largest first
     assert (n1["total"], n1["primaries"], n1["docs"], n1["store"]) == (2, 1, 15, 1000)
     assert collector.node_shards(s, "nope")["shards"] == []
 
+    lst = collector.shard_list(s, 2)
+    assert lst["matching"] == 4 and [x["store"] for x in lst["shards"]] == [900, 100]
+    assert collector.shard_list(s, 10, state="UNASSIGNED")["matching"] == 2
+    assert collector.shard_list(s, 10, node="n2")["matching"] == 1    # relocation target
+    assert collector.shard_list(s, 10, search="C")["shards"][0]["index"] == "c"
+    assert lst["nodes"] == ["n1"]
 
-def test_hot_threads_on_demand_shared_and_throttled():
+
+def test_summarize_explain_groups_nodes():
+    no_tier = {"decider": "data_tier", "decision": "NO", "explanation": "wrong tier"}
+    yes = {"decider": "max_retry", "decision": "YES", "explanation": "ok"}
+    raw = {"index": "a", "shard": 0, "primary": False, "current_state": "unassigned", "can_allocate": "no",
+           "node_allocation_decisions": [
+               {"node_name": "w1", "node_decision": "no", "deciders": [no_tier, yes]},
+               {"node_name": "h1", "node_decision": "no", "deciders": [
+                   {"decider": "same_shard", "decision": "NO", "explanation": "copy here"}]},
+               {"node_name": "w2", "node_decision": "no", "deciders": [no_tier]},
+               {"node_name": "w3", "node_decision": "no", "deciders": [{**no_tier, "explanation": "other"}]},
+           ]}
+    e = collector.summarize_explain(raw)
+    assert [g["nodes"] for g in e["node_groups"]] == [["w1", "w2", "w3"], ["h1"]]
+    # YES deciders left out, distinct explanations with their nodes
+    assert e["node_groups"][0]["reasons"] == [{"decider": "data_tier", "decision": "NO", "explanations": [
+        {"text": "wrong tier", "nodes": ["w1", "w2"]}, {"text": "other", "nodes": ["w3"]}]}]
+    assert e["can_allocate"] == "no" and e["raw"] is raw
+
+
+def test_auto_interval_by_shard_count():
+    from poll_store import auto_interval
+    assert [auto_interval(n) for n in (None, 0, 1999, 2000, 10000, 10001)] == [30, 30, 30, 60, 60, 120]
+
+    async def run():
+        fake, col = make({"health": 30, "shards": None})
+        assert col.interval("shards") == 30 and col.is_auto("shards")   # unknown count: shortest
+        await col.get("health")
+        assert col.shard_count == 0                                       # fake health has no shard counts
+        col.shard_count = 5000
+        assert col.interval("shards") == 60 and col.interval("health") == 30
+    asyncio.run(run())
+
+
+def test_on_demand_shared_and_throttled():
     async def run():
         fake, col = make({})
         a, b = await asyncio.gather(col.hot_threads("id1", 3), col.hot_threads("id1", 3))
         assert a is b and fake.calls == 1 and a.data.startswith("hot threads of id1")
         assert (await col.hot_threads("id1", 3)) is a           # within FORCE_MIN_AGE: same capture
+        col._on_demand_samples[("hot", "id1", 3)].monotonic -= collector.FORCE_MIN_AGE
+        c = await col.hot_threads("id1", 3)
+        assert c is not a and fake.calls == 2
         await col.hot_threads("id2", 3)
-        assert fake.calls == 2                                   # other node: new capture
-        col._hot_threads[("id1", 3)].monotonic -= collector.FORCE_MIN_AGE
-        assert (await col.hot_threads("id1", 3)) is not a and fake.calls == 3
+        assert fake.calls == 3 and list(col._on_demand_samples) == [("hot", "id2", 3)]  # only the last one kept
     asyncio.run(run())
 
 

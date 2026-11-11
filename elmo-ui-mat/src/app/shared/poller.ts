@@ -47,7 +47,9 @@ export class ClusterPolling {
   private manual$ = new Subject<void>();
   readonly ticks$: Observable<boolean>;
 
-  constructor(private backend: BackendService, private dataType: PollDataType, defaultSeconds: number) {
+  // alsoSets: data types changed together with this one in the refresh select (e.g. indices + index rates)
+  constructor(private backend: BackendService, private dataType: PollDataType, defaultSeconds: number,
+              private alsoSets: PollDataType[] = []) {
     this.interval = signal(defaultSeconds);
     this.ticks$ = pollTicks(this.refresh, this.manual$);
   }
@@ -64,7 +66,8 @@ export class ClusterPolling {
     }
     this.paused.set(false);
     this.interval.set(seconds);
-    this.backend.setPolling(uuid, { [this.dataType]: seconds }).subscribe({ error: () => {} });
+    const values = Object.fromEntries([this.dataType, ...this.alsoSets].map(t => [t, seconds]));
+    this.backend.setPolling(uuid, values).subscribe({ error: () => {} });
   }
 
   // Interval returned with collected data (someone else may have changed it)

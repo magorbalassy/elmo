@@ -11,7 +11,7 @@
 import asyncio
 import logging
 import os
-from typing import Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Depends, Header, Body, Query
@@ -29,8 +29,9 @@ from database import init_db
 from local_auth import LocalAuth
 from session_store import SessionStore
 from cluster_store import ClusterStore
-from poll_store import PollStore, DEFAULT_INTERVALS
-from collector import ClusterCollector, Sample, node_shards, task_list
+from poll_store import AUTO_TYPES, DEFAULT_INTERVALS, PollStore, auto_interval
+from index_summary import index_list
+from collector import ClusterCollector, Sample, node_shards, shard_list, task_list
 
 # Configure logging
 logging.basicConfig(
@@ -590,16 +591,83 @@ async def get_performance(cluster_uuid: str, refresh: bool = False, metrics: str
 @api_router.get("/clusters/{cluster_uuid}/shards", response_model=StandardResponse)
 async def get_shards(cluster_uuid: str, refresh: bool = False, node: Optional[str] = None,
                      current_user: User = Depends(get_current_user)):
-    """Shard counts per state / node and the shards that are not started (collected).
-    With `node` (name): the shards of that node instead."""
+    """Shard counts per state / node / unassigned reason, the shards that are not started and active recoveries
+    (collected). With `node` (name): the shards of that node instead."""
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
     sample = await collector.get("shards", force=refresh)
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
-    data = node_shards(sample.data, node) if node else {k: v for k, v in sample.data.items() if k != "by_node"}
+    data = node_shards(sample.data, node) if node else \
+        {k: v for k, v in sample.data.items() if k not in ("by_node", "all")}
     return sample_response(collector, "shards", Sample(data=data, collected_at=sample.collected_at))
+
+
+@api_router.get("/clusters/{cluster_uuid}/shards/list", response_model=StandardResponse)
+async def get_shard_list(cluster_uuid: str, refresh: bool = False, limit: int = Query(500, ge=1, le=10000),
+                         search: str = "", state: str = "", node: str = "",
+                         current_user: User = Depends(get_current_user)):
+    """The largest `limit` shards whose index or node name contains `search`, filtered by `state` and
+    `node` (name) (collected, same sample as /shards)."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.get("shards", force=refresh)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    data = shard_list(sample.data, limit, search, state, node)
+    return sample_response(collector, "shards", Sample(data=data, collected_at=sample.collected_at))
+
+
+@api_router.get("/clusters/{cluster_uuid}/shards/explain", response_model=StandardResponse)
+async def get_allocation_explain(cluster_uuid: str, index: str, shard: int = Query(..., ge=0), primary: bool = False,
+                                 node: Optional[str] = None, current_user: User = Depends(get_current_user)):
+    """Allocation explain of one shard copy, on demand: why it is unassigned, or for an assigned copy (`node`:
+    the node holding it) whether it can stay / move. Nodes with the same decision and reasons are grouped."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.allocation_explain(index, shard, primary, node)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    return StandardResponse(success=True, data={**sample.data, "collected_at": sample.collected_at})
+
+
+@api_router.get("/clusters/{cluster_uuid}/indices", response_model=StandardResponse)
+async def get_indices(cluster_uuid: str, refresh: bool = False, limit: int = Query(500, ge=1, le=10000),
+                      search: str = "", health: str = "", hide_system: bool = True, write_only: bool = False,
+                      view: str = Query("flat", pattern="^(flat|streams)$"),
+                      sort: str = Query("size", pattern="^(size|docs|index_rate|search_rate)$"),
+                      rates: bool = False, current_user: User = Depends(get_current_user)):
+    """Indices (collected): counts, and the first `limit` matching the filters by `sort`, one row per index
+    (`view=flat`) or data streams with their backing indices (`view=streams`). With `rates`: indexing /
+    search rates per index (one more collected data type, fetched only while asked for)."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample, stats = await asyncio.gather(
+        collector.get("indices", force=refresh),
+        collector.get("index_stats", force=refresh) if rates else asyncio.sleep(0, None))
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    if stats and stats.error:
+        return StandardResponse(success=False, error=f"Index stats: {stats.error}")
+    data = index_list(sample.data, stats.data["rates"] if stats else None, limit, search, health, hide_system,
+                      write_only, view, sort)
+    return sample_response(collector, "indices", Sample(data=data, collected_at=sample.collected_at))
+
+
+@api_router.get("/clusters/{cluster_uuid}/indices/{index}/detail", response_model=StandardResponse)
+async def get_index_detail(cluster_uuid: str, index: str, current_user: User = Depends(get_current_user)):
+    """One index, on demand: settings (key ones and all), aliases, ILM explain, its shards and data stream."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.index_detail(index)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    return StandardResponse(success=True, data={**sample.data, "collected_at": sample.collected_at})
 
 
 @api_router.get("/clusters/{cluster_uuid}/nodes/{node_id}/hot_threads", response_model=StandardResponse)
@@ -641,24 +709,40 @@ async def get_settings(cluster_uuid: str, refresh: bool = False, current_user: U
 
 @api_router.get("/clusters/{cluster_uuid}/polling", response_model=StandardResponse)
 async def get_polling(cluster_uuid: str, current_user: User = Depends(get_current_user)):
-    """Polling interval per data type (seconds, 0 = manual refresh only) and the defaults."""
+    """Polling interval per data type in effect (seconds, 0 = manual refresh only), the data types on auto
+    (by shard count), the shard count and the defaults."""
     if not cluster_store.get(cluster_uuid):
         return StandardResponse(success=False, error="Cluster not found")
-    return StandardResponse(success=True, data={"intervals": poll_store.get(cluster_uuid), "defaults": DEFAULT_INTERVALS})
+    return StandardResponse(success=True, data=await polling_data(cluster_uuid))
 
 
 @api_router.put("/clusters/{cluster_uuid}/polling", response_model=StandardResponse)
-async def set_polling(cluster_uuid: str, values: Dict[str, int] = Body(...),
+async def set_polling(cluster_uuid: str, values: Dict[str, Optional[int]] = Body(...),
                       current_user: User = Depends(get_current_user)):
-    """Change polling intervals of a cluster (any user; applies to everyone viewing it)."""
+    """Change polling intervals of a cluster (any user; applies to everyone viewing it); null = back to auto."""
     if not cluster_store.get(cluster_uuid):
         return StandardResponse(success=False, error="Cluster not found")
     try:
-        intervals = poll_store.set(cluster_uuid, values)
+        poll_store.set(cluster_uuid, values)
     except ValueError as e:
         return StandardResponse(success=False, error=str(e))
     logger.info(f"User {current_user.username} changed polling of {cluster_uuid}: {values}")
-    return StandardResponse(success=True, data={"intervals": intervals, "defaults": DEFAULT_INTERVALS})
+    return StandardResponse(success=True, data=await polling_data(cluster_uuid))
+
+
+async def polling_data(cluster_uuid: str) -> Dict[str, Any]:
+    stored = poll_store.get(cluster_uuid)
+    collector = get_collector(cluster_uuid)
+    if collector and collector.shard_count is None:
+        await collector.get("health")
+    shard_count = collector.shard_count if collector else None
+    return {
+        "intervals": {k: auto_interval(shard_count) if v is None else v for k, v in stored.items()},
+        "auto": sorted(k for k, v in stored.items() if v is None),
+        "auto_types": sorted(AUTO_TYPES),
+        "shard_count": shard_count,
+        "defaults": DEFAULT_INTERVALS,
+    }
 
 
 @api_router.get("/clusters/{cluster_uuid}/nodes/jvm", response_model=StandardResponse)
