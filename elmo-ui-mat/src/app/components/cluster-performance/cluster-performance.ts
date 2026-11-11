@@ -88,7 +88,7 @@ export class ClusterPerformanceComponent {
   lastUpdated = signal<Date | null>(null);
   fetching = signal(false);
 
-  // History of the shown metrics, collected in the backend (only while someone views the page)
+  // History of the shown metrics, collected in the backend (while performance polling is on)
   private timestamps = signal<number[]>([]);
   private values = signal<Record<string, Record<string, (number | null)[]>>>({});
   private names = signal<Record<string, string>>({});

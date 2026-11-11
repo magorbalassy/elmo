@@ -71,11 +71,15 @@ export class LineChartComponent implements OnDestroy {
       series: this.series().map(s => ({
         name: s.name,
         type: 'line',
-        showSymbol: false,
+        // No symbols, except a dot for a value without neighbours (no line to draw, e.g. sparse latencies)
+        symbol: 'none',
         connectNulls: false,
         lineStyle: { width: 1.5 },
         emphasis: { focus: 'series' },
-        data: s.data.map((v, i) => [ts[i], v]),
+        data: s.data.map((v, i) => {
+          const isolated = v !== null && (s.data[i - 1] ?? null) === null && (s.data[i + 1] ?? null) === null;
+          return isolated ? { value: [ts[i], v], symbol: 'circle', symbolSize: 5 } : [ts[i], v];
+        }),
       })),
     }, { notMerge: true });
   }

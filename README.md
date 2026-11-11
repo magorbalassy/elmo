@@ -223,7 +223,7 @@ The nodes table (AG Grid, sortable, resizable columns, one row per node) has: na
 
 ### Performance page
 
-Charts and current values per node to find performance problems and the node causing them. One `_nodes/stats` call per interval (default 10s), only while the page is open
+Charts and current values per node to find performance problems and the node causing them. One `_nodes/stats` call per interval (default 10s, polled in the background unless it is off)
 (`indices` limited to indexing, search, bulk, merge, refresh, flush and the caches, plus thread pools, JVM, breakers, fs, transport, http).
 
 Groups:
@@ -239,7 +239,7 @@ Groups:
 Rates, latencies and hit ratios are computed in the backend from the previous sample (ES timestamps). The charts show the top 5 / 10 / 20 nodes (highest value in the shown time range) or all nodes,
 or one cluster line (sum, average or max depending on the metric), for the last 15 min to 2 hours. Below the charts, a sortable table with the current values per node.
 
-History: kept in the backend memory for 2 hours, compact (float32), only while someone has the page open, lost on a backend restart. About 4 bytes per metric, node and sample:
+History: kept in the backend memory for 2 hours, compact (float32), filled while performance polling is on, lost on a backend restart. About 4 bytes per metric, node and sample:
 a 150-node cluster with ~180 metrics per node (most of them thread pools) takes ~80 MB for 2 hours at 10s.
 
 ### Ingest page

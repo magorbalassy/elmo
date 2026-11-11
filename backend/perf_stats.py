@@ -190,7 +190,7 @@ def summarize_perf(stats: Dict[str, Any], prev_counters: Optional[Dict[str, Dict
 
 class PerfHistory:
     """Samples of the last HISTORY_SECONDS, compact: per sample one float32 array per node, values in the order of
-    `keys` (grows when new metrics appear; NaN = no value). Only filled while someone views the data."""
+    `keys` (grows when new metrics appear; NaN = no value). Filled with each sample (background polling)."""
 
     def __init__(self, max_age: float = HISTORY_SECONDS):
         self.max_age = max_age

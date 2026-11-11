@@ -175,8 +175,8 @@
         @for (r of ranges; track r.value) { <mat-option [value]="r.value">{{ r.label }}</mat-option> }
       </mat-select>
     </mat-form-field>
-    <span class="hint" matTooltip="History is collected only while someone views performance data, kept for 2 hours (lost on a backend restart)">
-      <mat-icon>info</mat-icon> history while viewed
+    <span class="hint" matTooltip="The backend keeps 2 hours of history while performance polling is on (lost on a backend restart)">
+      <mat-icon>info</mat-icon> history: last 2 hours
     </span>
   </ng-template>
 
