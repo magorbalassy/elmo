@@ -82,6 +82,8 @@ export interface PollTypeStatus {
   duration: number | null;
   error: string | null;
   fetching: boolean;
+  failures: number;          // consecutive failed fetches
+  retry_in: number | null;   // seconds until the next try (backoff after failures)
 }
 export interface PollingInfo {
   all: boolean;

@@ -61,7 +61,10 @@
             @if (st?.fetching) {
               <span class="muted">fetching...</span>
             } @else if (st?.error) {
-              <span class="warn" [matTooltip]="st!.error"><mat-icon>error</mat-icon> failed {{ ago(st!.collected_at) }}</span>
+              <span class="warn" [matTooltip]="st!.error + (st!.failures > 1 ? ' (' + st!.failures + ' failures in a row)' : '')"><mat-icon>error</mat-icon> failed {{ ago(st!.collected_at) }}</span>
+              @if (d.all && d.enabled[t.id] && st!.retry_in !== null) {
+                <span class="muted" matTooltip="After failures the wait doubles, up to 5 minutes">retry in {{ st!.retry_in | number:'1.0-0' }}s</span>
+              }
             } @else if (st?.collected_at) {
               <span>{{ ago(st!.collected_at) }}</span>
               <span class="muted" matTooltip="How long the fetch took">({{ st!.duration! < 1 ? (st!.duration! * 1000 | number:'1.0-0') + 'ms' : (st!.duration! | number:'1.1-1') + 's' }})</span>

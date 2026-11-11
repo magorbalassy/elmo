@@ -198,6 +198,27 @@ def test_background_polling_and_read():
     asyncio.run(run())
 
 
+def test_backoff_after_failures():
+    async def run():
+        fake, col = make({"health": 10})
+        col._fetchers = {"health": col._fetchers["health"]}
+        fake.fail = True
+        await col.get("health")
+        assert col.wait("health") == 20 and col.status()["health"]["failures"] == 1
+        for _ in range(5):
+            await col._collect("health")
+        assert col._failures["health"] == 6 and col.wait("health") == collector.BACKOFF_MAX   # capped
+        assert col.status()["health"]["retry_in"] > 0
+        fake.fail = False
+        await col._collect("health")
+        assert col.wait("health") == 10 and col.status()["health"]["retry_in"] is None      # reset on success
+        col._intervals = lambda: {"health": 600}
+        fake.fail = True
+        await col._collect("health")
+        assert col.wait("health") == 600                                                      # never shorter
+    asyncio.run(run())
+
+
 def test_on_demand_shared_and_throttled():
     async def run():
         fake, col = make({})

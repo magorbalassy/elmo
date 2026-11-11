@@ -89,7 +89,7 @@ The pages do not query Elasticsearch directly: the collector (`backend/collector
 - The pages read the backend just after the next sample is expected (`next_in` returned with the data), every 30s while the data type is off, and not at all while the browser tab is hidden.
 - The polling panel shows per data type when it was fetched last, how long it took and the last error.
 - The refresh button asks for a new sample (unless the current one is younger than 5s).
-- Errors are cached for the interval too: an unreachable cluster is asked once per interval and data type. Each fetch is a single attempt (no retries), at most 10s.
+- Errors are cached too, and after a failed fetch the wait of that data type doubles per consecutive failure (from its interval, at most 5 minutes; reset by the first success), so an unreachable cluster is asked less and less often. The refresh button always tries at once; the polling panel shows the failures and "retry in". Each fetch is a single attempt (no retries), at most 10s.
 - Rates (index/s, search/s, rejections/s, old GC) are computed from the previous node stats sample, using the timestamps reported by Elasticsearch. The first sample, a new node or a restarted node (counter went down) show "-" until the next sample.
 - One backend replica only: with several replicas each one would poll Elasticsearch on its own.
 

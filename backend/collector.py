@@ -3,7 +3,8 @@
 # Each data type is fetched at its interval while background polling is on for the cluster and the type
 # (see poll_store.py); the UI only reads the cached samples (read), a manual refresh fetches at once.
 # A type that is off is fetched only on manual refresh. Requests arriving together share one fetch; errors
-# are cached for the interval too, so an unreachable cluster is asked once per interval and type.
+# are cached too, and after a failure the wait doubles (backoff, at most BACKOFF_MAX), so an unreachable
+# cluster is asked less and less often.
 # Rates come from the previous sample.
 
 import asyncio
@@ -37,6 +38,8 @@ HOT_THREADS_INTERVAL = "500ms"
 MAX_PROBLEMS = 1000
 # Background loop: checks every this many seconds which data types are due
 POLL_TICK = 1.0
+# After failed fetches the wait doubles per consecutive failure (from the interval), at most this many seconds
+BACKOFF_MAX = 300
 # The UI reads again this many seconds after the next sample is expected (at least MIN_NEXT_IN),
 # and every OFF_READ_INTERVAL seconds while the data type is not polled
 NEXT_IN_MARGIN = 0.5
@@ -305,6 +308,8 @@ class ClusterCollector:
         self.shard_count: Optional[int] = None
         self._samples: Dict[str, Sample] = {}
         self._inflight: Dict[str, asyncio.Task] = {}
+        # consecutive failed fetches per data type (backoff)
+        self._failures: Dict[str, int] = {}
         # nodes: static info per node (refetched when the node set changes) and counters of the previous sample
         self._node_info: Dict[str, Dict[str, Any]] = {}
         self._prev_counters: Optional[Dict[str, Dict[str, Any]]] = None
@@ -355,7 +360,7 @@ class ClusterCollector:
                     if data_type in self._inflight or not self.polled(data_type):
                         continue
                     sample = self._samples.get(data_type)
-                    if not sample or now - sample.started >= self.interval(data_type):
+                    if not sample or now - sample.started >= self.wait(data_type):
                         self._start(data_type)
             except Exception:
                 logger.exception(f"Polling loop of {self.cluster.cluster_name or self.cluster.url}")
@@ -382,6 +387,15 @@ class ClusterCollector:
             return await self.get(data_type)
         return Sample(error="Background polling of this data is off: refresh to load it")
 
+    def wait(self, data_type: str) -> float:
+        """Seconds between background fetches: the interval, doubled per consecutive failure (at most
+        BACKOFF_MAX, never shorter than the interval)."""
+        interval = self.interval(data_type)
+        failures = self._failures.get(data_type, 0)
+        if not failures:
+            return interval
+        return max(interval, min(interval * 2 ** min(failures, 20), BACKOFF_MAX))
+
     def next_in(self, data_type: str) -> float:
         """Seconds until the UI should read again: just after the next background sample is expected."""
         sample = self._samples.get(data_type)
@@ -389,14 +403,17 @@ class ClusterCollector:
             return OFF_READ_INTERVAL
         if not sample:
             return MIN_NEXT_IN
-        due = sample.started + self.interval(data_type) + (sample.duration or 0) + NEXT_IN_MARGIN
+        due = sample.started + self.wait(data_type) + (sample.duration or 0) + NEXT_IN_MARGIN
         return round(max(MIN_NEXT_IN, due - time.monotonic()), 1)
 
     def status(self) -> Dict[str, Any]:
-        """Per data type: polled, interval, last fetch (time, duration, error), fetching now."""
+        """Per data type: polled, interval, last fetch (time, duration, error), fetching now, consecutive
+        failures and seconds until the next try (backoff)."""
         result = {}
+        now = time.monotonic()
         for data_type in self._fetchers:
             sample = self._samples.get(data_type)
+            failures = self._failures.get(data_type, 0)
             result[data_type] = {
                 "polled": self.polled(data_type),
                 "interval": self.interval(data_type),
@@ -404,6 +421,9 @@ class ClusterCollector:
                 "duration": sample.duration if sample else None,
                 "error": sample.error if sample else None,
                 "fetching": data_type in self._inflight,
+                "failures": failures,
+                "retry_in": round(max(0.0, sample.started + self.wait(data_type) - now), 1)
+                if failures and sample else None,
             }
         return result
 
@@ -476,6 +496,7 @@ class ClusterCollector:
         sample = Sample(data=data, error=error, collected_at=time.time(), monotonic=now, started=started,
                         duration=round(now - started, 3))
         self._samples[data_type] = sample
+        self._failures[data_type] = self._failures.get(data_type, 0) + 1 if error else 0
         if data and data_type == "health":
             self.shard_count = sum(data.get(k) or 0 for k in ("active_shards", "initializing_shards", "unassigned_shards"))
         elif data and data_type == "shards":
