@@ -27,7 +27,9 @@ interface PressureNode {
   roles: string[];
   role_letters: string;
   group: string;
-  can_index: boolean;
+  can_index: boolean;          // hot / content / generic data role
+  recently_active: boolean;    // did indexing work in the last 5 minutes
+  last_active?: number | null; // epoch ms
   limit?: number;
   coordinating?: number;
   primary?: number;
@@ -87,7 +89,7 @@ export class ClusterIndexingPressureComponent {
   nodes = signal<PressureNode[]>([]);
 
   theme = computed(() => gridTheme(this.themeService.isDark()));
-  shown = computed(() => this.indexingOnly() ? this.nodes().filter(n => n.can_index) : this.nodes());
+  shown = computed(() => this.indexingOnly() ? this.nodes().filter(n => n.can_index || n.recently_active) : this.nodes());
   hiddenCount = computed(() => this.nodes().length - this.shown().length);
 
   summary = computed(() => {

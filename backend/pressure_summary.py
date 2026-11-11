@@ -19,11 +19,27 @@ STAGES = ("coordinating", "primary", "replica")
 # Roles of nodes that receive new writes: hot / content tiers, or generic data nodes (no tiers).
 # Warm / cold / frozen nodes hold older, usually read-only data.
 INDEXING_ROLES = {"data", "data_content", "data_hot"}
+# A node counts as indexing (shown with "only nodes that index") when it has one of these roles, or was active
+# in this window: memory in use now, or bytes processed / rejections since the previous sample.
+ACTIVE_WINDOW_MS = 5 * 60 * 1000
 
 
 def _counters(n: Dict[str, Any]) -> Dict[str, Any]:
     total = n.get("indexing_pressure", {}).get("memory", {}).get("total", {})
-    return {"timestamp": n.get("timestamp"), **{s: total.get(f"{s}_rejections") for s in STAGES}}
+    return {"timestamp": n.get("timestamp"), "all_bytes": total.get("all_in_bytes"),
+            **{s: total.get(f"{s}_rejections") for s in STAGES}}
+
+
+def _increased(cur: Dict[str, Any], prev: Optional[Dict[str, Any]], key: str) -> bool:
+    v1, v0 = cur.get(key), (prev or {}).get(key)
+    return v1 is not None and v0 is not None and v1 > v0
+
+
+def _last_active(n: Dict[str, Any], cur: Dict[str, Any], prev: Optional[Dict[str, Any]]) -> Optional[int]:
+    """ES timestamp (ms) of the last sample where the node did indexing work, carried over from the previous sample."""
+    current = n.get("indexing_pressure", {}).get("memory", {}).get("current", {})
+    active = (current.get("all_in_bytes") or 0) > 0 or any(_increased(cur, prev, k) for k in ("all_bytes", *STAGES))
+    return cur.get("timestamp") if active else (prev or {}).get("last_active")
 
 
 def _rate(cur: Dict[str, Any], prev: Optional[Dict[str, Any]], key: str) -> Optional[float]:
@@ -48,6 +64,8 @@ def summarize_pressure(stats: Dict[str, Any], prev_counters: Optional[Dict[str, 
         counters[node_id] = _counters(n)
         prev = prev_counters.get(node_id)
         rates = {s: _rate(counters[node_id], prev, s) for s in STAGES}
+        last_active = counters[node_id]["last_active"] = _last_active(n, counters[node_id], prev)
+        ts = n.get("timestamp")
         known = [r for r in rates.values() if r is not None]
         nodes.append({
             "id": node_id,
@@ -57,6 +75,8 @@ def summarize_pressure(stats: Dict[str, Any], prev_counters: Optional[Dict[str, 
             "role_letters": role_letters(roles),
             "group": node_group(roles),
             "can_index": bool(INDEXING_ROLES & set(roles)),
+            "last_active": last_active,
+            "recently_active": last_active is not None and ts is not None and ts - last_active <= ACTIVE_WINDOW_MS,
             "limit": limit,
             "coordinating": current.get("coordinating_in_bytes"),
             "primary": current.get("primary_in_bytes"),
