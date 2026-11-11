@@ -111,7 +111,7 @@ export class ClusterIndicesComponent {
   private themeService = inject(ThemeService);
 
   // The refresh select changes the index list and the index rates intervals together
-  polling = new ClusterPolling(this.backend, 'indices', 30, ['index_stats']);
+  polling = new ClusterPolling();
   uuid = signal('');
 
   readonly limits = INDEX_LIMITS;
@@ -202,7 +202,7 @@ export class ClusterIndicesComponent {
     ).subscribe(res => {
       this.fetching.set(false);
       if (res.success && res.data) {
-        this.polling.sync(res.data.poll_interval);
+        this.polling.sync(res.data);
         this.data.set(res.data);
         this.lastUpdated.set(new Date(res.data.collected_at * 1000));
         this.error.set('');

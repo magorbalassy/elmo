@@ -120,7 +120,7 @@ export class ClusterShardsComponent {
   private route = inject(ActivatedRoute);
   private themeService = inject(ThemeService);
 
-  polling = new ClusterPolling(this.backend, 'shards', 30);
+  polling = new ClusterPolling();
   uuid = signal('');
 
   readonly limits = SHARD_LIMITS;
@@ -278,7 +278,7 @@ export class ClusterShardsComponent {
         return;
       }
       if (summary) {
-        this.polling.sync(summary.data.poll_interval);
+        this.polling.sync(summary.data);
         this.summary.set(summary.data);
         this.lastUpdated.set(new Date(summary.data.collected_at * 1000));
       }

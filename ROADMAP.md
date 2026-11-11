@@ -17,7 +17,7 @@ live node tiles, performance metrics, ingest stats, indexing pressure, tasks, sh
 | ES versions | 9 first, then 8. 7 maybe later. |
 | Auth | LDAP + local break-glass admin. Roles: `viewer`, `admin`. |
 | Deployment | Standalone Docker and Kubernetes (Helm chart). |
-| Data collection | Own collector in the backend: polls ES while someone views the data, one shared sample per interval, transforms/aggregates. UI polls the backend. No external exporter required. |
+| Data collection | Own collector in the backend: polls ES in the background per cluster and data type (each can be turned off), one shared sample, transforms/aggregates. The UI reads the backend's cache. No external exporter required. |
 | History | Not decided yet (see Open questions). |
 
 ## Current state
@@ -31,10 +31,9 @@ live node tiles, performance metrics, ingest stats, indexing pressure, tasks, sh
 
 ## Architecture: the collector
 
-The UI drives the collector: a data type of a cluster is fetched only when someone asks for it and the cached sample is
-older than its interval. Nobody looking (hidden tabs do not poll) = no polling. All viewers share one sample.
-Interval per cluster and data type, stored in the DB: set by admins in the cluster dialog, changeable by any user with the
-refresh selector of a page (applies to everyone).
+The collector polls every cluster in the background, each data type at its interval; the pages only read the cached
+samples (refresh = fetch now). All viewers share one sample. On / off per cluster and per data type and the intervals are
+stored in the DB and set by admins in the cluster page's polling panel (applies to everyone).
 
 | Data type | Default | ES calls (trimmed with `filter_path`) |
 |---|---|---|
@@ -44,12 +43,12 @@ refresh selector of a page (applies to everyone).
 | Cluster health | 30s | `_cluster/health` |
 | Shards | auto | `_cat/shards` summary, `_cat/recovery?active_only` |
 | Indices | auto | `_cat/indices`, `_data_stream` |
-| Index rates | auto | `_stats/indexing,search` per index (only while the rates toggle is on) |
+| Index rates | auto | `_stats/indexing,search` per index |
 | Tasks | 30s | `_tasks` summary |
-| Cluster settings | manual | `_cluster/settings` |
+| Cluster settings | 5m | `_cluster/settings` |
 | Node info | on change | `_nodes/os,jvm` (version, cores, compressed oops) |
 
-Auto = by shard count (from cluster health / shards): 30s under 2,000 shards, 60s up to 10,000, 120s above; an interval set by hand wins, "Auto" in the cluster dialog goes back to it.
+Auto = by shard count (from cluster health / shards): 30s under 2,000 shards, 60s up to 10,000, 120s above; an interval set by hand wins, "Auto" in the polling panel goes back to it.
 
 Node info is static: it is fetched once, and again only when the set of node IDs in the node stats response changes.
 
@@ -95,6 +94,7 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 - [x] Shards page: not started shards with unassigned reasons, allocation explain (on click), active recoveries, all shards (search / filters)
 - [x] Indices page: flat or grouped by data stream, write indices only, hide system / hidden, indexing / search rates (toggle), detail panel (settings, aliases, ILM, shards)
 - [x] Tasks view (list, group by action, long-running first) — read-only
+- [x] Background polling per cluster and data type: on / off (cluster toggle, polling panel), intervals, last fetch / duration / error per data type; pages read the cache
 - [ ] Health report + health advisor flags (swap, compressed oops, heap > 31 GB, watermarks, shards per node)
 - [ ] Ingest pipeline stats
 

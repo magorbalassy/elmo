@@ -1,0 +1,78 @@
+<div class="header">
+  <h3>Background polling</h3>
+  <div class="actions">
+    @if (saving()) { <mat-spinner diameter="18"></mat-spinner> }
+    <button mat-icon-button (click)="closed.emit()" matTooltip="Close (Esc)"><mat-icon>close</mat-icon></button>
+  </div>
+</div>
+<p class="hint">
+  Elmo polls this cluster in the background for everyone; the pages only read the cached results, and their refresh button fetches at once.
+  A data type that is off is fetched only on refresh.
+  @if (!isAdmin()) { Only admins can change these. }
+</p>
+
+@if (error()) {
+  <div class="error-banner"><mat-icon>error</mat-icon> {{ error() }}</div>
+}
+
+@if (data(); as d) {
+  <section class="master" [class.off]="!d.all">
+    <mat-slide-toggle [checked]="d.all" (change)="setAll($event.checked)" [disabled]="!isAdmin() || saving()">
+      Poll this cluster
+    </mat-slide-toggle>
+    <span class="muted">{{ d.all ? 'on: the data types switched on below are polled' : 'off: nothing is polled, pages show cached data' }}</span>
+  </section>
+
+  <p class="hint">
+    Auto (shards, indices, index rates): 30s under 2,000 shards, 60s up to 10,000, 120s above{{ d.shard_count !== null ? '; this cluster has ' + d.shard_count.toLocaleString() + ' shards' : '' }}.
+  </p>
+
+  <table class="types" [class.all-off]="!d.all">
+    <thead>
+      <tr><th>Data</th><th>On</th><th>Interval</th><th>Last fetch</th></tr>
+    </thead>
+    <tbody>
+      @for (t of types; track t.id) {
+        @let st = d.status[t.id];
+        <tr>
+          <td>
+            <div>{{ t.label }}</div>
+            <div class="muted api">{{ t.api }}</div>
+          </td>
+          <td>
+            <mat-slide-toggle [checked]="d.enabled[t.id]" (change)="setEnabled(t.id, $event.checked)"
+                              [disabled]="!isAdmin() || saving()" [aria-label]="t.label + ' polling'" />
+          </td>
+          <td>
+            <mat-select class="interval" [value]="selected(t.id)" (valueChange)="setInterval(t.id, $event)"
+                        [disabled]="!isAdmin() || saving()" [attr.aria-label]="t.label + ' interval'">
+              @if (isAuto(t.id)) {
+                <mat-option value="auto">Auto ({{ d.intervals[t.id] }}s)</mat-option>
+              }
+              @for (o of options; track o.value) {
+                <mat-option [value]="o.value">{{ o.label }}</mat-option>
+              }
+              @if (!isAuto(t.id) && !hasOption(d.intervals[t.id])) {
+                <mat-option [value]="d.intervals[t.id]">{{ d.intervals[t.id] }}s</mat-option>
+              }
+            </mat-select>
+          </td>
+          <td class="last">
+            @if (st?.fetching) {
+              <span class="muted">fetching...</span>
+            } @else if (st?.error) {
+              <span class="warn" [matTooltip]="st!.error"><mat-icon>error</mat-icon> failed {{ ago(st!.collected_at) }}</span>
+            } @else if (st?.collected_at) {
+              <span>{{ ago(st!.collected_at) }}</span>
+              <span class="muted" matTooltip="How long the fetch took">({{ st!.duration! < 1 ? (st!.duration! * 1000 | number:'1.0-0') + 'ms' : (st!.duration! | number:'1.1-1') + 's' }})</span>
+            } @else {
+              <span class="muted">not yet</span>
+            }
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+} @else if (!error()) {
+  <div class="loading"><mat-spinner diameter="32"></mat-spinner></div>
+}

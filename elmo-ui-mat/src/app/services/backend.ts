@@ -71,12 +71,36 @@ export interface IndexFilters {
 }
 
 export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'settings';
-// Seconds, 0 = manual refresh only, null = auto (by shard count: shards, indices, index_stats)
+// Seconds, null = auto (by shard count: shards, indices, index_stats)
 export type PollIntervals = Record<PollDataType, number | null>;
-export const AUTO_POLL_TYPES: PollDataType[] = ['shards', 'indices', 'index_stats'];
-export const DEFAULT_POLL_INTERVALS: PollIntervals = {
-  nodes: 10, pressure: 10, performance: 10, health: 30, shards: null, indices: null, index_stats: null, tasks: 30, settings: 0,
-};
+
+// GET /api/clusters/{uuid}/polling (backend/elmo.py polling_data)
+export interface PollTypeStatus {
+  polled: boolean;
+  interval: number;
+  collected_at: number | null;
+  duration: number | null;
+  error: string | null;
+  fetching: boolean;
+}
+export interface PollingInfo {
+  all: boolean;
+  enabled: Record<PollDataType, boolean>;
+  intervals: Record<PollDataType, number>;   // in effect (auto resolved)
+  auto: PollDataType[];
+  auto_types: PollDataType[];
+  shard_count: number | null;
+  defaults: PollIntervals;
+  min_interval: number;
+  max_interval: number;
+  status: Partial<Record<PollDataType, PollTypeStatus>>;
+}
+// PUT: missing = unchanged
+export interface PollingUpdate {
+  intervals?: Partial<PollIntervals>;
+  enabled?: Partial<Record<PollDataType, boolean>>;
+  all?: boolean;
+}
 
 export interface TaskFilters {
   limit: number;
@@ -269,7 +293,8 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/polling`);
   }
 
-  setPolling(uuid: string, intervals: Partial<PollIntervals>): Observable<StandardResponse> {
-    return this.http.put<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/polling`, intervals);
+  // Admin only
+  setPolling(uuid: string, update: PollingUpdate): Observable<StandardResponse> {
+    return this.http.put<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/polling`, update);
   }
 }

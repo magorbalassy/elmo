@@ -78,7 +78,7 @@ export class ClusterIndexingPressureComponent {
   private themeService = inject(ThemeService);
   private drawer = inject(NodeDrawerService);
 
-  polling = new ClusterPolling(this.backend, 'pressure', 10);
+  polling = new ClusterPolling();
   uuid = signal('');
   indexingOnly = signal<boolean>(loadSetting('pressure.indexingOnly', true));
 
@@ -188,7 +188,7 @@ export class ClusterIndexingPressureComponent {
       this.loading.set(false);
       this.fetching.set(false);
       if (response.success && response.data?.nodes) {
-        this.polling.sync(response.data.poll_interval);
+        this.polling.sync(response.data);
         this.nodes.set(response.data.nodes);
         this.lastUpdated.set(new Date(response.data.collected_at * 1000));
         this.error.set('');

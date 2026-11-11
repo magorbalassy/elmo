@@ -1,8 +1,8 @@
 <div class="page-header">
   <h2>Indices</h2>
   <app-refresh-control
-    [refresh]="polling.refresh()"
-    (refreshChange)="polling.select(uuid(), $event)"
+    [polled]="polling.polled()"
+    [interval]="polling.interval()"
     [lastUpdated]="lastUpdated()"
     [stale]="!!error() && !!data()"
     [loading]="fetching()"

@@ -1,31 +1,29 @@
-import { Component, input, model, output, ChangeDetectionStrategy } from '@angular/core';
+import { Component, input, output, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { MatSelectModule } from '@angular/material/select';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { REFRESH_OPTIONS } from '../../shared/poller';
 
-// Refresh rate selector + refresh button + last update time
+// Last update time + background polling state + refresh button (polling is set in the cluster page's panel)
 @Component({
   selector: 'app-refresh-control',
   standalone: true,
-  imports: [CommonModule, MatSelectModule, MatButtonModule, MatIconModule, MatTooltipModule, MatProgressSpinnerModule],
+  imports: [CommonModule, MatButtonModule, MatIconModule, MatTooltipModule, MatProgressSpinnerModule],
   template: `
     <div class="refresh-control">
+      @if (!polled()) {
+        <span class="off" matTooltip="Background polling of this data is off (cluster page, Polling). Refresh loads it once.">
+          <mat-icon>pause_circle</mat-icon> Polling off
+        </span>
+      }
       @if (lastUpdated()) {
-        <span class="updated" [class.stale]="stale()" [matTooltip]="stale() ? 'Last update failed, showing older data' : ''">
+        <span class="updated" [class.stale]="stale()"
+              [matTooltip]="stale() ? 'Last update failed, showing older data' : polled() && interval() ? 'Polled every ' + interval() + 's in the background' : ''">
           {{ stale() ? 'Outdated:' : 'Updated' }} {{ lastUpdated() | date:'HH:mm:ss' }}
         </span>
       }
-      <mat-select class="rate" [value]="refresh()" (valueChange)="refresh.set($event)"
-                  matTooltip="Polling interval of this cluster, shared with all users. Manual: pauses only this tab.">
-        @for (o of options; track o.value) {
-          <mat-option [value]="o.value">{{ o.label }}</mat-option>
-        }
-      </mat-select>
-      <button mat-icon-button (click)="refreshNow.emit()" [disabled]="loading()" matTooltip="Refresh now">
+      <button mat-icon-button (click)="refreshNow.emit()" [disabled]="loading()" matTooltip="Refresh now (fetch from the cluster)">
         @if (loading()) {
           <mat-spinner diameter="18"></mat-spinner>
         } @else {
@@ -37,14 +35,15 @@ import { REFRESH_OPTIONS } from '../../shared/poller';
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: `
     .refresh-control { display: flex; align-items: center; gap: 0.5rem; }
-    .rate { width: 6rem; }
     .updated { font-size: 0.8rem; color: var(--mat-sys-on-surface-variant); }
     .updated.stale { color: var(--mat-sys-error); }
+    .off { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; color: var(--mat-sys-on-surface-variant); }
+    .off mat-icon { font-size: 18px; width: 18px; height: 18px; }
   `
 })
 export class RefreshControlComponent {
-  readonly options = REFRESH_OPTIONS;
-  refresh = model.required<number>();
+  polled = input(true);
+  interval = input(0);
   lastUpdated = input<Date | null>(null);
   stale = input(false);
   loading = input(false);

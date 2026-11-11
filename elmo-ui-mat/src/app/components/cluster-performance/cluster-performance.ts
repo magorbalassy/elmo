@@ -68,7 +68,7 @@ export class ClusterPerformanceComponent {
   private themeService = inject(ThemeService);
   private drawer = inject(NodeDrawerService);
 
-  polling = new ClusterPolling(this.backend, 'performance', 10);
+  polling = new ClusterPolling();
   uuid = signal('');
 
   readonly groups = PERF_GROUPS;
@@ -233,7 +233,7 @@ export class ClusterPerformanceComponent {
       this.fetching.set(false);
       if (res.success && res.data) {
         const data = res.data as PerfData;
-        this.polling.sync(data.poll_interval);
+        this.polling.sync(data);
         this.latest.set(data);
         if (data.history) this.appendHistory(data.history);
         this.lastUpdated.set(new Date(data.collected_at * 1000));

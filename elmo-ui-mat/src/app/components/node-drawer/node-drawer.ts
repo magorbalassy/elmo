@@ -121,10 +121,10 @@ export class NodeDrawerComponent {
 
   // Polling per data type (intervals of the cluster, stored in the backend)
   private pollers: Record<Exclude<Tab, 'hot' | 'pools'>, ClusterPolling> = {
-    overview: new ClusterPolling(this.backend, 'nodes', 10),
-    performance: new ClusterPolling(this.backend, 'performance', 10),
-    tasks: new ClusterPolling(this.backend, 'tasks', 30),
-    shards: new ClusterPolling(this.backend, 'shards', 30),
+    overview: new ClusterPolling(),
+    performance: new ClusterPolling(),
+    tasks: new ClusterPolling(),
+    shards: new ClusterPolling(),
   };
 
   error = signal('');
@@ -279,7 +279,7 @@ export class NodeDrawerComponent {
         this.error.set(res.error || 'Failed to load');
         return;
       }
-      poller.sync(res.data.poll_interval);
+      poller.sync(res.data);
       this.lastUpdated.set(new Date(res.data.collected_at * 1000));
       this.error.set('');
       this.handle(s.tab, s.id, res.data);

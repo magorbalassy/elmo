@@ -70,6 +70,18 @@ MIGRATIONS = [
         PRIMARY KEY (cluster_uuid, data_type)
     );
     """,
+    # 5: background polling on / off per cluster ("*") and data type (missing rows = on);
+    # an interval of 0 ("manual refresh only") becomes off
+    """
+    CREATE TABLE poll_enabled (
+        cluster_uuid TEXT NOT NULL,
+        data_type    TEXT NOT NULL,
+        enabled      INTEGER NOT NULL,
+        PRIMARY KEY (cluster_uuid, data_type)
+    );
+    INSERT INTO poll_enabled (cluster_uuid, data_type, enabled)
+        SELECT cluster_uuid, data_type, 0 FROM poll_intervals WHERE seconds = 0;
+    """,
 ]
 
 

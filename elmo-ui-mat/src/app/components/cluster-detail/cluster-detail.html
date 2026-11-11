@@ -1,8 +1,19 @@
 <div class="page-header">
   <h2>{{ data()?.cluster_name || 'Cluster' }}</h2>
+  <span class="spacer"></span>
+  @if (pollingAll() !== null) {
+    <mat-slide-toggle class="polling-toggle" [checked]="pollingAll()!" (change)="setPollingAll($event.checked)"
+                      [disabled]="!isAdmin()"
+                      [matTooltip]="isAdmin() ? 'Background polling of this cluster (for everyone)' : 'Background polling of this cluster (admins can change it)'">
+      Polling
+    </mat-slide-toggle>
+  }
+  <button mat-icon-button (click)="pollingOpen.set(!pollingOpen())" matTooltip="Background polling per data type">
+    <mat-icon>tune</mat-icon>
+  </button>
   <app-refresh-control
-    [refresh]="polling.refresh()"
-    (refreshChange)="polling.select(uuid(), $event)"
+    [polled]="polling.polled()"
+    [interval]="polling.interval()"
     [lastUpdated]="lastUpdated()"
     [stale]="!!error() && !!data()"
     [loading]="fetching()"
@@ -218,4 +229,8 @@
       }
     </div>
   }
+}
+
+@if (pollingOpen()) {
+  <app-polling-panel [uuid]="uuid()" (closed)="pollingOpen.set(false)" (changed)="pollingAll.set($event.all)" />
 }

@@ -202,20 +202,48 @@ def test_nodes_summary_cache_refresh_and_rates(client, state):
 
 def test_polling_intervals(client, state):
     h, uuid = state["h"], state["uuid"]
-    d = client.get(f"/api/clusters/{uuid}/polling", headers=h).json()["data"]
+    url = f"/api/clusters/{uuid}/polling"
+    d = client.get(url, headers=h).json()["data"]
     assert d["intervals"] == {"nodes": 10, "pressure": 10, "performance": 10, "health": 30, "shards": 30,
-                              "indices": 30, "index_stats": 30, "tasks": 30, "settings": 0}
+                              "indices": 30, "index_stats": 30, "tasks": 30, "settings": 300}
     assert d["auto"] == d["auto_types"] == ["index_stats", "indices", "shards"] and d["shard_count"] < 2000
-    r = client.put(f"/api/clusters/{uuid}/polling", json={"nodes": 5, "tasks": 120}, headers=h).json()
+    assert d["all"] is True and all(d["enabled"].values()) and d["status"]["health"]["polled"] is True
+    r = client.put(url, json={"intervals": {"nodes": 5, "tasks": 120}}, headers=h).json()
     assert r["success"] and r["data"]["intervals"]["nodes"] == 5 and r["data"]["intervals"]["health"] == 30
-    assert client.get(f"/api/clusters/{uuid}/nodes/summary", headers=h).json()["data"]["poll_interval"] == 5
-    r = client.put(f"/api/clusters/{uuid}/polling", json={"shards": 300}, headers=h).json()["data"]
+    nodes = client.get(f"/api/clusters/{uuid}/nodes/summary", headers=h).json()["data"]
+    assert nodes["poll_interval"] == 5 and nodes["polled"] is True and nodes["next_in"] >= 2
+    r = client.put(url, json={"intervals": {"shards": 300}}, headers=h).json()["data"]
     assert r["intervals"]["shards"] == 300 and "shards" not in r["auto"]
-    r = client.put(f"/api/clusters/{uuid}/polling", json={"shards": None}, headers=h).json()["data"]
+    r = client.put(url, json={"intervals": {"shards": None}}, headers=h).json()["data"]
     assert r["intervals"]["shards"] == 30 and "shards" in r["auto"]
-    for bad in ({"bogus": 5}, {"nodes": 99999}, {"nodes": -1}, {"nodes": None}):
-        assert client.put(f"/api/clusters/{uuid}/polling", json=bad, headers=h).json()["success"] is False
+    for bad in ({"intervals": {"bogus": 5}}, {"intervals": {"nodes": 99999}}, {"intervals": {"nodes": 0}},
+                {"intervals": {"nodes": None}}, {"enabled": {"bogus": False}}, {"enabled": {"bogus": False}, "intervals": {"nodes": 7}}):
+        assert client.put(url, json=bad, headers=h).json()["success"] is False
+    assert client.get(url, headers=h).json()["data"]["intervals"]["nodes"] == 5   # nothing stored from a bad request
     assert client.get("/api/clusters/nope/polling", headers=h).json()["success"] is False
+
+
+def test_polling_off(client, state):
+    h, uuid = state["h"], state["uuid"]
+    url = f"/api/clusters/{uuid}/polling"
+    r = client.put(url, json={"enabled": {"settings": False}}, headers=h).json()["data"]
+    assert r["enabled"]["settings"] is False and r["status"]["settings"]["polled"] is False
+    sd = client.get(f"/api/clusters/{uuid}/settings", headers=h).json()
+    if sd["success"]:   # cached from before it was turned off
+        assert sd["data"]["polled"] is False and sd["data"]["next_in"] == 30
+    else:
+        assert "off" in sd["error"]
+    time.sleep(5.2)  # manual refresh: at most every 5s
+    sd = client.get(f"/api/clusters/{uuid}/settings?refresh=true", headers=h).json()["data"]
+    assert "persistent" in sd and sd["polled"] is False
+    r = client.put(url, json={"all": False, "enabled": {"settings": True}}, headers=h).json()["data"]
+    assert r["all"] is False and r["status"]["health"]["polled"] is False and r["enabled"]["settings"] is True
+    r = client.put(url, json={"all": True}, headers=h).json()["data"]
+    assert r["all"] is True and r["status"]["settings"]["polled"] is True
+    bob = client.post("/api/login", json={"username": "bob", "password": "bobpw"}).json()["token"]
+    hb = {"Authorization": f"Bearer {bob}"}
+    assert client.get(url, headers=hb).json()["success"]                       # viewers see it
+    assert client.put(url, json={"all": False}, headers=hb).status_code == 403  # admins change it
 
 
 def test_collected_data_types(client, state):
@@ -225,7 +253,8 @@ def test_collected_data_types(client, state):
               json={"settings": {"number_of_replicas": 0}}, timeout=60)  # 400 when it exists already
     pn = client.get(f"/api/clusters/{uuid}/nodes/pressure", headers=h).json()["data"]["nodes"][0]
     assert pn["can_index"] is True and pn["limit"] > 0 and pn["percent"] is not None and pn["heap_percent"] > 0
-    assert pn["rejections_rate"] is None and pn["rejections_total"] == 0  # first sample: no rate yet
+    # background polling: a rate once a second sample exists
+    assert pn["rejections_rate"] in (None, 0) and pn["rejections_total"] == 0
     sd = client.get(f"/api/clusters/{uuid}/shards", headers=h).json()["data"]
     assert isinstance(sd["total"], int) and "problems" in sd and isinstance(sd["recoveries"], list)
     assert "by_node" not in sd and "all" not in sd
@@ -264,14 +293,14 @@ def test_performance(client, state):
     url = f"/api/clusters/{uuid}/performance"
     d = client.get(url, params={"metrics": "index_rate,tp.write.queue"}, headers=h).json()["data"]
     m = next(iter(d["nodes"].values()))["metrics"]
-    assert "tp.write.queue" in d["keys"] and m["index_rate"] is None and m["heap_percent"] > 0 and d["poll_interval"] == 10
-    first = d["history"]["timestamps"]
-    assert len(first) == 1 and next(iter(d["history"]["series"]["tp.write.queue"].values())) == [0]
+    assert "tp.write.queue" in d["keys"] and m["heap_percent"] > 0 and d["poll_interval"] == 10
+    first = d["history"]["timestamps"]   # polled in the background: one or more samples already
+    assert len(first) >= 1 and set(next(iter(d["history"]["series"]["tp.write.queue"].values()))) == {0}
     time.sleep(5.2)  # manual refresh: at most every 5s
     d = client.get(url, params={"refresh": True, "metrics": "index_rate", "since": first[-1]}, headers=h).json()["data"]
     m = next(iter(d["nodes"].values()))["metrics"]
     assert isinstance(m["index_rate"], (int, float)) and isinstance(m["query_rate"], (int, float))
-    assert len(d["history"]["timestamps"]) == 1  # only the new sample
+    assert 1 <= len(d["history"]["timestamps"]) <= 2  # only new samples (refresh + maybe one background)
     assert client.get(url, headers=h).json()["data"]["history"] is None  # no metrics requested
     node_id = next(iter(d["nodes"]))
     d = client.get(url, params={"node": node_id, "metrics": "heap_percent"}, headers=h).json()["data"]
@@ -293,15 +322,6 @@ def test_tasks(client, state):
     assert client.get(f"/api/clusters/{uuid}/tasks", params={"limit": 0}, headers=h).status_code == 422
 
 
-def test_settings_manual_only(client, state):
-    h, uuid = state["h"], state["uuid"]
-    sd = client.get(f"/api/clusters/{uuid}/settings", headers=h).json()["data"]
-    assert "persistent" in sd and sd["poll_interval"] == 0
-    time.sleep(5.2)  # manual refresh: at most every 5s
-    assert client.get(f"/api/clusters/{uuid}/settings", headers=h).json()["data"]["collected_at"] == sd["collected_at"]
-    assert client.get(f"/api/clusters/{uuid}/settings?refresh=true", headers=h).json()["data"]["collected_at"] > sd["collected_at"]
-
-
 def test_dead_cluster_errors_are_cached(client, state):
     h = state["h"]
     t = time.time()
@@ -315,9 +335,11 @@ def test_dead_cluster_errors_are_cached(client, state):
 
 def test_delete_cluster_removes_polling(client, state):
     h = state["h"]
-    client.put("/api/clusters/dead-uuid/polling", json={"nodes": 60}, headers=h)
+    client.put("/api/clusters/dead-uuid/polling", json={"intervals": {"nodes": 60}, "enabled": {"tasks": False}}, headers=h)
+    assert db("SELECT 1 FROM poll_enabled WHERE cluster_uuid = 'dead-uuid'")
     assert client.delete("/api/clusters/dead-uuid", headers=h).json()["success"]
     assert not db("SELECT 1 FROM poll_intervals WHERE cluster_uuid = 'dead-uuid'")
+    assert not db("SELECT 1 FROM poll_enabled WHERE cluster_uuid = 'dead-uuid'")
 
 
 def test_no_cors_headers_by_default(client):

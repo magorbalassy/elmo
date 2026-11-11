@@ -14,7 +14,8 @@ import os
 from typing import Any, Dict, Optional, Tuple
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Depends, Header, Body, Query
+from fastapi import FastAPI, HTTPException, Depends, Header, Query
+from pydantic import BaseModel
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,7 +30,7 @@ from database import init_db
 from local_auth import LocalAuth
 from session_store import SessionStore
 from cluster_store import ClusterStore
-from poll_store import AUTO_TYPES, DEFAULT_INTERVALS, PollStore, auto_interval
+from poll_store import AUTO_TYPES, DEFAULT_INTERVALS, MAX_INTERVAL, MIN_INTERVAL, PollStore, auto_interval
 from index_summary import index_list
 from collector import ClusterCollector, Sample, node_shards, shard_list, task_list
 
@@ -219,22 +220,35 @@ def get_collector(cluster_uuid: str) -> Optional[ClusterCollector]:
     """Collector of an active cluster; a new one when the cluster client was replaced (edit)."""
     cluster = active_clusters.get(cluster_uuid)
     if not cluster:
-        collectors.pop(cluster_uuid, None)
+        stop_collector(cluster_uuid)
         return None
     collector = collectors.get(cluster_uuid)
     if not collector or collector.cluster is not cluster:
-        collector = ClusterCollector(cluster, lambda: poll_store.get(cluster_uuid))
+        stop_collector(cluster_uuid)
+        collector = ClusterCollector(cluster, lambda: poll_store.get(cluster_uuid),
+                                     lambda data_type: poll_store.is_polled(cluster_uuid, data_type))
         collectors[cluster_uuid] = collector
+        collector.start()
     return collector
 
 
+def stop_collector(cluster_uuid: str) -> None:
+    """Stop the background polling of a cluster (removed / client replaced)."""
+    collector = collectors.pop(cluster_uuid, None)
+    if collector:
+        collector.stop()
+
+
 def sample_response(collector: ClusterCollector, data_type: str, sample: Sample) -> StandardResponse:
-    """Collected data + its polling interval (the UI follows it) + collection time."""
+    """Collected data + collection time + background polling: interval, on / off, seconds until the UI
+    should read again (just after the next sample)."""
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     return StandardResponse(success=True, data={
         **sample.data,
         "poll_interval": collector.interval(data_type),
+        "polled": collector.polled(data_type),
+        "next_in": collector.next_in(data_type),
         "collected_at": sample.collected_at,
     })
 
@@ -243,7 +257,7 @@ async def collected(cluster_uuid: str, data_type: str, refresh: bool) -> Standar
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
-    return sample_response(collector, data_type, await collector.get(data_type, force=refresh))
+    return sample_response(collector, data_type, await collector.read(data_type, force=refresh))
 
 
 # --- Lifecycle ---
@@ -265,10 +279,14 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"Could not initialize cluster {cfg.name}: {e}")
 
-    # No connection at startup: clusters are contacted on the first status request after login
+    # Background polling of every cluster (as configured per cluster and data type)
+    for cluster_uuid in list(active_clusters):
+        get_collector(cluster_uuid)
 
     yield
 
+    for cluster_uuid in list(collectors):
+        stop_collector(cluster_uuid)
     await asyncio.gather(*(cl.close() for cl in active_clusters.values()), return_exceptions=True)
     active_clusters.clear()
 
@@ -443,6 +461,7 @@ async def add_cluster(req: ClusterRequest, current_user: User = Depends(require_
     config.cluster_uuid = cluster_uuid
     cluster_store.save(config)
     active_clusters[cluster_uuid] = new_cluster
+    get_collector(cluster_uuid)  # start background polling
     logger.info(f"User {current_user.username} added cluster {config.name}")
     return StandardResponse(
         success=True,
@@ -505,6 +524,7 @@ async def update_cluster(cluster_uuid: str, req: ClusterRequest, current_user: U
     cluster_store.save(config)
     old = active_clusters.get(cluster_uuid)
     active_clusters[cluster_uuid] = new_cluster
+    get_collector(cluster_uuid)  # polling continues with the new client
     if old:
         await old.close()
     logger.info(f"User {current_user.username} updated cluster {config.name}")
@@ -551,7 +571,7 @@ async def get_nodes_summary(cluster_uuid: str, refresh: bool = False, current_us
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
-    nodes, health = await asyncio.gather(collector.get("nodes", refresh), collector.get("health", refresh))
+    nodes, health = await asyncio.gather(collector.read("nodes", refresh), collector.read("health", refresh))
     if health.error:
         return StandardResponse(success=False, error=health.error)
     response = sample_response(collector, "nodes", nodes)
@@ -575,7 +595,7 @@ async def get_performance(cluster_uuid: str, refresh: bool = False, metrics: str
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
-    sample = await collector.get("performance", force=refresh)
+    sample = await collector.read("performance", force=refresh)
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     keys = [k for k in metrics.split(",") if k]
@@ -596,7 +616,7 @@ async def get_shards(cluster_uuid: str, refresh: bool = False, node: Optional[st
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
-    sample = await collector.get("shards", force=refresh)
+    sample = await collector.read("shards", force=refresh)
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     data = node_shards(sample.data, node) if node else \
@@ -613,7 +633,7 @@ async def get_shard_list(cluster_uuid: str, refresh: bool = False, limit: int = 
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
-    sample = await collector.get("shards", force=refresh)
+    sample = await collector.read("shards", force=refresh)
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     data = shard_list(sample.data, limit, search, state, node)
@@ -647,8 +667,8 @@ async def get_indices(cluster_uuid: str, refresh: bool = False, limit: int = Que
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
     sample, stats = await asyncio.gather(
-        collector.get("indices", force=refresh),
-        collector.get("index_stats", force=refresh) if rates else asyncio.sleep(0, None))
+        collector.read("indices", force=refresh),
+        collector.read("index_stats", force=refresh) if rates else asyncio.sleep(0, None))
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     if stats and stats.error:
@@ -693,7 +713,7 @@ async def get_tasks(cluster_uuid: str, refresh: bool = False, limit: int = Query
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
-    sample = await collector.get("tasks", force=refresh)
+    sample = await collector.read("tasks", force=refresh)
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     split = lambda v: [x for x in v.split(",") if x]  # noqa: E731
@@ -707,41 +727,60 @@ async def get_settings(cluster_uuid: str, refresh: bool = False, current_user: U
     return await collected(cluster_uuid, "settings", refresh)
 
 
+class PollingUpdate(BaseModel):
+    """Background polling changes: intervals (seconds, null = back to auto), on / off per data type and
+    for the whole cluster (`all`). Missing = unchanged."""
+    intervals: Dict[str, Optional[int]] = {}
+    enabled: Dict[str, bool] = {}
+    all: Optional[bool] = None
+
+
 @api_router.get("/clusters/{cluster_uuid}/polling", response_model=StandardResponse)
 async def get_polling(cluster_uuid: str, current_user: User = Depends(get_current_user)):
-    """Polling interval per data type in effect (seconds, 0 = manual refresh only), the data types on auto
-    (by shard count), the shard count and the defaults."""
+    """Background polling of a cluster: on / off (cluster, per data type), interval per data type in effect,
+    the data types on auto (by shard count), the shard count, the defaults and the state of each data type
+    (last fetch, duration, error)."""
     if not cluster_store.get(cluster_uuid):
         return StandardResponse(success=False, error="Cluster not found")
-    return StandardResponse(success=True, data=await polling_data(cluster_uuid))
+    return StandardResponse(success=True, data=polling_data(cluster_uuid))
 
 
 @api_router.put("/clusters/{cluster_uuid}/polling", response_model=StandardResponse)
-async def set_polling(cluster_uuid: str, values: Dict[str, Optional[int]] = Body(...),
-                      current_user: User = Depends(get_current_user)):
-    """Change polling intervals of a cluster (any user; applies to everyone viewing it); null = back to auto."""
+async def set_polling(cluster_uuid: str, update: PollingUpdate, current_user: User = Depends(require_admin)):
+    """Change the background polling of a cluster (admin; applies to everyone)."""
     if not cluster_store.get(cluster_uuid):
         return StandardResponse(success=False, error="Cluster not found")
     try:
-        poll_store.set(cluster_uuid, values)
+        # validate both before storing either
+        for key in list(update.intervals) + list(update.enabled):
+            if key not in DEFAULT_INTERVALS:
+                raise ValueError(f"Unknown data type: {key}")
+        if update.intervals:
+            poll_store.set(cluster_uuid, update.intervals)
+        if update.enabled or update.all is not None:
+            poll_store.set_enabled(cluster_uuid, update.all, update.enabled)
     except ValueError as e:
         return StandardResponse(success=False, error=str(e))
-    logger.info(f"User {current_user.username} changed polling of {cluster_uuid}: {values}")
-    return StandardResponse(success=True, data=await polling_data(cluster_uuid))
+    logger.info(f"User {current_user.username} changed polling of {cluster_uuid}: {update.model_dump(exclude_defaults=True)}")
+    return StandardResponse(success=True, data=polling_data(cluster_uuid))
 
 
-async def polling_data(cluster_uuid: str) -> Dict[str, Any]:
+def polling_data(cluster_uuid: str) -> Dict[str, Any]:
     stored = poll_store.get(cluster_uuid)
+    enabled = poll_store.get_enabled(cluster_uuid)
     collector = get_collector(cluster_uuid)
-    if collector and collector.shard_count is None:
-        await collector.get("health")
     shard_count = collector.shard_count if collector else None
     return {
+        "all": enabled["all"],
+        "enabled": enabled["types"],
         "intervals": {k: auto_interval(shard_count) if v is None else v for k, v in stored.items()},
         "auto": sorted(k for k, v in stored.items() if v is None),
         "auto_types": sorted(AUTO_TYPES),
         "shard_count": shard_count,
         "defaults": DEFAULT_INTERVALS,
+        "min_interval": MIN_INTERVAL,
+        "max_interval": MAX_INTERVAL,
+        "status": collector.status() if collector else {},
     }
 
 
@@ -774,7 +813,7 @@ async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends
         return StandardResponse(success=False, error="Cluster not found")
 
     cluster = active_clusters.pop(cluster_uuid)
-    collectors.pop(cluster_uuid, None)
+    stop_collector(cluster_uuid)
     await cluster.close()
 
     cluster_store.delete(cluster_uuid)

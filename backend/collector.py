@@ -1,9 +1,10 @@
-# Collector: fetches cluster data on behalf of the UI, one shared sample per cluster, data type and interval.
+# Collector: polls cluster data in the background, one shared sample per cluster and data type.
 #
-# The UI drives it: a data type is fetched only when someone asks for it and the cached sample is older than
-# its interval (per cluster and data type, see poll_store.py). Nobody looking = no polling (a hidden browser
-# tab does not poll). Requests arriving together share one fetch; errors are cached for the interval too,
-# so an unreachable cluster is not hammered by several viewers. Rates come from the previous nodes sample.
+# Each data type is fetched at its interval while background polling is on for the cluster and the type
+# (see poll_store.py); the UI only reads the cached samples (read), a manual refresh fetches at once.
+# A type that is off is fetched only on manual refresh. Requests arriving together share one fetch; errors
+# are cached for the interval too, so an unreachable cluster is asked once per interval and type.
+# Rates come from the previous sample.
 
 import asyncio
 import logging
@@ -34,6 +35,13 @@ MAX_CHILDREN = 100
 HOT_THREADS_INTERVAL = "500ms"
 # Shards: at most this many not started shards listed (the counts cover all)
 MAX_PROBLEMS = 1000
+# Background loop: checks every this many seconds which data types are due
+POLL_TICK = 1.0
+# The UI reads again this many seconds after the next sample is expected (at least MIN_NEXT_IN),
+# and every OFF_READ_INTERVAL seconds while the data type is not polled
+NEXT_IN_MARGIN = 0.5
+MIN_NEXT_IN = 2.0
+OFF_READ_INTERVAL = 30
 
 
 @dataclass
@@ -42,6 +50,8 @@ class Sample:
     error: Optional[str] = None
     collected_at: float = 0.0   # wall clock (epoch seconds), shown in the UI
     monotonic: float = 0.0      # age calculation
+    started: float = 0.0        # monotonic start of the fetch (background schedule)
+    duration: Optional[float] = None  # seconds the fetch took
 
 
 def _int(value: Any) -> Optional[int]:
@@ -284,9 +294,13 @@ def task_list(summary: Dict[str, Any], limit: int, include: Optional[List[str]] 
 
 class ClusterCollector:
 
-    def __init__(self, cluster: ElasticCluster, intervals: Callable[[], Dict[str, Optional[int]]]):
+    def __init__(self, cluster: ElasticCluster, intervals: Callable[[], Dict[str, Optional[int]]],
+                 polled: Callable[[str], bool] = lambda _: False):
         self.cluster = cluster
         self._intervals = intervals
+        # data type -> polled in the background (cluster and type on)
+        self.polled = polled
+        self._loop: Optional[asyncio.Task] = None
         # shard count from the last health / shards sample, for the auto intervals (None = not known yet)
         self.shard_count: Optional[int] = None
         self._samples: Dict[str, Sample] = {}
@@ -322,6 +336,77 @@ class ClusterCollector:
     def is_auto(self, data_type: str) -> bool:
         return self._intervals()[data_type] is None
 
+    def start(self) -> None:
+        """Start the background polling loop (once)."""
+        if not self._loop:
+            self._loop = asyncio.create_task(self._run())
+
+    def stop(self) -> None:
+        if self._loop:
+            self._loop.cancel()
+            self._loop = None
+
+    async def _run(self) -> None:
+        """Fetch every polled data type whose last fetch started at least its interval ago."""
+        while True:
+            try:
+                now = time.monotonic()
+                for data_type in self._fetchers:
+                    if data_type in self._inflight or not self.polled(data_type):
+                        continue
+                    sample = self._samples.get(data_type)
+                    if not sample or now - sample.started >= self.interval(data_type):
+                        self._start(data_type)
+            except Exception:
+                logger.exception(f"Polling loop of {self.cluster.cluster_name or self.cluster.url}")
+            await asyncio.sleep(POLL_TICK)
+
+    def _start(self, data_type: str) -> asyncio.Task:
+        task = self._inflight.get(data_type)
+        if not task:
+            task = asyncio.create_task(self._collect(data_type))
+            self._inflight[data_type] = task
+            task.add_done_callback(lambda _: self._inflight.pop(data_type, None))
+        return task
+
+    async def read(self, data_type: str, force: bool = False) -> Sample:
+        """For the UI: the cached sample (kept fresh by the background loop); fetched now on manual refresh
+        (`force`), or when there is none yet and the type is polled. Not polled and nothing cached: an empty
+        sample with `error` set."""
+        if force:
+            return await self.get(data_type, force=True)
+        sample = self._samples.get(data_type)
+        if sample:
+            return sample
+        if self.polled(data_type):
+            return await self.get(data_type)
+        return Sample(error="Background polling of this data is off: refresh to load it")
+
+    def next_in(self, data_type: str) -> float:
+        """Seconds until the UI should read again: just after the next background sample is expected."""
+        sample = self._samples.get(data_type)
+        if not self.polled(data_type):
+            return OFF_READ_INTERVAL
+        if not sample:
+            return MIN_NEXT_IN
+        due = sample.started + self.interval(data_type) + (sample.duration or 0) + NEXT_IN_MARGIN
+        return round(max(MIN_NEXT_IN, due - time.monotonic()), 1)
+
+    def status(self) -> Dict[str, Any]:
+        """Per data type: polled, interval, last fetch (time, duration, error), fetching now."""
+        result = {}
+        for data_type in self._fetchers:
+            sample = self._samples.get(data_type)
+            result[data_type] = {
+                "polled": self.polled(data_type),
+                "interval": self.interval(data_type),
+                "collected_at": sample.collected_at if sample else None,
+                "duration": sample.duration if sample else None,
+                "error": sample.error if sample else None,
+                "fetching": data_type in self._inflight,
+            }
+        return result
+
     async def get(self, data_type: str, force: bool = False) -> Sample:
         """Cached sample if still fresh, otherwise a new one (shared with concurrent requests)."""
         if self.is_auto(data_type) and self.shard_count is None and data_type != "health":
@@ -333,13 +418,8 @@ class ClusterCollector:
             if time.monotonic() - sample.monotonic < max_age:
                 return sample
 
-        task = self._inflight.get(data_type)
-        if not task:
-            task = asyncio.create_task(self._collect(data_type))
-            self._inflight[data_type] = task
-            task.add_done_callback(lambda _: self._inflight.pop(data_type, None))
         # shield: a viewer closing the request does not cancel the fetch for the others
-        return await asyncio.shield(task)
+        return await asyncio.shield(self._start(data_type))
 
     async def hot_threads(self, node_id: str, threads: int) -> Sample:
         """Hot threads of one node, on demand (not polled)."""
@@ -355,10 +435,10 @@ class ClusterCollector:
 
     async def index_detail(self, index: str) -> Sample:
         """Detail of one index (settings, aliases, ILM explain), on demand; list row and shards from the shared
-        indices / shards samples (fetched only when older than their interval)."""
+        indices / shards samples (cached ones)."""
         async def fetch() -> Dict[str, Any]:
             raw, indices, shards = await asyncio.gather(
-                self.cluster.get_index_detail(index, timeout=FETCH_TIMEOUT), self.get("indices"), self.get("shards"))
+                self.cluster.get_index_detail(index, timeout=FETCH_TIMEOUT), self.read("indices"), self.read("shards"))
             return index_summary.index_detail(raw, index, indices.data, shards.data)
         return await self._on_demand(("index", index), fetch)
 
@@ -386,12 +466,15 @@ class ClusterCollector:
         return await asyncio.shield(task)
 
     async def _collect(self, data_type: str) -> Sample:
+        started = time.monotonic()
         try:
             data, error = await self._fetchers[data_type](), None
         except Exception as e:
             data, error = None, str(e) or type(e).__name__
             logger.warning(f"Collecting {data_type} of {self.cluster.cluster_name or self.cluster.url} failed: {error}")
-        sample = Sample(data=data, error=error, collected_at=time.time(), monotonic=time.monotonic())
+        now = time.monotonic()
+        sample = Sample(data=data, error=error, collected_at=time.time(), monotonic=now, started=started,
+                        duration=round(now - started, 3))
         self._samples[data_type] = sample
         if data and data_type == "health":
             self.shard_count = sum(data.get(k) or 0 for k in ("active_shards", "initializing_shards", "unassigned_shards"))

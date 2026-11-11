@@ -15,11 +15,13 @@ import { MatExpansionModule } from '@angular/material/expansion';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { NodeDrawerService } from '../../services/node-drawer';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { NodeTileComponent } from '../node-tile/node-tile';
 import { NodeTableComponent } from '../node-table/node-table';
+import { PollingPanelComponent } from '../polling-panel/polling-panel';
 import { ClusterPolling, formatBytes, loadSetting, saveSetting } from '../../shared/poller';
 import { ClusterTotals, NODE_GROUPS, NodeGroup, NodeSummary, flagColor, formatRate } from '../../shared/nodes';
 
@@ -52,7 +54,9 @@ type ViewMode = 'tiered' | 'all' | 'table';
     MatTooltipModule,
     MatProgressBarModule,
     MatProgressSpinnerModule,
+    MatSlideToggleModule,
     RefreshControlComponent,
+    PollingPanelComponent,
     NodeTileComponent,
     NodeTableComponent
   ],
@@ -64,9 +68,13 @@ export class ClusterDetailComponent {
   private backend = inject(BackendService);
   private route = inject(ActivatedRoute);
   private drawer = inject(NodeDrawerService);
-  // Polling interval of the cluster's node stats (stored in the backend, shared by all users)
-  polling = new ClusterPolling(this.backend, 'nodes', 10);
+  // Reading of the node stats collected in the background
+  polling = new ClusterPolling();
   uuid = signal('');
+  readonly isAdmin = this.backend.isAdmin;
+  // Background polling of the whole cluster (null = not loaded yet), the per data type panel
+  pollingAll = signal<boolean | null>(null);
+  pollingOpen = signal(false);
 
   // Per-browser settings
   viewMode = signal<ViewMode>(loadSetting('nodes.view', 'tiered'));
@@ -141,6 +149,11 @@ export class ClusterDetailComponent {
         this.error.set('');
         this.lastUpdated.set(null);
         this.groupFilter.set([]);
+        this.pollingAll.set(null);
+        this.backend.getPolling(uuid).subscribe({
+          next: res => { if (res.success && uuid === this.uuid()) this.pollingAll.set(res.data.all); },
+          error: () => {}
+        });
       }),
       switchMap(uuid => this.polling.ticks$.pipe(
         exhaustMap(manual => {
@@ -154,13 +167,28 @@ export class ClusterDetailComponent {
     ).subscribe(res => {
       this.fetching.set(false);
       if (res.success && res.data) {
-        this.polling.sync(res.data.poll_interval);
+        this.polling.sync(res.data);
         this.data.set(res.data);
         this.lastUpdated.set(new Date(res.data.collected_at * 1000));
         this.error.set('');
       } else {
         this.error.set(res.error || 'Failed to load nodes');
       }
+    });
+  }
+
+  setPollingAll(on: boolean): void {
+    const uuid = this.uuid();
+    this.backend.setPolling(uuid, { all: on }).subscribe({
+      next: res => {
+        if (uuid !== this.uuid()) return;
+        if (res.success) {
+          this.pollingAll.set(res.data.all);
+        } else {
+          this.pollingAll.set(!on);
+        }
+      },
+      error: () => { if (uuid === this.uuid()) this.pollingAll.set(!on); }
     });
   }
 

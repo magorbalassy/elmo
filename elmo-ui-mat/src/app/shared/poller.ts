@@ -1,84 +1,76 @@
-import { Signal, WritableSignal, computed, signal } from '@angular/core';
-import { toObservable } from '@angular/core/rxjs-interop';
-import { EMPTY, Observable, Subject, combineLatest, fromEvent, map, merge, startWith, switchMap, timer, of } from 'rxjs';
-import { BackendService, PollDataType } from '../services/backend';
+import { signal } from '@angular/core';
+import { EMPTY, Observable, Subject, distinctUntilChanged, fromEvent, map, merge, startWith, switchMap, timer } from 'rxjs';
 
-// Polling intervals (seconds). 0 = manual: in the refresh select this pauses only the current tab,
-// in the cluster dialog it means "fetched once, then only on manual refresh" for everyone.
-export const REFRESH_OPTIONS = [
+// Background polling intervals offered in the polling panel (seconds)
+export const POLL_OPTIONS = [
   { label: '5s', value: 5 },
   { label: '10s', value: 10 },
   { label: '30s', value: 30 },
   { label: '1m', value: 60 },
   { label: '2m', value: 120 },
   { label: '5m', value: 300 },
-  { label: 'Manual', value: 0 },
+  { label: '10m', value: 600 },
+  { label: '30m', value: 1800 },
+  { label: '1h', value: 3600 },
 ];
 
 /**
- * Ticks for polling: immediately, then every `refreshSeconds` (0 = one load only).
- * No ticks while the browser tab is hidden; a tick as soon as it is visible again.
- * `manual$` adds ticks for the refresh button. Emits true for manual ticks.
- * Must be called in an injection context (field initializer / constructor).
+ * Ticks for reading collected data: immediately, then `next$` seconds after each response (repeating every
+ * `fallbackSeconds()` until the next response, e.g. after errors). No ticks while the browser tab is hidden;
+ * a tick as soon as it is visible again. `manual$` adds ticks for the refresh button. Emits true for manual ticks.
  */
-export function pollTicks(refreshSeconds: Signal<number>, manual$: Observable<void>): Observable<boolean> {
+export function pollTicks(next$: Observable<number>, fallbackSeconds: () => number, manual$: Observable<void>): Observable<boolean> {
   const visible$ = fromEvent(document, 'visibilitychange').pipe(
     startWith(null),
-    map(() => !document.hidden)
+    map(() => !document.hidden),
+    distinctUntilChanged()
   );
-  const scheduled$ = combineLatest([toObservable(refreshSeconds), visible$]).pipe(
-    switchMap(([seconds, visible]) => !visible ? EMPTY : seconds > 0 ? timer(0, seconds * 1000) : of(0)),
+  const scheduled$ = visible$.pipe(
+    switchMap(visible => !visible ? EMPTY : next$.pipe(
+      startWith(0),
+      switchMap(seconds => timer(seconds * 1000, Math.max(fallbackSeconds(), 2) * 1000))
+    )),
     map(() => false)
   );
   return merge(scheduled$, manual$.pipe(map(() => true)));
 }
 
+// Background polling fields returned with collected data (backend sample_response)
+export interface PollingState {
+  poll_interval?: number;
+  polled?: boolean;
+  next_in?: number;
+}
+
 /**
- * Polling of collected data. The interval belongs to the cluster and data type (stored in the backend,
- * shared by all users): the backend fetches from Elasticsearch at most once per interval, and the page
- * follows the interval returned with each response. "Manual" only pauses this tab.
- * Must be created in an injection context.
+ * Reading of collected data. The backend polls the cluster in the background (per cluster and data type,
+ * set in the cluster page's polling panel); pages only read its cache, just after each new sample (`next_in`
+ * returned with the data). Refresh fetches from the cluster at once.
  */
 export class ClusterPolling {
-  readonly interval: WritableSignal<number>;
-  readonly paused = signal(false);
-  // Value of the refresh select and the tick rate (0 = manual)
-  readonly refresh = computed(() => this.paused() ? 0 : this.interval());
+  readonly interval = signal(0);
+  readonly polled = signal(true);
+  private next$ = new Subject<number>();
   private manual$ = new Subject<void>();
   readonly ticks$: Observable<boolean>;
 
-  // alsoSets: data types changed together with this one in the refresh select (e.g. indices + index rates)
-  constructor(private backend: BackendService, private dataType: PollDataType, defaultSeconds: number,
-              private alsoSets: PollDataType[] = []) {
-    this.interval = signal(defaultSeconds);
-    this.ticks$ = pollTicks(this.refresh, this.manual$);
+  constructor() {
+    this.ticks$ = pollTicks(this.next$, () => this.interval() || 30, this.manual$);
   }
 
   refreshNow(): void {
     this.manual$.next();
   }
 
-  // Changed in the refresh select
-  select(uuid: string, seconds: number): void {
-    if (seconds === 0) {
-      this.paused.set(true);
-      return;
-    }
-    this.paused.set(false);
-    this.interval.set(seconds);
-    const values = Object.fromEntries([this.dataType, ...this.alsoSets].map(t => [t, seconds]));
-    this.backend.setPolling(uuid, values).subscribe({ error: () => {} });
-  }
-
-  // Interval returned with collected data (someone else may have changed it)
-  sync(seconds: unknown): void {
-    if (typeof seconds === 'number' && seconds !== this.interval()) {
-      this.interval.set(seconds);
-    }
+  // Polling state returned with collected data: schedules the next read
+  sync(data: PollingState): void {
+    if (typeof data.poll_interval === 'number') this.interval.set(data.poll_interval);
+    if (typeof data.polled === 'boolean') this.polled.set(data.polled);
+    if (typeof data.next_in === 'number') this.next$.next(data.next_in);
   }
 
   reset(): void {
-    this.paused.set(false);
+    this.polled.set(true);
   }
 }
 

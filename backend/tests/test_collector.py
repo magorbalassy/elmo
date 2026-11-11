@@ -170,6 +170,34 @@ def test_auto_interval_by_shard_count():
     asyncio.run(run())
 
 
+def test_background_polling_and_read():
+    async def run():
+        polled = {"health": True}
+        fake = FakeCluster()
+        col = collector.ClusterCollector(fake, lambda: {"health": 30, "tasks": 30}, lambda t: polled.get(t, False))
+        col._fetchers = {"health": col._fetchers["health"], "tasks": col._fetchers["health"]}
+        col.start()
+        await asyncio.sleep(0.15)
+        assert fake.calls == 1 and col._samples["health"].duration is not None   # polled at once, tasks off
+        assert (await col.read("health")) is col._samples["health"] and fake.calls == 1  # cache only
+        assert 2 <= col.next_in("health") <= 31 and col.next_in("tasks") == collector.OFF_READ_INTERVAL
+        off = await col.read("tasks")
+        assert off.error and off.data is None and fake.calls == 1                 # off and nothing cached
+        await col.read("tasks", force=True)
+        assert fake.calls == 2 and (await col.read("tasks")).data                 # manual refresh, then cached
+        col._samples["health"].started -= 30
+        await asyncio.sleep(collector.POLL_TICK + 0.1)
+        assert fake.calls == 3                                                     # due again
+        polled["health"] = False
+        col._samples["health"].started -= 30
+        await asyncio.sleep(collector.POLL_TICK + 0.1)
+        assert fake.calls == 3                                                     # turned off: not polled
+        status = col.status()
+        assert status["health"]["polled"] is False and status["tasks"]["collected_at"]
+        col.stop()
+    asyncio.run(run())
+
+
 def test_on_demand_shared_and_throttled():
     async def run():
         fake, col = make({})

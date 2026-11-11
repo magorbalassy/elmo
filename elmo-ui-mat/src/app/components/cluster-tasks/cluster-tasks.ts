@@ -89,7 +89,7 @@ export class ClusterTasksComponent {
   private route = inject(ActivatedRoute);
   private themeService = inject(ThemeService);
 
-  polling = new ClusterPolling(this.backend, 'tasks', 30);
+  polling = new ClusterPolling();
   uuid = signal('');
 
   readonly limits = TASK_LIMITS;
@@ -207,7 +207,7 @@ export class ClusterTasksComponent {
     ).subscribe(res => {
       this.fetching.set(false);
       if (res.success && res.data) {
-        this.polling.sync(res.data.poll_interval);
+        this.polling.sync(res.data);
         this.data.set(res.data);
         this.lastUpdated.set(new Date(res.data.collected_at * 1000));
         this.error.set('');
