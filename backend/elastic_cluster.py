@@ -194,9 +194,15 @@ class ElasticCluster:
         return master[0].get("id") if master else None
 
     async def get_shards_list(self, timeout: Optional[float] = None) -> List[Dict[str, Any]]:
-        """All shards with state, node and unassigned reason (_cat/shards)."""
+        """All shards with state, docs, size (bytes), node and unassigned reason (_cat/shards)."""
         return _body(await self._quick(timeout).cat.shards(
-            format="json", h="index,shard,prirep,state,node,unassigned.reason"))
+            format="json", bytes="b", h="index,shard,prirep,state,docs,store,node,unassigned.reason"))
+
+    async def get_hot_threads(self, node_id: str, threads: int = 3, interval: str = "500ms",
+                              timeout: Optional[float] = None) -> str:
+        """Hot threads of one node (plain text), idle threads left out."""
+        return _body(await self._quick(timeout).nodes.hot_threads(
+            node_id=node_id, threads=threads, interval=interval, ignore_idle_threads=True))
 
     async def get_tasks(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Running tasks with descriptions, grouped by node (gives the node names too)."""

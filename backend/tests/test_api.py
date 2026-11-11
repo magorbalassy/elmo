@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 
+import httpx
 import pytest
 
 from conftest import BACKEND_DIR
@@ -213,11 +214,25 @@ def test_polling_intervals(client, state):
 
 def test_collected_data_types(client, state):
     h, uuid = state["h"], state["uuid"]
+    # at least one shard for the per-node shards (fresh test clusters have no indices)
+    httpx.put(f"{ES_URL}/elmo-test-shards", params={"wait_for_active_shards": 1},
+              json={"settings": {"number_of_replicas": 0}})  # 400 when it exists already
     pn = client.get(f"/api/clusters/{uuid}/nodes/pressure", headers=h).json()["data"]["nodes"][0]
     assert pn["can_index"] is True and pn["limit"] > 0 and pn["percent"] is not None and pn["heap_percent"] > 0
     assert pn["rejections_rate"] is None and pn["rejections_total"] == 0  # first sample: no rate yet
     sd = client.get(f"/api/clusters/{uuid}/shards", headers=h).json()["data"]
-    assert isinstance(sd["total"], int) and "states" in sd and "not_started" in sd
+    assert isinstance(sd["total"], int) and "states" in sd and "not_started" in sd and "by_node" not in sd
+    node = next(iter(sd["per_node"]))
+    ns = client.get(f"/api/clusters/{uuid}/shards", params={"node": node}, headers=h).json()["data"]
+    assert ns["node"] == node and ns["total"] == len(ns["shards"]) > 0 and isinstance(ns["shards"][0]["store"], int)
+
+
+def test_hot_threads(client, state):
+    h, uuid = state["h"], state["uuid"]
+    node_id = next(iter(client.get(f"/api/clusters/{uuid}/performance", headers=h).json()["data"]["nodes"]))
+    d = client.get(f"/api/clusters/{uuid}/nodes/{node_id}/hot_threads", headers=h).json()
+    assert d["success"] and "Hot threads" in d["data"]["text"]
+    assert client.get(f"/api/clusters/{uuid}/nodes/{node_id}/hot_threads", params={"threads": 0}, headers=h).status_code == 422
 
 
 def test_performance(client, state):
@@ -234,6 +249,10 @@ def test_performance(client, state):
     assert isinstance(m["index_rate"], (int, float)) and isinstance(m["query_rate"], (int, float))
     assert len(d["history"]["timestamps"]) == 1  # only the new sample
     assert client.get(url, headers=h).json()["data"]["history"] is None  # no metrics requested
+    node_id = next(iter(d["nodes"]))
+    d = client.get(url, params={"node": node_id, "metrics": "heap_percent"}, headers=h).json()["data"]
+    assert list(d["nodes"]) == [node_id] and list(d["history"]["series"]["heap_percent"]) == [node_id]
+    assert client.get(url, params={"node": "nope"}, headers=h).json()["data"]["nodes"] == {}
 
 
 def test_tasks(client, state):

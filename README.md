@@ -91,7 +91,7 @@ The pages do not query Elasticsearch directly: the collector (`backend/collector
 - Rates (index/s, search/s, rejections/s, old GC) are computed from the previous node stats sample, using the timestamps reported by Elasticsearch. The first sample, a new node or a restarted node (counter went down) show "-" until the next sample.
 - One backend replica only: with several replicas each one would poll Elasticsearch on its own.
 
-Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure`, `/performance` (with `metrics` / `since` for the history), `/health`, `/shards` (counts per state / node, shards not started), `/tasks` (counts per action / node, the 100 longest running), `/settings`, and `GET/PUT /polling` for the intervals.
+Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure`, `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node, shards not started; with `node` the shards of one node), `/nodes/{id}/hot_threads` (on demand), `/tasks` (counts per action / node, the 100 longest running), `/settings`, and `GET/PUT /polling` for the intervals.
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -160,6 +160,16 @@ The detailed health cards are in a collapsible "Health details" section.
 
 The nodes are shown as tiles in a section per tier (default), as tiles in one grid sorted by name, or as a table, switched with an icon.  
 Nodes can be filtered by name / IP and by tier (chips with node counts).
+
+### Node drawer
+
+Clicking a node (tile or table row on the Health page, a row of the Performance or Indexing Pressure table) opens a panel on the right with that node; the page stays usable, clicking another node switches the panel. Closed with the X, Esc, or when another cluster is opened. Only the open tab is polled, at the cluster's interval of that data type:
+- Overview: system (CPU, load, RAM, disk, swap, uptime), JVM (heap, compressed oops, old GC) and load (indexing / search rates, write / search queues and rejections, indexing pressure)
+- Performance: the charts of one metric group for this node
+- Pools & breakers: all thread pools (active, queue, rejections/s) and circuit breakers (% of limit, trips/s) of the node, click a row for its charts
+- Tasks: top-level tasks running on the node, longest first (max 100), persistent tasks hidden by default
+- Shards: the shards on the node, largest first, with totals (count, primaries, docs, size, states)
+- Hot threads: `GET _nodes/{id}/hot_threads` (idle threads ignored, 500 ms sampling), only when "Capture" is clicked; viewers within 5 s share one capture
 
 Tier of a node: the hottest data tier role (hot > warm > cold > frozen); nodes with only `data` / `data_content` are in the content group; nodes without data role are master, ML or coordinating/ingest.
 

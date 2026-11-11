@@ -14,6 +14,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { ThemeService } from '../../services/theme';
+import { NodeDrawerService } from '../../services/node-drawer';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { ChartSeries, LineChartComponent } from '../line-chart/line-chart';
 import { ClusterPolling, loadSetting, saveSetting } from '../../shared/poller';
@@ -65,6 +66,7 @@ export class ClusterPerformanceComponent {
   private backend = inject(BackendService);
   private route = inject(ActivatedRoute);
   private themeService = inject(ThemeService);
+  private drawer = inject(NodeDrawerService);
 
   polling = new ClusterPolling(this.backend, 'performance', 10);
   uuid = signal('');
@@ -244,6 +246,10 @@ export class ClusterPerformanceComponent {
 
   refreshNow(): void {
     this.polling.refreshNow();
+  }
+
+  onNodeClicked(e: RowClickedEvent<NodeRow>): void {
+    if (e.data) this.drawer.open(this.uuid(), e.data.id, e.data.name);
   }
 
   onOverviewClicked(e: RowClickedEvent<{ name: string }>): void {

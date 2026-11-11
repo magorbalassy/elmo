@@ -1,6 +1,6 @@
-import { Component, computed, inject, input, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, inject, input, output, ChangeDetectionStrategy } from '@angular/core';
 import { AgGridAngular } from 'ag-grid-angular';
-import { ColDef, GetRowIdParams, ICellRendererParams, ValueFormatterParams } from 'ag-grid-community';
+import { ColDef, GetRowIdParams, ICellRendererParams, RowClickedEvent, ValueFormatterParams } from 'ag-grid-community';
 import { ThemeService } from '../../services/theme';
 import {
   DISK_THRESHOLDS, HEAP_THRESHOLDS, NodeSummary, formatRate, formatUptime, groupInfo, levelColor
@@ -42,7 +42,9 @@ const rateColumn = (field: keyof NodeSummary, headerName: string, headerTooltip:
       [getRowId]="getRowId"
       [tooltipShowDelay]="300"
       [suppressCellFocus]="true"
-      [enableCellTextSelection]="true" />
+      [enableCellTextSelection]="true"
+      [rowClass]="'clickable'"
+      (rowClicked)="onRowClicked($event)" />
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './node-table.scss'
@@ -50,6 +52,8 @@ const rateColumn = (field: keyof NodeSummary, headerName: string, headerTooltip:
 export class NodeTableComponent {
   private themeService = inject(ThemeService);
   nodes = input.required<NodeSummary[]>();
+  // Row clicked: open the node drawer
+  nodeClicked = output<NodeSummary>();
 
   theme = computed(() => gridTheme(this.themeService.isDark()));
 
@@ -147,6 +151,10 @@ export class NodeTableComponent {
       rateColumn('gc_old_time_rate', 'Old GC ms/s', 'Milliseconds spent in old generation GC per second'),
     ];
   });
+
+  onRowClicked(e: RowClickedEvent<NodeSummary>): void {
+    if (e.data) this.nodeClicked.emit(e.data);
+  }
 
   private groupOrder(id: string): number {
     return ['hot', 'warm', 'cold', 'frozen', 'content', 'master', 'ml', 'coordinating'].indexOf(id);

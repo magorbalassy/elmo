@@ -84,6 +84,8 @@
       [getRowId]="getRowId"
       [tooltipShowDelay]="300"
       [suppressCellFocus]="true"
-      [enableCellTextSelection]="true" />
+      [enableCellTextSelection]="true"
+      [rowClass]="'clickable'"
+      (rowClicked)="onNodeClicked($event)" />
   </div>
 }

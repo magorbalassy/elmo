@@ -112,5 +112,7 @@
     [getRowId]="getRowId"
     [defaultColDef]="{ sortable: true, resizable: true }"
     [suppressCellFocus]="true"
-    [enableCellTextSelection]="true" />
+    [enableCellTextSelection]="true"
+    [rowClass]="'clickable'"
+    (rowClicked)="onNodeClicked($event)" />
 }

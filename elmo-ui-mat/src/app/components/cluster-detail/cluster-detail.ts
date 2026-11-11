@@ -16,6 +16,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { BackendService, StandardResponse } from '../../services/backend';
+import { NodeDrawerService } from '../../services/node-drawer';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { NodeTileComponent } from '../node-tile/node-tile';
 import { NodeTableComponent } from '../node-table/node-table';
@@ -62,6 +63,7 @@ type ViewMode = 'tiered' | 'all' | 'table';
 export class ClusterDetailComponent {
   private backend = inject(BackendService);
   private route = inject(ActivatedRoute);
+  private drawer = inject(NodeDrawerService);
   // Polling interval of the cluster's node stats (stored in the backend, shared by all users)
   polling = new ClusterPolling(this.backend, 'nodes', 10);
   uuid = signal('');
@@ -160,6 +162,10 @@ export class ClusterDetailComponent {
         this.error.set(res.error || 'Failed to load nodes');
       }
     });
+  }
+
+  openNode(node: NodeSummary): void {
+    this.drawer.open(this.uuid(), node.id, node.name);
   }
 
   refreshNow(): void {

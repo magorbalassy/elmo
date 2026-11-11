@@ -10,7 +10,7 @@ import logging
 import time
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import node_summary
 import perf_stats
@@ -28,6 +28,8 @@ FORCE_MIN_AGE = 5.0
 # Tasks: descriptions cut after this many characters, children listed per top-level task
 MAX_DESCRIPTION = 2000
 MAX_CHILDREN = 100
+# Hot threads (on demand): sampling time per thread, and at most one capture per node within FORCE_MIN_AGE
+HOT_THREADS_INTERVAL = "500ms"
 
 
 @dataclass
@@ -38,17 +40,43 @@ class Sample:
     monotonic: float = 0.0      # age calculation
 
 
+def _int(value: Any) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def summarize_shards(shards: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Counts per state and per node, plus every shard that is not STARTED."""
+    """Counts per state and per node, every shard that is not STARTED, and the shards of each node
+    (`by_node`, node name -> shards; served per node only, see node_shards)."""
     per_node: Dict[str, Counter] = {}
+    by_node: Dict[str, List[Dict[str, Any]]] = {}
     for s in shards:
+        s["docs"], s["store"] = _int(s.get("docs")), _int(s.get("store"))
         if s.get("node"):
             per_node.setdefault(s["node"], Counter())[s.get("state")] += 1
+            by_node.setdefault(s["node"], []).append(s)
     return {
         "total": len(shards),
         "states": dict(Counter(s.get("state") for s in shards)),
         "per_node": {node: dict(c) for node, c in sorted(per_node.items())},
         "not_started": [s for s in shards if s.get("state") != "STARTED"],
+        "by_node": by_node,
+    }
+
+
+def node_shards(summary: Dict[str, Any], node: str) -> Dict[str, Any]:
+    """Shards of one node (name), largest first. A relocating shard is listed on its source node."""
+    shards = sorted(summary["by_node"].get(node, []), key=lambda s: s.get("store") or 0, reverse=True)
+    return {
+        "node": node,
+        "total": len(shards),
+        "states": summary["per_node"].get(node, {}),
+        "primaries": sum(1 for s in shards if s.get("prirep") == "p"),
+        "docs": sum(s.get("docs") or 0 for s in shards),
+        "store": sum(s.get("store") or 0 for s in shards),
+        "shards": shards,
     }
 
 
@@ -136,6 +164,8 @@ class ClusterCollector:
         self._perf_counters: Optional[Dict[str, Dict[str, Any]]] = None
         self.perf_history = perf_stats.PerfHistory()
         self._pressure_counters: Optional[Dict[str, Dict[str, Any]]] = None
+        self._hot_threads: Dict[Tuple[str, int], Sample] = {}
+        self._hot_inflight: Dict[Tuple[str, int], asyncio.Task] = {}
         self._fetchers: Dict[str, Callable[[], Awaitable[Any]]] = {
             "nodes": self._fetch_nodes,
             "pressure": self._fetch_pressure,
@@ -164,6 +194,28 @@ class ClusterCollector:
             self._inflight[data_type] = task
             task.add_done_callback(lambda _: self._inflight.pop(data_type, None))
         # shield: a viewer closing the request does not cancel the fetch for the others
+        return await asyncio.shield(task)
+
+    async def hot_threads(self, node_id: str, threads: int) -> Sample:
+        """Hot threads of one node, on demand (not polled). Several viewers within FORCE_MIN_AGE share one capture."""
+        key = (node_id, threads)
+        sample = self._hot_threads.get(key)
+        if sample and time.monotonic() - sample.monotonic < FORCE_MIN_AGE:
+            return sample
+        task = self._hot_inflight.get(key)
+        if not task:
+            async def capture() -> Sample:
+                try:
+                    data, error = await self.cluster.get_hot_threads(
+                        node_id, threads=threads, interval=HOT_THREADS_INTERVAL, timeout=FETCH_TIMEOUT), None
+                except Exception as e:
+                    data, error = None, str(e) or type(e).__name__
+                result = Sample(data=data, error=error, collected_at=time.time(), monotonic=time.monotonic())
+                self._hot_threads[key] = result
+                return result
+            task = asyncio.create_task(capture())
+            self._hot_inflight[key] = task
+            task.add_done_callback(lambda _: self._hot_inflight.pop(key, None))
         return await asyncio.shield(task)
 
     async def _collect(self, data_type: str) -> Sample:

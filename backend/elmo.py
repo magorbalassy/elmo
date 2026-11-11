@@ -30,7 +30,7 @@ from local_auth import LocalAuth
 from session_store import SessionStore
 from cluster_store import ClusterStore
 from poll_store import PollStore, DEFAULT_INTERVALS
-from collector import ClusterCollector, Sample, task_list
+from collector import ClusterCollector, Sample, node_shards, task_list
 
 # Configure logging
 logging.basicConfig(
@@ -567,9 +567,10 @@ async def get_nodes_pressure(cluster_uuid: str, refresh: bool = False, current_u
 
 @api_router.get("/clusters/{cluster_uuid}/performance", response_model=StandardResponse)
 async def get_performance(cluster_uuid: str, refresh: bool = False, metrics: str = "", since: float = 0,
-                          current_user: User = Depends(get_current_user)):
+                          node: Optional[str] = None, current_user: User = Depends(get_current_user)):
     """Performance metrics per node (collected; rates / latencies from the previous sample) and the history of the
-    requested `metrics` (comma separated keys) after `since` (epoch seconds; 0 = all, up to 2 hours)."""
+    requested `metrics` (comma separated keys) after `since` (epoch seconds; 0 = all, up to 2 hours).
+    With `node` (id): only that node (node drawer)."""
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
@@ -577,16 +578,41 @@ async def get_performance(cluster_uuid: str, refresh: bool = False, metrics: str
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     keys = [k for k in metrics.split(",") if k]
-    history = collector.perf_history.series(keys, since) if keys else None
+    history = collector.perf_history.series(keys, since, node) if keys else None
+    nodes = sample.data["nodes"]
+    if node:
+        nodes = {node: nodes[node]} if node in nodes else {}
     return sample_response(collector, "performance", Sample(
-        data={**sample.data, "keys": collector.perf_history.keys, "history": history},
+        data={**sample.data, "nodes": nodes, "keys": collector.perf_history.keys, "history": history},
         collected_at=sample.collected_at))
 
 
 @api_router.get("/clusters/{cluster_uuid}/shards", response_model=StandardResponse)
-async def get_shards(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
-    """Shard counts per state / node and the shards that are not started (collected)."""
-    return await collected(cluster_uuid, "shards", refresh)
+async def get_shards(cluster_uuid: str, refresh: bool = False, node: Optional[str] = None,
+                     current_user: User = Depends(get_current_user)):
+    """Shard counts per state / node and the shards that are not started (collected).
+    With `node` (name): the shards of that node instead."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.get("shards", force=refresh)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    data = node_shards(sample.data, node) if node else {k: v for k, v in sample.data.items() if k != "by_node"}
+    return sample_response(collector, "shards", Sample(data=data, collected_at=sample.collected_at))
+
+
+@api_router.get("/clusters/{cluster_uuid}/nodes/{node_id}/hot_threads", response_model=StandardResponse)
+async def get_hot_threads(cluster_uuid: str, node_id: str, threads: int = Query(3, ge=1, le=20),
+                          current_user: User = Depends(get_current_user)):
+    """Hot threads of one node (plain text), captured on demand: busiest `threads` threads sampled over 500ms."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.hot_threads(node_id, threads)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    return StandardResponse(success=True, data={"text": sample.data, "collected_at": sample.collected_at})
 
 
 @api_router.get("/clusters/{cluster_uuid}/tasks", response_model=StandardResponse)

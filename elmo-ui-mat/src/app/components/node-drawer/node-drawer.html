@@ -1,0 +1,197 @@
+@if (node(); as n) {
+  <div class="header">
+    <div class="title">
+      @if (summary()?.master) { <mat-icon class="master" matTooltip="Elected master">star</mat-icon> }
+      <h3 [matTooltip]="n.name">{{ n.name }}</h3>
+      @if (summary(); as s) {
+        <span class="tier" [style.background-color]="group$().color" [style.border-color]="group$().border">{{ group$().label }}</span>
+      }
+    </div>
+    <div class="actions">
+      @if (lastUpdated()) {
+        <span class="updated" [class.stale]="!!error()">{{ error() ? 'Outdated:' : 'Updated' }} {{ lastUpdated() | date:'HH:mm:ss' }}</span>
+      }
+      <button mat-icon-button (click)="refreshNow()" [disabled]="fetching() || hotThreadsLoading()" matTooltip="Refresh now">
+        @if (fetching() || hotThreadsLoading()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>refresh</mat-icon> }
+      </button>
+      <button mat-icon-button (click)="drawer.close()" matTooltip="Close (Esc)"><mat-icon>close</mat-icon></button>
+    </div>
+  </div>
+  @if (summary(); as s) {
+    <div class="subtitle mono">
+      <span matTooltip="Roles: {{ s.roles.join(', ') || 'coordinating only' }}">{{ s.role_letters || '-' }}</span>
+      <span>{{ s.ip || '-' }}</span>
+      <span>{{ s.version || '-' }}</span>
+      <span matTooltip="Node id">{{ n.id }}</span>
+    </div>
+  }
+
+  @if (error()) {
+    <div class="error-banner"><mat-icon>sync_problem</mat-icon> {{ error() }}</div>
+  }
+
+  <mat-tab-group class="tabs" [selectedIndex]="tabIndex()" (selectedIndexChange)="selectTab($event)" animationDuration="0ms" mat-stretch-tabs="false">
+    <!-- Overview -->
+    <mat-tab label="Overview">
+      <ng-template matTabContent>
+        @if (notFound()) {
+          <p class="muted">The node is not in the cluster anymore.</p>
+        } @else if (summary(); as s) {
+          <div class="kv-sections">
+            <section>
+              <h4>System</h4>
+              <div class="kv"><span>CPU</span><b>{{ s.cpu_percent ?? '-' }}%</b><span class="muted">{{ s.cpu_cores ? s.cpu_cores + ' cores' : '' }}</span></div>
+              <div class="kv"><span>Load 1m / 5m / 15m</span><b>{{ s.load ? s.load.join(' / ') : '-' }}</b></div>
+              <div class="kv"><span>{{ s.mem_source === 'container' ? 'RAM (container)' : 'RAM (host)' }}</span><b>{{ pct(s.mem_percent) }}</b><span class="muted">{{ bytes(s.mem_used) }} / {{ bytes(s.mem_total) }}</span></div>
+              <div class="kv"><span>Disk</span><b [class.warn]="(s.disk_percent ?? 0) > 85">{{ pct(s.disk_percent) }}</b><span class="muted">{{ bytes(s.disk_used) }} / {{ bytes(s.disk_total) }}, {{ bytes(s.disk_free) }} free</span></div>
+              <div class="kv"><span>Swap</span><b [class.warn]="(s.swap_total ?? 0) > 0">{{ s.swap_total ? bytes(s.swap_used) + ' / ' + bytes(s.swap_total) : 'off' }}</b></div>
+              <div class="kv"><span>Uptime</span><b>{{ uptime(s.uptime_ms) }}</b></div>
+            </section>
+            <section>
+              <h4>JVM</h4>
+              <div class="kv"><span>Heap</span><b [class.warn]="(s.heap_percent ?? 0) > 85">{{ pct(s.heap_percent) }}</b><span class="muted">{{ bytes(s.heap_used) }} / {{ bytes(s.heap_max) }}</span></div>
+              <div class="kv"><span>Compressed oops</span><b [class.warn]="s.compressed_oops === false">{{ s.compressed_oops === null || s.compressed_oops === undefined ? 'unknown' : s.compressed_oops ? 'on' : 'off' }}</b></div>
+              <div class="kv"><span>Old GC / min</span><b [class.warn]="(s.gc_old_rate ?? 0) > 0">{{ s.gc_old_rate === null || s.gc_old_rate === undefined ? '-' : rate(s.gc_old_rate * 60) }}</b></div>
+              <div class="kv"><span>Old GC ms/s</span><b>{{ rate(s.gc_old_time_rate) }}</b></div>
+            </section>
+            <section>
+              <h4>Load</h4>
+              <div class="kv"><span>Indexing docs/s</span><b>{{ rate(s.index_rate) }}</b></div>
+              <div class="kv"><span>Search queries/s</span><b>{{ rate(s.search_rate) }}</b></div>
+              <div class="kv"><span>Write queue</span><b [class.warn]="(s.write_queue ?? 0) > 0">{{ s.write_queue ?? '-' }}</b><span class="muted">{{ rate(s.write_rejected_rate) }} rejections/s</span></div>
+              <div class="kv"><span>Search queue</span><b [class.warn]="(s.search_queue ?? 0) > 0">{{ s.search_queue ?? '-' }}</b><span class="muted">{{ rate(s.search_rejected_rate) }} rejections/s</span></div>
+              <div class="kv"><span>Indexing pressure</span><b [class.warn]="(s.pressure_percent ?? 0) > 50">{{ s.pressure_percent ?? '-' }}%</b><span class="muted">{{ rate(s.pressure_rejected_rate) }} rejections/s</span></div>
+            </section>
+          </div>
+        } @else {
+          <div class="loading"><mat-spinner diameter="32"></mat-spinner></div>
+        }
+      </ng-template>
+    </mat-tab>
+
+    <!-- Performance charts -->
+    <mat-tab label="Performance">
+      <ng-template matTabContent>
+        <div class="chart-toolbar compact-fields">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="group-select">
+            <mat-label>Metrics</mat-label>
+            <mat-select [value]="group()" (valueChange)="group.set($event)">
+              @for (g of chartGroups; track g.id) { <mat-option [value]="g.id">{{ g.label }}</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <ng-container *ngTemplateOutlet="rangeSelect" />
+        </div>
+        <ng-container *ngTemplateOutlet="chartList" />
+      </ng-template>
+    </mat-tab>
+
+    <!-- Thread pools and breakers -->
+    <mat-tab label="Pools & breakers">
+      <ng-template matTabContent>
+        @if (!perf()) {
+          <div class="loading"><mat-spinner diameter="32"></mat-spinner></div>
+        } @else {
+          <p class="hint">Click a row to show its charts below.</p>
+          <ag-grid-angular class="small-grid" [theme]="theme()" [rowData]="poolRows()" [columnDefs]="poolColumns"
+                           [getRowId]="getNameId" [defaultColDef]="{ sortable: true, resizable: true }"
+                           [suppressCellFocus]="true" [rowClass]="'clickable'" (rowClicked)="onPoolClicked('tp', $event)" />
+          <ag-grid-angular class="tiny-grid" [theme]="theme()" [rowData]="breakerRows()" [columnDefs]="breakerColumns"
+                           [getRowId]="getNameId" [defaultColDef]="{ sortable: true, resizable: true }"
+                           [suppressCellFocus]="true" [rowClass]="'clickable'" (rowClicked)="onPoolClicked('br', $event)" />
+          <div class="chart-toolbar compact-fields">
+            <span class="chart-of">{{ poolChart().kind === 'tp' ? 'Thread pool' : 'Breaker' }}: <b class="mono">{{ poolChart().name }}</b></span>
+            <ng-container *ngTemplateOutlet="rangeSelect" />
+          </div>
+          <ng-container *ngTemplateOutlet="chartList" />
+        }
+      </ng-template>
+    </mat-tab>
+
+    <!-- Tasks -->
+    <mat-tab label="Tasks">
+      <ng-template matTabContent>
+        <div class="chart-toolbar">
+          <mat-slide-toggle [checked]="hidePersistent()" (change)="hidePersistent.set($event.checked)"
+                            matTooltip="Persistent tasks run all the time (ML, transforms, CCR, geoip...): actions ending with [c]">
+            Hide persistent tasks
+          </mat-slide-toggle>
+          <span class="hint">Top-level tasks running on this node, longest first (max 100)</span>
+        </div>
+        @if (tasks(); as t) {
+          <ag-grid-angular class="grid" [theme]="theme()" [rowData]="t" [columnDefs]="taskColumns" [getRowId]="getTaskId"
+                           [defaultColDef]="{ sortable: true, resizable: true }" [tooltipShowDelay]="300"
+                           [suppressCellFocus]="true" [enableCellTextSelection]="true" />
+        } @else {
+          <div class="loading"><mat-spinner diameter="32"></mat-spinner></div>
+        }
+      </ng-template>
+    </mat-tab>
+
+    <!-- Shards -->
+    <mat-tab label="Shards">
+      <ng-template matTabContent>
+        @if (shards(); as sh) {
+          <div class="shard-summary">
+            <span><b>{{ sh.total }}</b> shards ({{ sh.primaries }} primaries)</span>
+            <span><b>{{ sh.docs.toLocaleString() }}</b> docs</span>
+            <span><b>{{ bytes(sh.store) }}</b></span>
+            <span class="muted">{{ stateList(sh.states) }}</span>
+          </div>
+          <ag-grid-angular class="grid" [theme]="theme()" [rowData]="sh.shards" [columnDefs]="shardColumns" [getRowId]="getShardId"
+                           [defaultColDef]="{ sortable: true, resizable: true, filter: true }" [tooltipShowDelay]="300"
+                           [suppressCellFocus]="true" [enableCellTextSelection]="true" />
+        } @else {
+          <div class="loading"><mat-spinner diameter="32"></mat-spinner></div>
+        }
+      </ng-template>
+    </mat-tab>
+
+    <!-- Hot threads -->
+    <mat-tab label="Hot threads">
+      <ng-template matTabContent>
+        <div class="chart-toolbar compact-fields">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="threads-select">
+            <mat-label>Threads</mat-label>
+            <mat-select [value]="hotThreadsCount()" (valueChange)="hotThreadsCount.set($event)">
+              @for (t of hotThreadsOptions; track t) { <mat-option [value]="t">{{ t }}</mat-option> }
+            </mat-select>
+          </mat-form-field>
+          <button mat-flat-button (click)="captureHotThreads()" [disabled]="hotThreadsLoading()">
+            <mat-icon>local_fire_department</mat-icon> Capture
+          </button>
+          @if (hotThreads(); as h) { <span class="hint">Captured {{ h.at | date:'HH:mm:ss' }}</span> }
+        </div>
+        <p class="hint">The busiest threads of the node, sampled over 500 ms. Captured only when you click (not polled).</p>
+        @if (hotThreadsError()) { <div class="error-banner"><mat-icon>error</mat-icon> {{ hotThreadsError() }}</div> }
+        @if (hotThreads(); as h) { <pre class="hot-threads">{{ h.text || 'No busy threads.' }}</pre> }
+      </ng-template>
+    </mat-tab>
+  </mat-tab-group>
+
+  <ng-template #rangeSelect>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="range-select">
+      <mat-label>Time range</mat-label>
+      <mat-select [value]="range()" (valueChange)="range.set($event)">
+        @for (r of ranges; track r.value) { <mat-option [value]="r.value">{{ r.label }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <span class="hint" matTooltip="History is collected only while someone views performance data, kept for 2 hours (lost on a backend restart)">
+      <mat-icon>info</mat-icon> history while viewed
+    </span>
+  </ng-template>
+
+  <ng-template #chartList>
+    <div class="charts">
+      @for (c of charts(); track c.def.key) {
+        <div class="chart-card">
+          <div class="chart-title" [matTooltip]="c.def.help ?? ''">{{ c.def.label }}</div>
+          @if (c.ts.length < 2) {
+            <div class="chart-empty">Collecting... (a rate needs two samples)</div>
+          } @else {
+            <app-line-chart [timestamps]="c.ts" [series]="c.series" [unit]="c.def.unit" [format]="c.format" [height]="170" />
+          }
+        </div>
+      }
+    </div>
+  </ng-template>
+}

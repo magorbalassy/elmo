@@ -82,13 +82,12 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 
 ### Phase 1 — Observe (read-only)
 - [x] Collector with configurable intervals (per cluster and data type)
-- [ ] Fleet overview: all clusters, health, version, node count, key alerts
 - [ ] Node tiles (default, tiered by data tier, colored per tier) with filter by role/tier and name search
 - [x] Nodes table view (AG Grid) for sorting by heap, disk, CPU, rates
-- [ ] Nodes table: choose / reorder columns (remembered), node click → drawer (hot threads, tasks, thread pools)
+- [ ] Nodes table: choose / reorder columns (remembered)
 - [ ] Indexing pressure view: saturation, coordinating/primary/replica split, rejection rate, heap context
 - [x] Performance page (ECharts): indexing / search rates and latencies, thread pools, JVM / GC, merges, caches, circuit breakers, disk / network
-- [ ] Node drawer: performance metrics of one node (tabs), hot threads, tasks, shards
+- [x] Node drawer (click a node tile / table row on the Health, Performance and Indexing Pressure pages): overview, performance charts, thread pools & breakers, tasks, shards, hot threads (on demand)
 - [ ] Shards: unassigned + reasons (allocation explain), relocations/recoveries
 - [x] Tasks view (list, group by action, long-running first) — read-only
 - [ ] Health report + health advisor flags (swap, compressed oops, heap > 31 GB, watermarks, shards per node)

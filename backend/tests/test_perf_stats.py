@@ -70,6 +70,9 @@ def test_history_series_and_since():
     assert r["series"]["tp.write.queue"] == {"a": [7, 7]}
     assert r["series"]["unknown"] == {}
     assert h.series(["index_rate"], since=now - 15)["series"]["index_rate"] == {"a": [100.0]}
+    other = h.series(["index_rate"], node="b")  # node drawer: one node only
+    assert other["nodes"] == {} and other["series"]["index_rate"] == {}
+    assert h.series(["index_rate"], node="a")["series"]["index_rate"] == {"a": [None, 100.0]}
 
 
 def test_history_new_metrics_and_pruning():

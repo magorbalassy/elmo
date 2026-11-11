@@ -4,7 +4,7 @@ import { catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap }
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { AgGridAngular } from 'ag-grid-angular';
-import { ColDef, GetRowIdParams, ICellRendererParams } from 'ag-grid-community';
+import { ColDef, GetRowIdParams, ICellRendererParams, RowClickedEvent } from 'ag-grid-community';
 import { MatButtonModule } from '@angular/material/button';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatIconModule } from '@angular/material/icon';
@@ -13,6 +13,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { ThemeService } from '../../services/theme';
+import { NodeDrawerService } from '../../services/node-drawer';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { ClusterPolling, formatBytes, loadSetting, saveSetting } from '../../shared/poller';
 import { escapeHtml, gridTheme } from '../../shared/grid';
@@ -73,6 +74,7 @@ export class ClusterIndexingPressureComponent {
   private route = inject(ActivatedRoute);
   private backend = inject(BackendService);
   private themeService = inject(ThemeService);
+  private drawer = inject(NodeDrawerService);
 
   polling = new ClusterPolling(this.backend, 'pressure', 10);
   uuid = signal('');
@@ -192,6 +194,10 @@ export class ClusterIndexingPressureComponent {
         this.error.set(response.error || 'No data available');
       }
     });
+  }
+
+  onNodeClicked(e: RowClickedEvent<PressureNode>): void {
+    if (e.data) this.drawer.open(this.uuid(), e.data.id, e.data.name);
   }
 
   refreshNow(): void {

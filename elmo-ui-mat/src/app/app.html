@@ -8,4 +8,9 @@
       <router-outlet></router-outlet>
     </main>
   </div>
+  @defer (when drawer.node()) {
+    @if (backend.isLoggedIn() && drawer.node()) {
+      <app-node-drawer />
+    }
+  }
 </div>

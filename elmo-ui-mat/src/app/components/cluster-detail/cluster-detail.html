@@ -196,7 +196,7 @@
   @if (filteredNodes().length === 0) {
     <p class="muted">No nodes match the filter.</p>
   } @else if (viewMode() === 'table') {
-    <app-node-table [nodes]="filteredNodes()" />
+    <app-node-table [nodes]="filteredNodes()" (nodeClicked)="openNode($event)" />
   } @else if (viewMode() === 'tiered') {
     @for (section of sections(); track section.id) {
       <div class="tier-section">
@@ -206,7 +206,7 @@
         </div>
         <div class="nodes-grid">
           @for (node of section.nodes; track node.id) {
-            <app-node-tile [node]="node" />
+            <app-node-tile class="clickable" [node]="node" (click)="openNode(node)" />
           }
         </div>
       </div>
@@ -214,7 +214,7 @@
   } @else {
     <div class="nodes-grid">
       @for (node of filteredNodes(); track node.id) {
-        <app-node-tile [node]="node" />
+        <app-node-tile class="clickable" [node]="node" (click)="openNode(node)" />
       }
     </div>
   }

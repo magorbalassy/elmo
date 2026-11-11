@@ -202,9 +202,22 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/tasks`, { params });
   }
 
-  // Performance metrics per node + history of `metrics` (comma separated keys) after `since` (epoch seconds)
-  getPerformance(uuid: string, refresh = false, metrics = '', since = 0): Observable<StandardResponse> {
-    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/performance`, { params: { refresh, metrics, since } });
+  // Performance metrics per node + history of `metrics` (comma separated keys) after `since` (epoch seconds);
+  // with `node` (id) only that node
+  getPerformance(uuid: string, refresh = false, metrics = '', since = 0, node = ''): Observable<StandardResponse> {
+    const params: Record<string, string | number | boolean> = { refresh, metrics, since };
+    if (node) params['node'] = node;
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/performance`, { params });
+  }
+
+  // Shards of one node (name)
+  getNodeShards(uuid: string, node: string, refresh = false): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/shards`, { params: { refresh, node } });
+  }
+
+  // Hot threads of one node (id), captured on demand
+  getHotThreads(uuid: string, nodeId: string, threads: number): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/${nodeId}/hot_threads`, { params: { threads } });
   }
 
   getPolling(uuid: string): Observable<StandardResponse> {
