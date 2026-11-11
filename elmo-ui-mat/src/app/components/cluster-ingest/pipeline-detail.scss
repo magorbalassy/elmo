@@ -1,0 +1,13 @@
+// Same panel as the index detail
+@use '../cluster-indices/index-detail';
+
+.node-link {
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: monospace;
+  font-size: inherit;
+  color: var(--mat-sys-primary);
+  text-decoration: underline;
+}

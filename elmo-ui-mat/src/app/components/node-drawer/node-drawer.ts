@@ -90,7 +90,7 @@ const CHART_GROUPS = PERF_GROUPS.filter(g => g.metrics.length);
   ],
   templateUrl: './node-drawer.html',
   styleUrl: './node-drawer.scss',
-  host: { '(document:keydown.escape)': 'drawer.close()' }
+  host: { '(document:keydown.escape)': 'onEscape($event)' }
 })
 export class NodeDrawerComponent {
   private backend = inject(BackendService);
@@ -324,6 +324,13 @@ export class NodeDrawerComponent {
 
   selectTab(index: number): void {
     this.tab.set(TABS[index]);
+  }
+
+  // Esc closes the drawer first; a panel under it (e.g. pipeline detail) skips the handled event
+  onEscape(e: Event): void {
+    if (!this.drawer.node()) return;
+    e.preventDefault();
+    this.drawer.close();
   }
 
   refreshNow(): void {

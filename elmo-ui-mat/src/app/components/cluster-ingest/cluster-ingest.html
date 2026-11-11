@@ -1,0 +1,117 @@
+<div class="page-header">
+  <h2>Ingest pipelines</h2>
+  <app-refresh-control
+    [polled]="polling.polled()"
+    [interval]="polling.interval()"
+    [lastUpdated]="lastUpdated()"
+    [stale]="!!error() && !!latest()"
+    [loading]="fetching()"
+    (refreshNow)="refreshNow()" />
+</div>
+
+@if (!latest()) {
+  @if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+      <button mat-flat-button (click)="refreshNow()"><mat-icon>refresh</mat-icon> Retry</button>
+    </div>
+  } @else {
+    <div class="loading"><mat-spinner></mat-spinner></div>
+  }
+} @else {
+  @let d = latest()!;
+  @if (error()) {
+    <div class="stale-banner">
+      <mat-icon>sync_problem</mat-icon>
+      Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+    </div>
+  }
+
+  <div class="totals">
+    <div class="total" matTooltip="Documents ingested per second (counted once per document, on the node running its first pipeline)">
+      <span class="label">Docs ingested</span><b>{{ rate(d.total.docs_rate) }}</b><span class="unit">/s</span>
+    </div>
+    <div class="total" matTooltip="Average time per ingested document, all its pipelines included">
+      <span class="label">Time per doc</span><b>{{ d.total.latency_ms ?? '-' }}</b>@if (d.total.latency_ms !== null) { <span class="unit">ms</span> }
+    </div>
+    <div class="total" [class.warn]="(d.total.failed_rate ?? 0) > 0" matTooltip="Ingested documents failing per second">
+      <span class="label">Failures</span><b>{{ rate(d.total.failed_rate) }}</b><span class="unit">/s</span>
+    </div>
+    <div class="total" matTooltip="Documents in ingest pipelines right now">
+      <span class="label">In flight</span><b>{{ d.total.current.toLocaleString() }}</b>
+    </div>
+    <div class="total" matTooltip="Pipelines that have run since their nodes started / all pipelines">
+      <span class="label">Pipelines used</span><b>{{ usedCount() }}</b><span class="unit">of {{ d.pipelines.length }}</span>
+    </div>
+    <div class="total" matTooltip="Nodes that ran an ingest pipeline since they started / all nodes">
+      <span class="label">Ingesting nodes</span><b>{{ d.total.nodes }}</b><span class="unit">of {{ d.node_count }}</span>
+    </div>
+  </div>
+
+  <div class="toolbar compact-fields">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
+      <mat-label>Time range</mat-label>
+      <mat-select [value]="range()" (valueChange)="range.set($event)">
+        @for (r of ranges; track r.value) { <mat-option [value]="r.value">{{ r.label }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
+      <mat-label>Lines</mat-label>
+      <mat-select [value]="top()" (valueChange)="top.set($event)">
+        @for (t of topOptions; track t.value) { <mat-option [value]="t.value">{{ t.label }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <span class="hint" matTooltip="The backend keeps 2 hours of history while ingest polling is on (lost on a backend restart)">
+      <mat-icon>info</mat-icon> busiest pipelines in the time range
+    </span>
+  </div>
+
+  <div class="charts">
+    @for (c of charts(); track c.def.key) {
+      <div class="chart-card">
+        <div class="chart-title" [matTooltip]="c.def.help">{{ c.def.label }}</div>
+        @if (c.ts.length < 2) {
+          <div class="chart-empty">Collecting... (a rate needs two samples)</div>
+        } @else if (!c.series.length) {
+          <div class="chart-empty">{{ c.def.key === 'failed_rate' ? 'No failures' : 'No documents' }} in this time range</div>
+        } @else {
+          <app-line-chart [timestamps]="c.ts" [series]="c.series" [unit]="c.def.unit" [format]="c.format" />
+        }
+      </div>
+    }
+  </div>
+
+  <div class="toolbar compact-fields">
+    <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
+      <mat-icon matPrefix>search</mat-icon>
+      <input matInput placeholder="Pipeline name" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+      @if (search()) {
+        <button matSuffix mat-icon-button (click)="search.set('')"><mat-icon>close</mat-icon></button>
+      }
+    </mat-form-field>
+    <mat-slide-toggle [checked]="usedOnly()" (change)="usedOnly.set($event.checked)"
+                      matTooltip="Hide the pipelines that have not run since their nodes started">
+      Used only
+    </mat-slide-toggle>
+    <span class="spacer"></span>
+    <span class="muted">{{ rows().length }} of {{ d.pipelines.length }} pipelines - click one for its processors and nodes</span>
+  </div>
+
+  <ag-grid-angular
+    class="grid"
+    [theme]="theme()"
+    [rowData]="rows()"
+    [columnDefs]="columns()"
+    [getRowId]="getRowId"
+    [defaultColDef]="defaultColDef"
+    [tooltipShowDelay]="300"
+    [suppressCellFocus]="true"
+    [enableCellTextSelection]="true"
+    [rowClass]="'clickable'"
+    (rowClicked)="onRowClicked($event)" />
+}
+
+@if (detail(); as name) {
+  <app-pipeline-detail [uuid]="uuid()" [name]="name" (closed)="detail.set(null)" />
+}

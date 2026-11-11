@@ -23,6 +23,7 @@ export const POLL_TYPES: { id: PollDataType; label: string; api: string }[] = [
   { id: 'shards', label: 'Shards', api: '_cat/shards + _cat/recovery: shards page, node drawer' },
   { id: 'indices', label: 'Indices', api: '_cat/indices + data streams: indices page' },
   { id: 'index_stats', label: 'Index rates', api: '_stats per index: indexing / search rates on the indices page' },
+  { id: 'ingest', label: 'Ingest pipelines', api: '_nodes/stats/ingest: ingest page and its history' },
   { id: 'tasks', label: 'Tasks', api: '_tasks: tasks page, node drawer' },
   { id: 'settings', label: 'Cluster settings', api: '_cluster/settings' },
   { id: 'advisor', label: 'Health advisor', api: '_health_report (light), settings, ILM errors; voting exclusions every 10 min' },

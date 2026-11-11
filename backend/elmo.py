@@ -33,6 +33,7 @@ from cluster_store import ClusterStore
 from poll_store import AUTO_TYPES, DEFAULT_INTERVALS, MAX_INTERVAL, MIN_INTERVAL, PollStore, auto_interval
 from index_summary import index_list
 import advisor
+import ingest_stats
 from collector import ClusterCollector, Sample, node_shards, shard_list, task_list
 
 # Configure logging
@@ -756,6 +757,38 @@ async def get_tasks(cluster_uuid: str, refresh: bool = False, limit: int = Query
 async def get_settings(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
     """Persistent / transient cluster settings (collected)."""
     return await collected(cluster_uuid, "settings", refresh)
+
+
+@api_router.get("/clusters/{cluster_uuid}/ingest", response_model=StandardResponse)
+async def get_ingest(cluster_uuid: str, refresh: bool = False, metrics: str = "", since: float = 0,
+                     current_user: User = Depends(get_current_user)):
+    """Ingest pipelines summed over the nodes, busiest first, and all docs ingested (collected), with the history of
+    the requested `metrics` (comma separated: docs_rate, latency_ms, failed_rate) after `since` (epoch seconds;
+    0 = all, up to 2 hours) of the pipelines that have run since their nodes started."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.read("ingest", force=refresh)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    keys = [k for k in metrics.split(",") if k in ingest_stats.HISTORY_METRICS]
+    used = {p["name"] for p in sample.data["pipelines"] if p["count"] or p["current"]}
+    history = collector.ingest_history.series(keys, since, only=used) if keys else None
+    data = {k: v for k, v in sample.data.items() if k != "by_pipeline"}
+    return sample_response(collector, "ingest", Sample(data={**data, "history": history}, collected_at=sample.collected_at))
+
+
+@api_router.get("/clusters/{cluster_uuid}/ingest/pipelines/{name:path}", response_model=StandardResponse)
+async def get_pipeline_detail(cluster_uuid: str, name: str, current_user: User = Depends(get_current_user)):
+    """One ingest pipeline, on demand: its processors summed over the nodes (since the nodes started) and its
+    busiest nodes (from the collected ingest data)."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.pipeline_detail(name)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    return StandardResponse(success=True, data={**sample.data, "collected_at": sample.collected_at})
 
 
 class PollingUpdate(BaseModel):

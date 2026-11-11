@@ -1,0 +1,177 @@
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+
+  h2 {
+    margin: 0;
+  }
+}
+
+.loading,
+.error-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 50vh;
+  text-align: center;
+}
+
+.error-icon {
+  font-size: 3rem;
+  height: 3rem;
+  width: 3rem;
+  color: var(--mat-sys-error);
+}
+
+.stale-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+  border-radius: 6px;
+  color: var(--mat-sys-on-error-container);
+  background: var(--mat-sys-error-container);
+  font-size: 0.875rem;
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.total {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+
+  .label {
+    flex-basis: 100%;
+    font-size: 0.75rem;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  b {
+    font-size: 1.3rem;
+    font-weight: 500;
+  }
+
+  .unit {
+    font-size: 0.8rem;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  &.warn b {
+    color: var(--mat-sys-error);
+  }
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+
+  .small-select {
+    width: 9rem;
+  }
+
+  .search {
+    width: 18rem;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+}
+
+.muted {
+  font-size: 0.85rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-icon {
+    font-size: 1rem;
+    width: 1rem;
+    height: 1rem;
+  }
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(460px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.chart-card {
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem 0.25rem;
+  background: var(--mat-sys-surface-container-low);
+}
+
+.chart-title {
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+
+.chart-empty {
+  height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mat-sys-on-surface-variant);
+  font-size: 0.85rem;
+}
+
+.grid {
+  display: block;
+  width: 100%;
+  height: 520px;
+}
+
+::ng-deep app-cluster-ingest {
+  .mono {
+    font-family: monospace;
+  }
+
+  .clickable {
+    cursor: pointer;
+  }
+
+  .cell-warn {
+    color: var(--mat-sys-error);
+    font-weight: 500;
+  }
+}
+
+@media (max-width: 600px) {
+  .charts {
+    grid-template-columns: 1fr;
+  }
+
+  .toolbar .search {
+    width: 100%;
+  }
+}

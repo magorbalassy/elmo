@@ -40,6 +40,7 @@ export class SidebarComponent {
     { label: 'Health', icon: 'monitor_heart', route: 'health' },
     { label: 'Performance', icon: 'insights', route: 'performance' },
     { label: 'Indexing Pressure', icon: 'speed', route: 'indexing-pressure' },
+    { label: 'Ingest', icon: 'input', route: 'ingest' },
     { label: 'Indices', icon: 'inventory_2', route: 'indices' },
     { label: 'Shards', icon: 'grid_view', route: 'shards' },
     { label: 'Tasks', icon: 'pending_actions', route: 'tasks' }

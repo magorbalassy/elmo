@@ -55,7 +55,6 @@ export class LineChartComponent implements OnDestroy {
     this.chart!.setOption({
       backgroundColor: 'transparent',
       animation: false,
-      title: undefined,
       grid: { left: 8, right: 16, top: 30, bottom: 50, containLabel: true },
       tooltip: {
         trigger: 'axis',

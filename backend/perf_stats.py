@@ -221,11 +221,14 @@ class PerfHistory:
         while self._samples and self._samples[0][0] < cutoff:
             self._samples.pop(0)
 
-    def series(self, metrics: List[str], since: float = 0, node: Optional[str] = None) -> Dict[str, Any]:
-        """Timestamps after `since` and per metric, per node (or only `node`, an id) the values (None for missing)."""
+    def series(self, metrics: List[str], since: float = 0, node: Optional[str] = None,
+               only: Optional[set] = None) -> Dict[str, Any]:
+        """Timestamps after `since` and per metric, per node (or only `node`, an id, or the ids in `only`) the
+        values (None for missing)."""
         self.prune()
         samples = [s for s in self._samples if s[0] > since]
-        node_ids = sorted({node_id for _, values in samples for node_id in values if not node or node_id == node},
+        node_ids = sorted({node_id for _, values in samples for node_id in values
+                           if (not node or node_id == node) and (only is None or node_id in only)},
                           key=lambda i: self.names.get(i, i))
         result: Dict[str, Dict[str, List[Optional[float]]]] = {}
         for key in metrics:

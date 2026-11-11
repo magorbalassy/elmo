@@ -206,7 +206,7 @@ def test_polling_intervals(client, state):
     d = client.get(url, headers=h).json()["data"]
     assert d["intervals"] == {"nodes": 10, "pressure": 10, "performance": 10, "health": 30, "shards": 30,
                               "indices": 30, "index_stats": 30, "tasks": 30, "settings": 300,
-                              "advisor": 300}
+                              "advisor": 300, "ingest": 30}
     assert d["auto"] == d["auto_types"] == ["index_stats", "indices", "shards"] and d["shard_count"] < 2000
     assert d["all"] is True and all(d["enabled"].values()) and d["status"]["health"]["polled"] is True
     r = client.put(url, json={"intervals": {"nodes": 5, "tasks": 120}}, headers=h).json()
@@ -292,6 +292,21 @@ def test_advisor(client, state):
     assert d["checks"][0]["status"] != "pass"                       # problems first
     det = client.get(f"/api/clusters/{uuid}/advisor/health_details", headers=h).json()
     assert det["success"] and isinstance(det["data"]["indicators"], dict)
+
+
+def test_ingest(client, state):
+    h, uuid = state["h"], state["uuid"]
+    d = client.get(f"/api/clusters/{uuid}/ingest", params={"metrics": "docs_rate,latency_ms,bogus"}, headers=h).json()
+    assert d["success"], d
+    d = d["data"]
+    assert d["poll_interval"] == 30 and d["node_count"] >= 1 and "by_pipeline" not in d and d["pipelines"]
+    assert set(d["history"]["series"]) == {"docs_rate", "latency_ms"} and isinstance(d["total"]["count"], int)
+    name = d["pipelines"][0]["name"]
+    det = client.get(f"/api/clusters/{uuid}/ingest/pipelines/{name}", headers=h).json()
+    assert det["success"] and det["data"]["name"] == name and det["data"]["pipeline"]["name"] == name
+    assert det["data"]["processors"] and det["data"]["processors"][0]["position"] == 1
+    missing = client.get(f"/api/clusters/{uuid}/ingest/pipelines/no-such-pipeline", headers=h).json()
+    assert missing["success"] and missing["data"]["processors"] == [] and missing["data"]["pipeline"] is None
 
 
 def test_hot_threads(client, state):

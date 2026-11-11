@@ -1,0 +1,78 @@
+<div class="header">
+  <h3 class="mono" [matTooltip]="name()">{{ name() }}</h3>
+  <div class="actions">
+    <button mat-icon-button (click)="refresh()" [disabled]="loading()" matTooltip="Load again">
+      @if (loading()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>refresh</mat-icon> }
+    </button>
+    <button mat-icon-button (click)="closed.emit()" matTooltip="Close (Esc)"><mat-icon>close</mat-icon></button>
+  </div>
+</div>
+<p class="hint">Processors are asked when you open the panel (not polled), counted since each node started; rates and nodes come from the shared ingest data.</p>
+
+@if (error()) {
+  <div class="error-banner"><mat-icon>error</mat-icon> {{ error() }}</div>
+}
+
+@if (data(); as d) {
+  @if (d.pipeline; as p) {
+    <section>
+      <h4>Pipeline</h4>
+      <div class="kv"><span>Docs/s</span><b>{{ rate(p.docs_rate) }}</b><span class="muted">{{ p.count.toLocaleString() }} docs since the nodes started</span></div>
+      <div class="kv"><span>Time per doc</span><b>{{ p.latency_ms === null ? '-' : p.latency_ms + ' ms' }}</b><span class="muted">{{ p.lifetime_latency_ms === null ? '-' : p.lifetime_latency_ms + ' ms' }} since the nodes started</span></div>
+      <div class="kv"><span>Failures/s</span><b [class.warn]="(p.failed_rate ?? 0) > 0">{{ rate(p.failed_rate) }}</b><span class="muted" [class.warn]="p.failed > 0">{{ p.failed.toLocaleString() }} failed since the nodes started</span></div>
+      <div class="kv"><span>In flight</span><b>{{ p.current.toLocaleString() }}</b></div>
+      <div class="kv"><span>Bytes in / out</span><b>{{ p.bytes_in_rate === null ? '-' : bytes(p.bytes_in_rate) + '/s' }} / {{ p.bytes_out_rate === null ? '-' : bytes(p.bytes_out_rate) + '/s' }}</b><span class="muted">as first pipeline</span></div>
+    </section>
+  } @else {
+    <div class="error-banner"><mat-icon>error</mat-icon> {{ d.nodes_error || 'The pipeline is not in the ingest data (removed?)' }}</div>
+  }
+
+  <section>
+    <h4>Processors <span class="muted">({{ d.processors.length }})</span></h4>
+    @if (d.processors.length) {
+      <table class="shards">
+        <thead><tr><th>#</th><th>Processor</th><th class="num">Docs</th><th class="num" matTooltip="Includes failures handled by ignore_failure / on_failure (the document itself may not fail)">Failed</th><th class="num">ms/doc</th><th class="num" matTooltip="Share of the time spent in the pipeline's processors">Time</th></tr></thead>
+        <tbody>
+          @for (r of d.processors; track r.position) {
+            <tr>
+              <td>{{ r.position }}</td>
+              <td class="mono" [matTooltip]="r.name !== r.type ? 'type: ' + r.type : ''">{{ r.name }}</td>
+              <td class="num">{{ r.count.toLocaleString() }}</td>
+              <td class="num" [class.warn]="r.failed > 0">{{ r.failed.toLocaleString() }}</td>
+              <td class="num">{{ r.avg_ms ?? '-' }}</td>
+              <td class="num">{{ r.time_percent === null ? '-' : r.time_percent + '%' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="muted">No processor stats (the pipeline has not been loaded on any node yet).</p>
+    }
+  </section>
+
+  <section>
+    <h4>Busiest nodes <span class="muted">({{ d.nodes_total }})</span></h4>
+    @if (d.nodes.length) {
+      <table class="shards">
+        <thead><tr><th>Node</th><th class="num">Docs/s</th><th class="num">ms/doc</th><th class="num">Failures/s</th><th class="num">In flight</th><th class="num">Docs</th></tr></thead>
+        <tbody>
+          @for (n of d.nodes; track n.id) {
+            <tr>
+              <td><button class="node-link" (click)="openNode(n.id, n.name)" title="Open the node">{{ n.name }}</button></td>
+              <td class="num">{{ rate(n.docs_rate) }}</td>
+              <td class="num">{{ n.latency_ms ?? '-' }}</td>
+              <td class="num" [class.warn]="(n.failed_rate ?? 0) > 0">{{ rate(n.failed_rate) }}</td>
+              <td class="num">{{ n.current?.toLocaleString() ?? '-' }}</td>
+              <td class="num">{{ n.count?.toLocaleString() ?? '-' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (d.nodes_total > d.nodes.length) { <p class="muted">and {{ d.nodes_total - d.nodes.length }} more</p> }
+    } @else {
+      <p class="muted">No node has run this pipeline since it started.</p>
+    }
+  </section>
+} @else if (loading()) {
+  <div class="loading"><mat-spinner diameter="32"></mat-spinner></div>
+}

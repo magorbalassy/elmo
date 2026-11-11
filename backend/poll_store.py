@@ -18,6 +18,7 @@ DEFAULT_INTERVALS: Dict[str, Optional[int]] = {
     "tasks": 30,
     "settings": 300,
     "advisor": 300,
+    "ingest": 30,
 }
 MIN_INTERVAL = 5
 MAX_INTERVAL = 3600

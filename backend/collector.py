@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import advisor
 import index_summary
+import ingest_stats
 import node_summary
 import perf_stats
 import pressure_summary
@@ -321,6 +322,9 @@ class ClusterCollector:
         self.perf_history = perf_stats.PerfHistory()
         self._pressure_counters: Optional[Dict[str, Dict[str, Any]]] = None
         self._index_counters: Optional[Dict[str, Any]] = None
+        # ingest: counters of the previous sample and the history per pipeline (default 2 hours)
+        self._ingest_counters: Optional[Dict[str, Dict[str, Any]]] = None
+        self.ingest_history = perf_stats.PerfHistory()
         # advisor: last voting exclusions (monotonic time, list or error)
         self._voting: Optional[Tuple[float, Any]] = None
         # on demand (hot threads, allocation explain): last result per kind, requests in flight
@@ -337,6 +341,7 @@ class ClusterCollector:
             "index_stats": self._fetch_index_stats,
             "settings": lambda: self.cluster.get_cluster_settings(timeout=FETCH_TIMEOUT),
             "advisor": self._fetch_advisor,
+            "ingest": self._fetch_ingest,
         }
 
     def interval(self, data_type: str) -> int:
@@ -479,6 +484,19 @@ class ClusterCollector:
             return {"indicators": advisor.summarize_health_details(dict(zip(names, results)))}
         return await self._on_demand(("health_details",), fetch)
 
+    async def pipeline_detail(self, name: str) -> Sample:
+        """Processors of one ingest pipeline (summed over the nodes), on demand; its busiest nodes come from the
+        shared ingest sample."""
+        async def fetch() -> Dict[str, Any]:
+            stats, sample = await asyncio.gather(self.cluster.get_nodes_stats(
+                metric=ingest_stats.INGEST_STATS_METRICS, filter_path=ingest_stats.pipeline_filter(name),
+                timeout=FETCH_TIMEOUT), self.read("ingest"))
+            nodes = ingest_stats.pipeline_nodes(sample.data, name) if sample.data else {"nodes_total": 0, "nodes": []}
+            row = next((p for p in sample.data["pipelines"] if p["name"] == name), None) if sample.data else None
+            return {"name": name, "pipeline": row, "processors": ingest_stats.summarize_processors(stats, name),
+                    **nodes, "nodes_error": sample.error}
+        return await self._on_demand(("pipeline", name), fetch)
+
     async def _on_demand(self, key: Tuple[Any, ...], fetch: Callable[[], Awaitable[Any]]) -> Sample:
         """Fetch requested by a click: several viewers within FORCE_MIN_AGE share one result."""
         sample = self._on_demand_samples.get(key)
@@ -571,6 +589,15 @@ class ClusterCollector:
         stats = await self.cluster.get_index_stats(timeout=FETCH_TIMEOUT)
         summary = index_summary.summarize_index_stats(stats, time.time(), self._index_counters)
         self._index_counters = summary.pop("counters")
+        return summary
+
+    async def _fetch_ingest(self) -> Dict[str, Any]:
+        stats = await self.cluster.get_nodes_stats(
+            metric=ingest_stats.INGEST_STATS_METRICS, filter_path=ingest_stats.INGEST_STATS_FILTER,
+            timeout=FETCH_TIMEOUT)
+        summary = ingest_stats.summarize_ingest(stats, self._ingest_counters)
+        self._ingest_counters = summary.pop("counters")
+        self.ingest_history.add(time.time(), ingest_stats.history_entries(summary["pipelines"]))
         return summary
 
     async def _fetch_advisor(self) -> Dict[str, Any]:

@@ -70,7 +70,7 @@ export interface IndexFilters {
   rates: boolean;
 }
 
-export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'settings' | 'advisor';
+export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'settings' | 'advisor' | 'ingest';
 // Seconds, null = auto (by shard count: shards, indices, index_stats)
 export type PollIntervals = Record<PollDataType, number | null>;
 
@@ -294,6 +294,16 @@ export class BackendService {
   // Verbose health report of the indicators that are not green, on demand
   getHealthDetails(uuid: string): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/advisor/health_details`);
+  }
+
+  // Ingest pipelines (collected) and the history of `metrics` after `since` (epoch seconds)
+  getIngest(uuid: string, refresh = false, metrics = '', since = 0): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/ingest`, { params: { refresh, metrics, since } });
+  }
+
+  // One ingest pipeline: processors (asked on demand) and busiest nodes
+  getPipelineDetail(uuid: string, name: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/ingest/pipelines/${encodeURIComponent(name)}`);
   }
 
   // Hot threads of one node (id), captured on demand
