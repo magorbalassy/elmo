@@ -1,6 +1,6 @@
 import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatButtonModule } from '@angular/material/button';
@@ -11,6 +11,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService } from '../../services/backend';
 import { ClusterService } from '../../services/cluster';
 import { ThemeService } from '../../services/theme';
+import { LayoutService } from '../../services/layout';
 
 @Component({
   selector: 'app-toolbar',
@@ -18,6 +19,7 @@ import { ThemeService } from '../../services/theme';
   imports: [
     CommonModule,
     FormsModule,
+    RouterLink,
     MatToolbarModule,
     MatButtonModule,
     MatIconModule,
@@ -33,6 +35,7 @@ export class ToolbarComponent {
   backend = inject(BackendService);
   clusterService = inject(ClusterService);
   themeService = inject(ThemeService);
+  layout = inject(LayoutService);
   private router = inject(Router);
 
   onClusterChange(uuid: string): void {

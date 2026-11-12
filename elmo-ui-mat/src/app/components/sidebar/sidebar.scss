@@ -3,8 +3,15 @@
   flex-direction: column;
   width: 220px;
   height: 100%;
+  overflow-x: hidden;
   border-right: 1px solid var(--mat-sys-outline-variant);
   background: var(--mat-sys-surface);
+  transition: width 150ms ease;
+
+  // Icons only
+  &.collapsed {
+    width: 56px;
+  }
 }
 
 .cluster-section {

@@ -1,13 +1,28 @@
 # Elmo
 
-Tool to view stats from Elastic clusters, view tasks kinda like in a task-manager way.  
-For now it is read-only: a task viewer (no actions on tasks yet), and maybe we can correlate some tasks to hot threads on the nodes.  
-Planned items are marked with *(planned)*, see [ROADMAP.md](ROADMAP.md) for the plan and order.  
-Display perf metrics, ingest stats, indexing pressure, system metrics, jvm stats etc. We could have some system metrics overview as well like this: https://github.com/acidvegas/elastop
-The backend and frontend will be containerized.
-Metrics are collected by our own collector in the backend, which polls Elasticsearch and prepares (parses/transforms/aggregates) the data for the visualizations (see "Collector" below). [elasticsearch_exporter](https://github.com/prometheus-community/elasticsearch_exporter) stays an option.
-The UI could be similar to ECE , where we can check / manage several clusters.
-Discovery and management for Elastic clusters on Kubernetes (ECK) as well - to be kinda like a UI for those.
+<img src="elmo-ui-mat/public/elmo-logo.svg" alt="Elmo logo" width="96">
+
+Elmo is a web UI for teams that look after many Elasticsearch clusters, including large ones (150+ nodes).
+Add your clusters once, then everyone on the team can see them in one place, similar to the ECE admin UI.
+
+What you can see today (read-only):
+
+- **Health:** cluster status, node tiles per tier, a nodes table, and a health advisor that explains what is wrong and what to check.
+- **Performance:** indexing, search, thread pools, JVM and GC, merges, caches, circuit breakers, disk and network per node, with charts of the last 2 hours.
+- **Indexing pressure:** memory use against the limit per node and per tier, the bottleneck stage (coordinating, primary or replica) and rejections.
+- **Ingest:** pipelines with docs/s, time per doc and failures, plus their processors.
+- **Indices, shards and tasks:** indices and data streams with ILM, unassigned shards with the allocation explanation, recoveries, and running tasks.
+
+How it works:
+
+- A FastAPI backend polls each cluster in the background, each data type at its own interval. All users share the same samples, so opening a page does not add load on the cluster.
+- The Angular Material UI reads from the backend. It has a light and a dark theme.
+- Login uses LDAP groups mapped to `viewer` and `admin` roles, with a local admin account as fallback. Cluster credentials are stored encrypted.
+- Runs as a Docker image (standalone or on Kubernetes) or from the release zip.
+- Supports Elasticsearch 9; support for 8 is planned.
+
+Next on the list: Elastic Cloud on Kubernetes (ECK) discovery, actions for admins (cancelling tasks, for example) and stored history.
+Planned items below are marked with *(planned)*; [ROADMAP.md](ROADMAP.md) has the plan and the order.
 
 # Description
 
@@ -49,6 +64,11 @@ git tag v0.2 && git push origin v0.2
 
 On the test machine: unzip, set `ELMO_SECRET_KEY`, run `./start.sh` (Python 3.11+, no Node needed; see `dev/package/README.md`, included in the zip).
 The same zip can be built locally with `dev/package.sh <version>` after `npm run build` (output in `dist/`).
+
+### Docker image
+
+The "Build and Push Docker Image" workflow (`.github/workflows/docker-publish.yml`, started by hand) builds the image, pushes it to Docker Hub as `latest` and `sha-<commit>`,
+and updates the Docker Hub page from [DOCKERHUB.md](DOCKERHUB.md) (how to run it, volumes, environment variables). The `DOCKER_TOKEN` secret needs the Read, Write, Delete scope for the page update.
 
 ### Elastic cluster class
 
@@ -134,6 +154,9 @@ Contains the model definitions.
 
 A description of the UI functionalities. 
 The backend is providing the data for the UI with the corresponding API calls.
+
+Header: menu button, logo and name (opens the clusters page), cluster picker, dark mode, user. The menu button collapses the sidebar to icons only (names as tooltips); remembered in the browser.
+The logo (`elmo-ui-mat/public/elmo-logo.svg`) is also the browser tab icon.
 
 ### Login page
 

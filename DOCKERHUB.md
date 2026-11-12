@@ -1,0 +1,85 @@
+# Elmo
+
+Elmo is a web UI for teams that look after many Elasticsearch clusters, including large ones (150+ nodes).
+Add your clusters once, then everyone on the team can see them in one place: health, performance charts,
+indexing pressure, ingest pipelines, indices, shards and tasks. It is read-only and supports Elasticsearch 9.
+
+Source, full documentation and roadmap: https://github.com/magorbalassy/elmo
+
+## Quick start
+
+```bash
+docker run -d --name elmo -p 8000:8000 \
+  -e ELMO_SECRET_KEY="$(openssl rand -base64 32)" \
+  -v elmo-data:/data \
+  {{IMAGE}}:latest
+```
+
+Open `http://<host>:8000` and log in with `admin` / `admin`. You have to change the password at the first login.
+Then add your clusters on the Clusters page (admins only).
+
+Keep the `ELMO_SECRET_KEY` value: it encrypts the stored cluster credentials. If you start the container with a different key, the stored credentials can't be decrypted.
+
+## Docker Compose
+
+```yaml
+services:
+  elmo:
+    image: {{IMAGE}}:latest
+    ports:
+      - "8000:8000"
+    environment:
+      ELMO_SECRET_KEY: ${ELMO_SECRET_KEY}   # from .env, e.g. openssl rand -base64 32
+    volumes:
+      - elmo-data:/data
+    restart: unless-stopped
+volumes:
+  elmo-data:
+```
+
+## Data
+
+Users, clusters, sessions and polling settings are stored in a SQLite database at `/data/elmo.db`. Mount a volume on `/data` so they survive container restarts and upgrades.
+The database schema is upgraded automatically at start.
+
+The metric history for the charts (last 2 hours) is kept in memory and is lost on a restart.
+
+## Environment variables
+
+| Variable | Description |
+|---|---|
+| `ELMO_SECRET_KEY` | Required. Encrypts the stored cluster credentials, e.g. `openssl rand -base64 32`. Keep it stable. |
+| `ELMO_DB_PATH` | SQLite database file, default in the image: `/data/elmo.db`. |
+| `ELMO_CORS_ORIGINS` | Comma separated origins allowed for cross-origin calls. Not needed normally: the UI is served by the same container. |
+| `ELMO_DEV` | `1` allows starting without `ELMO_SECRET_KEY` (insecure key, for a quick test only). |
+
+### LDAP login
+
+LDAP is turned on when `ELMO_LDAP_URL` is set. The local `admin` account keeps working as a fallback.
+
+| Variable | Description |
+|---|---|
+| `ELMO_LDAP_URL` | e.g. `ldaps://ldap.example.com:636`. Must be `ldaps://`. |
+| `ELMO_LDAP_BIND_DN` / `ELMO_LDAP_BIND_PASSWORD` | Service account used to search users and groups. Empty: anonymous search. |
+| `ELMO_LDAP_USER_BASE` | Required. Base DN of the user search, e.g. `ou=people,dc=example,dc=com`. |
+| `ELMO_LDAP_USER_FILTER` | Default `(uid={username})`. |
+| `ELMO_LDAP_GROUP_BASE` | Base DN of the group search, default: `ELMO_LDAP_USER_BASE`. |
+| `ELMO_LDAP_GROUP_FILTER` | Default `(\|(member={user_dn})(uniqueMember={user_dn})(memberUid={username}))`. |
+| `ELMO_LDAP_GROUP_NAME_ATTR` | Group name attribute, default `cn`. |
+| `ELMO_LDAP_ADMIN_GROUPS` | Groups (names or DNs, separated by `;`) that get the `admin` role: they can add, edit and delete clusters. |
+| `ELMO_LDAP_VIEWER_GROUPS` | Groups (names or DNs, separated by `;`) that get the `viewer` role: they can see everything. |
+| `ELMO_LDAP_CA_CERT` | CA bundle to verify the LDAP server certificate, default: system CAs. |
+| `ELMO_LDAP_VERIFY` | `false` turns off certificate verification (insecure). |
+| `ELMO_LDAP_TIMEOUT` | Seconds, default `10`. |
+
+Users who are in none of the configured groups can't log in.
+
+## Kubernetes
+
+Run one replica, with a persistent volume on `/data` and `ELMO_SECRET_KEY` from a Secret. Each replica polls the clusters on its own and has its own history, so more than one replica is not supported yet.
+The container listens on port 8000.
+
+## Tags
+
+- `latest`: the newest build of the main branch
+- `sha-<commit>`: a fixed build of one commit

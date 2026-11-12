@@ -1,6 +1,17 @@
 <mat-toolbar>
-  <!-- App Title -->
-  <span class="title">ELMO</span>
+  <!-- Sidebar toggle -->
+  @if (backend.isLoggedIn()) {
+    <button mat-icon-button class="menu" (click)="layout.toggleSidebar()"
+            [matTooltip]="layout.sidebarCollapsed() ? 'Expand the menu' : 'Collapse the menu'">
+      <mat-icon>menu</mat-icon>
+    </button>
+  }
+
+  <!-- Logo + name, opens the clusters page -->
+  <a class="brand" routerLink="/clusters">
+    <img src="elmo-logo.svg" alt="" width="32" height="32">
+    <span class="title">Elmo</span>
+  </a>
 
   <!-- Cluster Selector -->
   @if (backend.isLoggedIn()) {

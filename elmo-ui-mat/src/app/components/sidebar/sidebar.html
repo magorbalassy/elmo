@@ -1,10 +1,11 @@
-<nav class="sidebar">
+<nav class="sidebar" [class.collapsed]="layout.sidebarCollapsed()">
   <!-- Top Navigation -->
   <mat-nav-list>
     @for (item of topNav; track item.label) {
-      <a mat-list-item (click)="navigate(item)" matTooltip="{{ item.label }}" matTooltipPosition="right">
+      <a mat-list-item (click)="navigate(item)" [matTooltip]="item.label" matTooltipPosition="right"
+         [matTooltipDisabled]="!layout.sidebarCollapsed()">
         <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
-        <span matListItemTitle>{{ item.label }}</span>
+        @if (!layout.sidebarCollapsed()) { <span matListItemTitle>{{ item.label }}</span> }
       </a>
     }
   </mat-nav-list>
@@ -12,12 +13,15 @@
   <!-- Cluster Navigation (only when a cluster is selected) -->
   @if (clusterService.activeCluster()) {
     <div class="cluster-section">
-      <div class="cluster-label">{{ clusterService.activeCluster()?.name }}</div>
+      @if (!layout.sidebarCollapsed()) {
+        <div class="cluster-label">{{ clusterService.activeCluster()?.name }}</div>
+      }
       <mat-nav-list>
         @for (item of clusterNav; track item.label) {
-          <a mat-list-item (click)="navigateCluster(item)" matTooltip="{{ item.label }}" matTooltipPosition="right">
+          <a mat-list-item (click)="navigateCluster(item)" [matTooltip]="item.label" matTooltipPosition="right"
+             [matTooltipDisabled]="!layout.sidebarCollapsed()">
             <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
-            <span matListItemTitle>{{ item.label }}</span>
+            @if (!layout.sidebarCollapsed()) { <span matListItemTitle>{{ item.label }}</span> }
           </a>
         }
       </mat-nav-list>

@@ -27,10 +27,28 @@ mat-toolbar {
   }
 }
 
-.title {
-  font-weight: bold;
-  font-size: 1.25rem;
+// Hamburger: pulled left so its icon lines up with the sidebar icons
+.menu {
+  margin-left: -0.5rem;
+  margin-right: -0.5rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   margin-right: 1rem;
+  text-decoration: none;
+
+  img {
+    display: block;
+  }
+}
+
+.title {
+  font-weight: 500;
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
 }
 
 .spacer {

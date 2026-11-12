@@ -6,6 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ClusterService } from '../../services/cluster';
 import { BackendService } from '../../services/backend';
+import { LayoutService } from '../../services/layout';
 
 interface NavItem {
   label: string;
@@ -30,6 +31,7 @@ interface NavItem {
 export class SidebarComponent {
   clusterService = inject(ClusterService);
   backend = inject(BackendService);
+  layout = inject(LayoutService);
   private router = inject(Router);
 
   topNav: NavItem[] = [
