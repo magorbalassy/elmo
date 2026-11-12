@@ -252,7 +252,9 @@ def test_collected_data_types(client, state):
     # at least one shard for the per-node shards (fresh test clusters have no indices)
     httpx.put(f"{ES_URL}/elmo-test-shards", params={"wait_for_active_shards": 1},
               json={"settings": {"number_of_replicas": 0}}, timeout=60)  # 400 when it exists already
-    pn = client.get(f"/api/clusters/{uuid}/nodes/pressure", headers=h).json()["data"]["nodes"][0]
+    pd = client.get(f"/api/clusters/{uuid}/nodes/pressure", params={"metrics": "percent,bogus"}, headers=h).json()["data"]
+    pn = pd["nodes"][0]
+    assert pd["tiers_all"] and pd["tiers_all"][0]["nodes"] >= 1 and set(pd["history"]["series"]) == {"percent"}
     assert pn["can_index"] is True and pn["limit"] > 0 and pn["percent"] is not None and pn["heap_percent"] > 0
     # background polling: a rate once a second sample exists
     assert pn["rejections_rate"] in (None, 0) and pn["rejections_total"] == 0

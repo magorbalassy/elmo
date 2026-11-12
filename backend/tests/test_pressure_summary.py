@@ -51,3 +51,21 @@ def test_recently_active():
     # memory in use now counts as activity
     s5 = summarize_pressure({"nodes": {"w": node(0, ["data_warm"], all_bytes=10)}}, None)
     assert s5["nodes"][0]["recently_active"]
+
+
+def test_split_and_tiers():
+    s = summarize_pressure({"nodes": {"a": node(1000, ["data_hot"]), "b": node(1000, ["data_hot"], all_bytes=90, replica=80),
+                                      "c": node(1000, ["ingest"], all_bytes=0, replica=0),
+                                      "w": node(1000, ["data_warm"], all_bytes=0, replica=0)}}, None)
+    by = {n["id"]: n for n in s["nodes"]}
+    assert by["a"]["shares"] == {"coordinating": 20.0, "primary": 20.0, "replica": 60.0} and by["a"]["bottleneck"] == "replica"
+    # c: coordinating 10, primary 10 of the fake data, replica 0 -> tie, first stage wins
+    assert by["c"]["bottleneck"] == "coordinating"
+    hot = s["tiers"][0]
+    assert hot["group"] == "hot" and hot["nodes"] == 2 and hot["max_percent"] == 90.0 and hot["max_node"] == "n-data_hot"
+    assert hot["avg_percent"] == 70.0 and hot["replica"] == 110 and hot["bottleneck"] == "replica"
+    assert [t["group"] for t in s["tiers"]] == ["hot"]           # idle warm / coordinating nodes: not indexing
+    assert [t["group"] for t in s["tiers_all"]] == ["hot", "warm", "coordinating"]
+    from pressure_summary import history_entries, split
+    assert split(0, 0, 0) == {"shares": None, "bottleneck": None}
+    assert set(history_entries(s["nodes"])["a"]["metrics"]) == {"percent", "rejections_rate", "coordinating", "primary", "replica"}

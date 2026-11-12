@@ -231,8 +231,9 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/summary`, { params: { refresh } });
   }
 
-  getNodesPressure(uuid: string, refresh = false): Observable<StandardResponse> {
-    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/pressure`, { params: { refresh } });
+  // Indexing pressure per node and tier, with the history of `metrics` after `since` (epoch seconds)
+  getNodesPressure(uuid: string, refresh = false, metrics = '', since = 0): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/pressure`, { params: { refresh, metrics, since } });
   }
 
   // Top-level tasks, longest running first (with their child tasks); counts cover all top-level tasks

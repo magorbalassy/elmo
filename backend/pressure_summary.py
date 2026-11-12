@@ -4,7 +4,7 @@
 # (default 10% of the heap). Coordinating + primary work is rejected when it would exceed the limit, replica work at
 # 1.5x the limit. Rejections are the symptom; the stage holding the memory shows where the bottleneck is.
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from node_summary import _ip, _pct, node_group, role_letters
 
@@ -22,6 +22,18 @@ INDEXING_ROLES = {"data", "data_content", "data_hot"}
 # A node counts as indexing (shown with "only nodes that index") when it has one of these roles, or was active
 # in this window: memory in use now, or bytes processed / rejections since the previous sample.
 ACTIVE_WINDOW_MS = 5 * 60 * 1000
+# Metrics kept in the history per node (tier lines are aggregated in the UI)
+HISTORY_METRICS = ("percent", "rejections_rate", "coordinating", "primary", "replica")
+
+
+def split(coordinating: Optional[int], primary: Optional[int], replica: Optional[int]) -> Dict[str, Any]:
+    """Share (%) of each stage in the memory in use and the stage holding the most (`bottleneck`, None when idle)."""
+    values = {"coordinating": coordinating or 0, "primary": primary or 0, "replica": replica or 0}
+    total = sum(values.values())
+    if not total:
+        return {"shares": None, "bottleneck": None}
+    return {"shares": {k: round(v / total * 100, 1) for k, v in values.items()},
+            "bottleneck": max(values, key=lambda k: values[k])}
 
 
 def _counters(n: Dict[str, Any]) -> Dict[str, Any]:
@@ -90,6 +102,49 @@ def summarize_pressure(stats: Dict[str, Any], prev_counters: Optional[Dict[str, 
             **{f"{s}_rejections_rate": rates[s] for s in STAGES},
             "rejections_total": sum(total.get(f"{s}_rejections") or 0 for s in STAGES),
             "heap_percent": _pct(heap.get("heap_used_in_bytes"), heap.get("heap_max_in_bytes")),
+            **split(current.get("coordinating_in_bytes"), current.get("primary_in_bytes"), current.get("replica_in_bytes")),
         })
     nodes.sort(key=lambda x: (x["name"] or "").lower())
-    return {"nodes": nodes, "counters": counters}
+    indexing = [n for n in nodes if n["can_index"] or n["recently_active"]]
+    return {"nodes": nodes, "tiers": summarize_tiers(indexing), "tiers_all": summarize_tiers(nodes), "counters": counters}
+
+
+def _max(nodes: List[Dict[str, Any]], key: str) -> Optional[Dict[str, Any]]:
+    known = [n for n in nodes if n.get(key) is not None]
+    return max(known, key=lambda n: n[key]) if known else None
+
+
+def summarize_tiers(nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Per tier (node group): node count, highest (with its node) and average use of the limit, memory per stage
+    and its split, rejections/s (sum), highest heap. Tiers in the order hot, content, warm, cold, frozen, others."""
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for n in nodes:
+        groups.setdefault(n["group"], []).append(n)
+    order = ["hot", "content", "warm", "cold", "frozen", "coordinating", "master", "ml"]
+    result = []
+    for group in sorted(groups, key=lambda g: order.index(g) if g in order else len(order)):
+        members = groups[group]
+        top = _max(members, "percent")
+        percents = [n["percent"] for n in members if n["percent"] is not None]
+        rates = [n["rejections_rate"] for n in members if n["rejections_rate"] is not None]
+        heap = _max(members, "heap_percent")
+        memory = {stage: sum(n.get(stage) or 0 for n in members) for stage in STAGES}
+        result.append({
+            "group": group,
+            "nodes": len(members),
+            "max_percent": top["percent"] if top else None,
+            "max_node": top["name"] if top else None,
+            "avg_percent": round(sum(percents) / len(percents), 1) if percents else None,
+            **memory,
+            "all": sum(memory.values()),
+            **split(*(memory[stage] for stage in STAGES)),
+            "rejections_rate": round(sum(rates), 3) if rates else None,
+            "rejecting": sum(1 for r in rates if r > 0),
+            "max_heap_percent": heap["heap_percent"] if heap else None,
+        })
+    return result
+
+
+def history_entries(nodes: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Nodes in the shape of PerfHistory.add."""
+    return {n["id"]: {"name": n["name"], "metrics": {k: n.get(k) for k in HISTORY_METRICS}} for n in nodes}

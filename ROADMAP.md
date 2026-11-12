@@ -57,8 +57,8 @@ Node info is static: it is fetched once, and again only when the set of node IDs
 What the backend prepares, so the UI only renders:
 - [x] rates from counter deltas: indexing/s, search/s, rejections/s (indexing pressure + thread pools), old GC count and time
 - [x] percentages: heap, disk, CPU, indexing pressure saturation (`all_in_bytes / limit_in_bytes`)
-- [ ] indexing pressure split: coordinating / primary / replica (still computed in the UI)
-- [x] per-cluster aggregates; [ ] per-tier aggregates
+- [x] indexing pressure split: coordinating / primary / replica shares and bottleneck
+- [x] per-cluster aggregates; [x] per-tier aggregates (indexing pressure)
 - [x] flags: swap enabled, compressed oops off; [ ] disk near watermark, heap > 85%, rejections > 0
 - [x] in-memory history (2 hours) of the performance metrics
 - [ ] `_health_report`, breakers
@@ -90,7 +90,7 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 - [ ] Node tiles (default, tiered by data tier, colored per tier) with filter by role/tier and name search
 - [x] Nodes table view (AG Grid) for sorting by heap, disk, CPU, rates
 - [ ] Nodes table: choose / reorder columns (remembered)
-- [ ] Indexing pressure view: saturation, coordinating/primary/replica split, rejection rate, heap context
+- [x] Indexing pressure view: saturation, coordinating/primary/replica split and bottleneck, rejection rate, heap context, tier table, history charts (nodes / tiers)
 - [x] Performance page (ECharts): indexing / search rates and latencies, thread pools, JVM / GC, merges, caches, circuit breakers, disk / network
 - [x] Node drawer (click a node tile / table row on the Health, Performance and Indexing Pressure pages): overview, performance charts, thread pools & breakers, tasks, shards, hot threads (on demand)
 - [x] Shards page: not started shards with unassigned reasons, allocation explain (on click), active recoveries, all shards (search / filters)

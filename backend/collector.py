@@ -321,6 +321,7 @@ class ClusterCollector:
         self._perf_counters: Optional[Dict[str, Dict[str, Any]]] = None
         self.perf_history = perf_stats.PerfHistory()
         self._pressure_counters: Optional[Dict[str, Dict[str, Any]]] = None
+        self.pressure_history = perf_stats.PerfHistory()
         self._index_counters: Optional[Dict[str, Any]] = None
         # ingest: counters of the previous sample and the history per pipeline (default 2 hours)
         self._ingest_counters: Optional[Dict[str, Dict[str, Any]]] = None
@@ -573,6 +574,7 @@ class ClusterCollector:
             timeout=FETCH_TIMEOUT)
         summary = pressure_summary.summarize_pressure(stats, self._pressure_counters)
         self._pressure_counters = summary.pop("counters")
+        self.pressure_history.add(time.time(), pressure_summary.history_entries(summary["nodes"]))
         return summary
 
     async def _fetch_shards(self) -> Dict[str, Any]:

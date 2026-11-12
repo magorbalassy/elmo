@@ -34,6 +34,7 @@ from poll_store import AUTO_TYPES, DEFAULT_INTERVALS, MAX_INTERVAL, MIN_INTERVAL
 from index_summary import index_list
 import advisor
 import ingest_stats
+import pressure_summary
 from collector import ClusterCollector, Sample, node_shards, shard_list, task_list
 
 # Configure logging
@@ -583,9 +584,21 @@ async def get_nodes_summary(cluster_uuid: str, refresh: bool = False, current_us
 
 
 @api_router.get("/clusters/{cluster_uuid}/nodes/pressure", response_model=StandardResponse)
-async def get_nodes_pressure(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
-    """Indexing pressure + heap per node (collected)."""
-    return await collected(cluster_uuid, "pressure", refresh)
+async def get_nodes_pressure(cluster_uuid: str, refresh: bool = False, metrics: str = "", since: float = 0,
+                             current_user: User = Depends(get_current_user)):
+    """Indexing pressure + heap per node, totals per tier (`tiers`: nodes that index, `tiers_all`: all nodes)
+    (collected), with the history of the requested `metrics` (comma separated: percent, rejections_rate,
+    coordinating, primary, replica) after `since` (epoch seconds; 0 = all, up to 2 hours)."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.read("pressure", force=refresh)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    keys = [k for k in metrics.split(",") if k in pressure_summary.HISTORY_METRICS]
+    history = collector.pressure_history.series(keys, since) if keys else None
+    return sample_response(collector, "pressure", Sample(data={**sample.data, "history": history},
+                                                         collected_at=sample.collected_at))
 
 
 @api_router.get("/clusters/{cluster_uuid}/performance", response_model=StandardResponse)

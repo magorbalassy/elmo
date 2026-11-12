@@ -68,12 +68,100 @@
   }
 
   <div class="section-card">
+    <h3>Tiers <span class="muted">{{ indexingOnly() ? '(nodes that index data)' : '(all nodes)' }} - click a tier to show only its nodes</span></h3>
+    <table class="tiers">
+      <thead>
+        <tr>
+          <th>Tier</th><th class="num">Nodes</th>
+          <th matTooltip="Highest use of the limit in the tier, and the node">Highest use</th>
+          <th class="num" matTooltip="Average use of the limit of the tier's nodes">Average</th>
+          <th matTooltip="Indexing memory in use in the tier, per stage">Where the memory is</th>
+          <th matTooltip="Stage holding the most indexing memory in the tier">Bottleneck</th>
+          <th class="num">Rejections/s</th>
+          <th class="num" matTooltip="Highest JVM heap use in the tier">Highest heap</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (t of tiers(); track t.group) {
+          @let g = groupInfo(t.group);
+          <tr class="clickable" [class.selected]="tier() === t.group" (click)="selectTier(t.group)">
+            <td><span class="tier" [style.background]="g.color" [style.border-color]="g.border">{{ g.label }}</span></td>
+            <td class="num">{{ t.nodes }}</td>
+            <td [class.warn-text]="(t.max_percent ?? 0) >= thresholds.warn" [class.danger-text]="(t.max_percent ?? 0) >= thresholds.danger">
+              {{ pct(t.max_percent) }} <span class="muted">{{ t.max_node || '' }}</span>
+            </td>
+            <td class="num">{{ pct(t.avg_percent) }}</td>
+            <td [matTooltip]="'Coordinating ' + bytes(t.coordinating) + ', primary ' + bytes(t.primary) + ', replica ' + bytes(t.replica)">
+              @if (t.shares; as s) {
+                <div class="split">
+                  <div class="seg coordinating" [style.width.%]="s.coordinating"></div>
+                  <div class="seg primary" [style.width.%]="s.primary"></div>
+                  <div class="seg replica" [style.width.%]="s.replica"></div>
+                </div>
+              } @else { <span class="muted">idle</span> }
+            </td>
+            <td>@if (t.bottleneck; as b) { <span class="legend" [class]="b"></span> {{ stageLabels[b] }} }</td>
+            <td class="num" [class.danger-text]="(t.rejections_rate ?? 0) > 0">
+              {{ rate(t.rejections_rate) }} @if (t.rejecting) { <span class="muted">({{ t.rejecting }} nodes)</span> }
+            </td>
+            <td class="num">{{ pct(t.max_heap_percent) }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="8" class="muted">No node indexes data right now.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="section-card">
+    <div class="chart-toolbar compact-fields">
+      <h3>History @if (tier(); as t) { <span class="muted">({{ groupInfo(t).label }} only)</span> }</h3>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
+        <mat-label>Time range</mat-label>
+        <mat-select [value]="range()" (valueChange)="range.set($event)">
+          @for (r of ranges; track r.value) { <mat-option [value]="r.value">{{ r.label }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+      <mat-button-toggle-group [value]="mode()" (change)="mode.set($event.value)" hideSingleSelectionIndicator>
+        <mat-button-toggle value="nodes" matTooltip="One line per node (the busiest in the time range)">Nodes</mat-button-toggle>
+        <mat-button-toggle value="tiers" matTooltip="One line per tier: highest use of the limit, sums of rejections and memory">Tiers</mat-button-toggle>
+      </mat-button-toggle-group>
+      @if (mode() === 'nodes') {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
+          <mat-label>Lines</mat-label>
+          <mat-select [value]="top()" (valueChange)="top.set($event)">
+            @for (o of topOptions; track o.value) { <mat-option [value]="o.value">{{ o.label }}</mat-option> }
+          </mat-select>
+        </mat-form-field>
+      }
+      <span class="hint" matTooltip="The backend keeps 2 hours of history while indexing pressure polling is on (lost on a backend restart)">
+        <mat-icon>info</mat-icon> history: last 2 hours
+      </span>
+    </div>
+    <div class="charts">
+      @for (c of charts(); track c.def.key) {
+        <div class="chart-card">
+          <div class="chart-title" [matTooltip]="c.def.help">{{ c.def.label }}</div>
+          @if (c.ts.length < 2) {
+            <div class="chart-empty">Collecting... (needs two samples)</div>
+          } @else {
+            <app-line-chart [timestamps]="c.ts" [series]="c.series" [unit]="c.def.unit" [format]="c.format" />
+          }
+        </div>
+      }
+    </div>
+  </div>
+
+  <div class="section-card">
     <div class="table-toolbar">
       <mat-slide-toggle [checked]="indexingOnly()" (change)="indexingOnly.set($event.checked)"
                         matTooltip="Nodes with a hot, content or generic data role, plus any other node that did indexing work in the last 5 minutes (memory in use, bulk data processed or rejections). Hidden: idle warm, cold, frozen, master, ML and coordinating nodes.">
         Only nodes that index data
         @if (indexingOnly() && hiddenCount()) { <span class="muted">({{ hiddenCount() }} hidden)</span> }
       </mat-slide-toggle>
+      @if (tier(); as t) {
+        <button mat-stroked-button (click)="tier.set(null)"><mat-icon>close</mat-icon> {{ groupInfo(t).label }} only</button>
+      }
     </div>
     <ag-grid-angular
       class="grid"
