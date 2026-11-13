@@ -1,4 +1,4 @@
-# Elmo
+# Elmo - Elastic Monitor
 
 <img src="elmo-ui-mat/public/elmo-logo.svg" alt="Elmo logo" width="96">
 

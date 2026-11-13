@@ -1,26 +1,36 @@
-# Elmo
+# Elmo - Elastic Monitor
 
 Elmo is a web UI for teams that look after many Elasticsearch clusters, including large ones (150+ nodes).
 Add your clusters once, then everyone on the team can see them in one place: health, performance charts,
 indexing pressure, ingest pipelines, indices, shards and tasks. It is read-only and supports Elasticsearch 9.
 
-Source, full documentation and roadmap: https://github.com/magorbalassy/elmo
-
 ## Quick start
 
-```bash
-docker run -d --name elmo -p 8000:8000 \
-  -e ELMO_SECRET_KEY="$(openssl rand -base64 32)" \
-  -v elmo-data:/data \
-  {{IMAGE}}:latest
-```
+1. Create the secret key once and save it in a file. Keep this file: the key encrypts the stored cluster credentials,
+   and with a different key they can't be decrypted anymore.
 
-Open `http://<host>:8000` and log in with `admin` / `admin`. You have to change the password at the first login.
-Then add your clusters on the Clusters page (admins only).
+   ```bash
+   echo "ELMO_SECRET_KEY=$(openssl rand -base64 32)" > elmo.env
+   ```
 
-Keep the `ELMO_SECRET_KEY` value: it encrypts the stored cluster credentials. If you start the container with a different key, the stored credentials can't be decrypted.
+2. Start the container with that file:
+
+   ```bash
+   docker run -d --name elmo -p 8000:8000 --env-file elmo.env -v elmo-data:/data {{IMAGE}}:latest
+   ```
+
+3. Open `http://<host>:8000` and log in with `admin` / `admin`. You have to change the password at the first login.
+   Then add your clusters on the Clusters page (admins only).
+
+For upgrades, pull the new image and start it again with the same `elmo.env` and `elmo-data` volume.
 
 ## Docker Compose
+
+Create the `.env` file next to `docker-compose.yml` once, and keep it:
+
+```bash
+echo "ELMO_SECRET_KEY=$(openssl rand -base64 32)" > .env
+```
 
 ```yaml
 services:
@@ -29,7 +39,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      ELMO_SECRET_KEY: ${ELMO_SECRET_KEY}   # from .env, e.g. openssl rand -base64 32
+      ELMO_SECRET_KEY: ${ELMO_SECRET_KEY}   # from .env
     volumes:
       - elmo-data:/data
     restart: unless-stopped
