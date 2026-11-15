@@ -11,7 +11,7 @@
 import asyncio
 import logging
 import os
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Union
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Depends, Header, Query
@@ -24,6 +24,7 @@ from fastapi.routing import APIRouter # Add import
 
 from config import CORS_ORIGINS, LDAP
 from elastic_cluster import ElasticCluster
+from es_http import ElasticCluster8, HttpCluster
 from ldap import LDAPAuthenticator
 from models import ClusterConfig, ClusterRequest, StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
 from database import init_db
@@ -53,7 +54,7 @@ NODES_TIMEOUT = 10
 
 # --- Global State ---
 init_db()  # create/upgrade schema before the stores are used
-active_clusters: Dict[str, ElasticCluster] = {}
+active_clusters: Dict[str, Union[ElasticCluster, HttpCluster]] = {}
 local_auth = LocalAuth()
 session_store = SessionStore()
 cluster_store = ClusterStore()
@@ -124,10 +125,14 @@ def ldap_login(username: str, password: str) -> Tuple[Optional[User], Optional[s
 
 
 # --- Helpers ---
-def init_cluster(config: ClusterConfig) -> ElasticCluster:
+# Client class per Elasticsearch major version; 9 and unknown versions use ElasticCluster (official 9.x client)
+VERSION_CLASSES = {8: ElasticCluster8}
+
+
+def init_cluster(config: ClusterConfig, cls: type = ElasticCluster) -> Union[ElasticCluster, HttpCluster]:
     """Create the cluster client (no network call). Raises ValueError for invalid certificates/keys."""
     logger.info(f"Initializing cluster: {config.name} at {config.url}")
-    return ElasticCluster(
+    return cls(
         url=config.url,
         username=config.username,
         password=config.password,
@@ -206,17 +211,47 @@ def public_config(config: ClusterConfig) -> dict:
     }
 
 
-async def connect_new(config: ClusterConfig) -> ElasticCluster:
-    """Create a client and connect (fetch uuid/version). Closes the client and raises on failure."""
-    cluster = init_cluster(config)
+async def connect_new(config: ClusterConfig, timeout: float = CONNECT_TEST_TIMEOUT) -> Union[ElasticCluster, HttpCluster]:
+    """Read the version with a plain HTTP call (works on every version), then create and connect the client
+    class for that version (fetch uuid/version). Closes the clients and raises on failure."""
+    probe = init_cluster(config, HttpCluster)
     try:
-        await cluster.connect(timeout=CONNECT_TEST_TIMEOUT)
+        await probe.connect(timeout=timeout)
+    finally:
+        await probe.close()
+    cluster = init_cluster(config, VERSION_CLASSES.get(probe.major_version, ElasticCluster))
+    try:
+        await cluster.connect(timeout=timeout)
         if not cluster.cluster_uuid:
             raise ValueError("Could not retrieve cluster_uuid from Elasticsearch")
         return cluster
     except Exception:
         await cluster.close()
         raise
+
+
+async def reconnect(cluster_uuid: str, timeout: float) -> Union[ElasticCluster, HttpCluster]:
+    """Connect a stored cluster with the client class of its version and replace its current client
+    (not connected yet, e.g. unreachable at startup). Raises on failure (the current client stays)."""
+    config = cluster_store.get(cluster_uuid)
+    if not config:
+        raise ValueError("Cluster not found")
+    cluster = await connect_new(config, timeout)
+    old = active_clusters.get(cluster_uuid)
+    active_clusters[cluster_uuid] = cluster
+    get_collector(cluster_uuid)  # polling continues with the new client
+    if old:
+        await old.close()
+    return cluster
+
+
+async def connect_pending(every: float = 60) -> None:
+    """Connect the clusters whose client is not connected yet (startup, unreachable) with the client class of
+    their version: right away, then every `every` seconds."""
+    while True:
+        pending = [uuid for uuid, cl in active_clusters.items() if cl.version is None]
+        await asyncio.gather(*(reconnect(uuid, LIST_HEALTH_TIMEOUT) for uuid in pending), return_exceptions=True)
+        await asyncio.sleep(every)
 
 
 def get_collector(cluster_uuid: str) -> Optional[ClusterCollector]:
@@ -285,9 +320,11 @@ async def lifespan(app: FastAPI):
     # Background polling of every cluster (as configured per cluster and data type)
     for cluster_uuid in list(active_clusters):
         get_collector(cluster_uuid)
+    connecting = asyncio.create_task(connect_pending())
 
     yield
 
+    connecting.cancel()
     for cluster_uuid in list(collectors):
         stop_collector(cluster_uuid)
     await asyncio.gather(*(cl.close() for cl in active_clusters.values()), return_exceptions=True)
@@ -430,7 +467,7 @@ async def get_cluster_status(cluster_uuid: str, current_user: User = Depends(get
     try:
         # Clusters that were unreachable at startup get their info fetched now
         if cluster.version is None:
-            await cluster.connect(timeout=LIST_HEALTH_TIMEOUT)
+            cluster = await reconnect(cluster_uuid, LIST_HEALTH_TIMEOUT)
         health_info = await cluster.health(timeout=LIST_HEALTH_TIMEOUT)
         return StandardResponse(success=True, data={
             "cluster_uuid": cluster_uuid,

@@ -19,7 +19,7 @@ How it works:
 - The Angular Material UI reads from the backend. It has a light and a dark theme.
 - Login uses LDAP groups mapped to `viewer` and `admin` roles, with a local admin account as fallback. Cluster credentials are stored encrypted.
 - Runs as a Docker image (standalone or on Kubernetes) or from the release zip.
-- Supports Elasticsearch 9; support for 8 is planned.
+- Supports Elasticsearch 9 and 8 (tested on 8.19), several versions side by side.
 
 Next on the list: Elastic Cloud on Kubernetes (ECK) discovery, actions for admins (cancelling tasks, for example) and stored history.
 Planned items below are marked with *(planned)*; [ROADMAP.md](ROADMAP.md) has the plan and the order.
@@ -73,7 +73,12 @@ and updates the Docker Hub page from [DOCKERHUB.md](DOCKERHUB.md) (how to run it
 ### Elastic cluster class
 
 This class takes Elastic cluster connection details and initializes an Elastic client. Provides an interface to query Elastic endpoints. Initially will be able to query health endpoints, node stats, tasks. Will use high and low level API calls.
-Targets Elasticsearch 9 first, using the official elasticsearch-py 9 client. Support for 8 comes later, 7 maybe later; version-specific response handling will be kept in a small per-version layer *(planned)*.
+Supports Elasticsearch 9 and 8, one client class per major version (7 maybe later). On connect, a plain `GET /` (accepted by every version) reads the version, then the matching class is used:
+- 9 (and unknown versions): `ElasticCluster` (`elastic_cluster.py`), with the official elasticsearch-py 9 client.
+- 8: `ElasticCluster8` (`es_http.py`). The official 8 and 9 clients can't be installed side by side (both are the `elasticsearch` package), so it uses `elastic_transport`, the HTTP layer of the official clients, with plain JSON requests.
+  The calls are in the version-independent base class `HttpCluster`; `ElasticCluster8` only overrides what differs on 8. A 7.x class, or 9 moved to the same base later, would be one more subclass.
+
+Both classes have the same methods and raise the same exceptions (same error messages in the UI). Clusters that are not reachable at startup get their class when they are reached (retried every 60s, and when the clusters page asks for their status).
 The class can connect to Elasticsearch with user/password or API key, optionally with mTLS (client certificate). Https connection is possible without verification, or with custom CAs. Certificates and keys are given as PEM contents (pasted or loaded from a file in the UI), not file paths. Certificate verification checks the chain, expiry and hostname, without the strict RFC 5280 checks of newer Python versions (so older/internal CAs without key usage are accepted, like curl/Kibana do).
 
 ### LDAP Authenticator class

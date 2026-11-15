@@ -14,7 +14,7 @@ live node tiles, performance metrics, ingest stats, indexing pressure, tasks, sh
 | UI | Angular Material (`elmo-ui-mat`). Old PrimeNG `elmo-ui` gets retired. |
 | UI libraries | AG Grid Community for large tables, ECharts (`ngx-echarts`) for charts/gauges/sparklines |
 | Scope | Read-only for now. Write actions (cancel task, reroute, ...) come later. |
-| ES versions | 9 first, then 8. 7 maybe later. |
+| ES versions | 9 and 8 (one client class per major version). 7 maybe later. |
 | Auth | LDAP + local break-glass admin. Roles: `viewer`, `admin`. |
 | Deployment | Standalone Docker and Kubernetes (Helm chart). |
 | Data collection | Own collector in the backend: polls ES in the background per cluster and data type (each can be turned off), one shared sample, transforms/aggregates. The UI reads the backend's cache. No external exporter required. |
@@ -65,7 +65,7 @@ What the backend prepares, so the UI only renders:
 
 SSE (server push) was dropped: with shared samples in the backend, UI polling costs Elasticsearch nothing extra.
 
-Version-specific response parsing lives in a small per-version adapter (9 first, 8/7 later).
+One client class per major version: 9 = `ElasticCluster` (official 9.x client), 8 = `ElasticCluster8` on the version-independent `HttpCluster` (`elastic_transport`); 7 later = one more subclass.
 
 ## Phases
 
@@ -99,6 +99,7 @@ Version-specific response parsing lives in a small per-version adapter (9 first,
 - [x] Background polling per cluster and data type: on / off (cluster toggle, polling panel), intervals, last fetch / duration / error per data type; pages read the cache
 - [x] Health advisor card on the cluster page: own checks (node setup, disk & shards, masters & settings, load) + Elasticsearch health report, details on demand
 - [x] Ingest pipeline stats: ingest page (totals, history charts of the busiest pipelines, pipelines table), processors and busiest nodes per pipeline on click
+- [x] Elasticsearch 8 support (`ElasticCluster8`, tested on 8.19); clusters of different versions side by side
 
 ### Phase 2 — ECK (read-only)
 - [ ] Discover `Elasticsearch` resources via the Kubernetes API

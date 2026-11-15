@@ -1,4 +1,5 @@
-# API integration tests against a real Elasticsearch 9 (ES_URL, e.g. http://127.0.0.1:9200, security disabled).
+# API integration tests against a real Elasticsearch 9 or 8 (ES_URL, e.g. http://127.0.0.1:9200; with security enabled
+# also ES_USERNAME / ES_PASSWORD).
 # Skipped without ES_URL. The tests run in order and share one app / database (a fresh temp dir per run).
 # Covers: legacy JSON import, secret key handling, login / password change, clusters, collector, polling, restart.
 import hashlib
@@ -15,9 +16,17 @@ import pytest
 from conftest import BACKEND_DIR
 
 ES_URL = os.environ.get("ES_URL")
+ES_AUTH = (os.environ["ES_USERNAME"], os.environ["ES_PASSWORD"]) if os.environ.get("ES_USERNAME") else None
+# credentials for adding the test cluster (none when security is disabled)
+ES_CREDS = {"username": ES_AUTH[0], "password": ES_AUTH[1]} if ES_AUTH else {}
+
+
+def es_get(path, **params):
+    """Direct call to the test Elasticsearch (to compare with what Elmo shows)."""
+    return httpx.get(f"{ES_URL}{path}", params=params, auth=ES_AUTH, timeout=30).json()
 DEAD_URL = "http://10.255.255.1:9200"  # unroutable -> timeout
 
-pytestmark = pytest.mark.skipif(not ES_URL, reason="ES_URL not set (needs a running Elasticsearch 9)")
+pytestmark = pytest.mark.skipif(not ES_URL, reason="ES_URL not set (needs a running Elasticsearch 9 or 8)")
 
 
 def old_hash(password):
@@ -124,15 +133,23 @@ def test_session_stored_as_hash(state):
 
 def test_add_cluster(client, state):
     h = state["h"]
+    # at least one shard for the per-node shards (fresh test clusters have no indices); created before the cluster
+    # is added, so the first shards / indices samples have it
+    httpx.put(f"{ES_URL}/elmo-test-shards", params={"wait_for_active_shards": 1},
+              json={"settings": {"number_of_replicas": 0}}, auth=ES_AUTH, timeout=60)  # 400 when it exists already
     r = client.post("/api/clusters", json={"name": "bad", "url": "http://127.0.0.1:1", "verify_certs": False}, headers=h)
     assert r.json()["success"] is False
-    body = client.post("/api/clusters", json={"name": "test9", "url": ES_URL, "verify_certs": False,
-                                              "api_key": "dummy-key"}, headers=h).json()
-    if not body["success"]:  # ES with security enabled rejects the dummy key: add without credentials
-        body = client.post("/api/clusters", json={"name": "test9", "url": ES_URL, "verify_certs": False}, headers=h).json()
+    if ES_AUTH:
+        body = client.post("/api/clusters", json={"name": "test9", "url": ES_URL, "verify_certs": False, **ES_CREDS},
+                           headers=h).json()
+    else:
+        body = client.post("/api/clusters", json={"name": "test9", "url": ES_URL, "verify_certs": False,
+                                                  "api_key": "dummy-key"}, headers=h).json()
+        if not body["success"]:  # ES with security enabled rejects the dummy key: add without credentials
+            body = client.post("/api/clusters", json={"name": "test9", "url": ES_URL, "verify_certs": False}, headers=h).json()
     assert body["success"], body
     state["uuid"] = body["data"]["cluster_uuid"]
-    r = client.post("/api/clusters", json={"name": "dup", "url": ES_URL, "verify_certs": False}, headers=h)
+    r = client.post("/api/clusters", json={"name": "dup", "url": ES_URL, "verify_certs": False, **ES_CREDS}, headers=h)
     assert r.json()["success"] is False
 
 
@@ -150,7 +167,7 @@ def test_clusters_list_is_instant(client, state):
 
 def test_cluster_status(client, state):
     st = client.get(f"/api/clusters/{state['uuid']}/status", headers=state["h"]).json()["data"]
-    assert st["status"] == "connected" and st["version"].startswith("9") and st["health"] in ("green", "yellow")
+    assert st["status"] == "connected" and st["version"] == es_get("/")["version"]["number"] and st["health"] in ("green", "yellow")
     t = time.time()
     st = client.get("/api/clusters/dead-uuid/status", headers=state["h"]).json()["data"]
     assert st["status"] == "error" and time.time() - t < 7  # single attempt, 5s
@@ -180,7 +197,7 @@ def test_nodes_summary(client, state):
     assert set(d["flags"]) == {"swap_on", "compressed_oops_off", "compressed_oops_unknown"}
     assert len(r.text) < 5000  # filter_path keeps it compact
     assert d["poll_interval"] == 10 and d["collected_at"]
-    assert n["version"].startswith("9") and isinstance(n["cpu_cores"], int) and isinstance(n["uptime_ms"], int)
+    assert n["version"] == es_get("/")["version"]["number"] and isinstance(n["cpu_cores"], int) and isinstance(n["uptime_ms"], int)
     assert isinstance(n["write_queue"], int) and isinstance(n["pressure_percent"], (int, float))
     assert n["index_rate"] is None  # first sample
     assert isinstance(d["totals"]["heap_percent"], (int, float)) and isinstance(d["totals"]["disk_total"], int)
@@ -249,9 +266,6 @@ def test_polling_off(client, state):
 
 def test_collected_data_types(client, state):
     h, uuid = state["h"], state["uuid"]
-    # at least one shard for the per-node shards (fresh test clusters have no indices)
-    httpx.put(f"{ES_URL}/elmo-test-shards", params={"wait_for_active_shards": 1},
-              json={"settings": {"number_of_replicas": 0}}, timeout=60)  # 400 when it exists already
     pd = client.get(f"/api/clusters/{uuid}/nodes/pressure", params={"metrics": "percent,bogus"}, headers=h).json()["data"]
     pn = pd["nodes"][0]
     assert pd["tiers_all"] and pd["tiers_all"][0]["nodes"] >= 1 and set(pd["history"]["series"]) == {"percent"}
@@ -288,7 +302,9 @@ def test_advisor(client, state):
     d = client.get(f"/api/clusters/{uuid}/advisor", headers=h).json()["data"]
     checks = {c["id"]: c for c in d["checks"]}
     assert d["total"] == len(d["checks"]) > 20 and d["poll_interval"] == 300 and d["health_report_status"]
-    assert checks["disk_thresholds"]["status"] == "fail"           # the test cluster runs with thresholds disabled
+    settings = es_get("/_cluster/settings", include_defaults="true", flat_settings="true")
+    disk_off = any(part.get("cluster.routing.allocation.disk.threshold_enabled") == "false" for part in settings.values())
+    assert checks["disk_thresholds"]["status"] == ("fail" if disk_off else "pass")  # fails with thresholds disabled
     assert checks["masters_few"]["status"] == "fail" and checks["es_master_is_stable"]["status"] == "pass"
     assert checks["ilm_errors"]["status"] == "pass" and checks["voting_exclusions"]["status"] == "pass"
     assert d["checks"][0]["status"] != "pass"                       # problems first
