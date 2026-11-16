@@ -102,8 +102,8 @@ One client class per major version: 9 = `ElasticCluster` (official 9.x client), 
 - [x] Elasticsearch 8 support (`ElasticCluster8`, tested on 8.19); clusters of different versions side by side
 
 ### Phase 2 — ECK (read-only)
-- [ ] Discover `Elasticsearch` resources via the Kubernetes API
-- [ ] Auto-register clusters from ECK secrets / CA
+- [x] Discover `Elasticsearch` resources via the Kubernetes API (all namespaces, `ELMO_K8S_DISCOVERY=1`)
+- [x] Add discovered clusters (admin clicks Add): URL + CA from ECK; read-only API key created with the ECK `elastic` secret, or entered credentials
 - [ ] Helm chart with ServiceAccount + RBAC; feature off in plain Docker
 
 ### Phase 3 — Act (admin only)

@@ -20,8 +20,9 @@ How it works:
 - Login uses LDAP groups mapped to `viewer` and `admin` roles, with a local admin account as fallback. Cluster credentials are stored encrypted.
 - Runs as a Docker image (standalone or on Kubernetes) or from the release zip.
 - Supports Elasticsearch 9 and 8 (tested on 8.19), several versions side by side.
+- On Kubernetes it can discover the clusters run by Elastic Cloud on Kubernetes (ECK); an admin adds them with one click.
 
-Next on the list: Elastic Cloud on Kubernetes (ECK) discovery, actions for admins (cancelling tasks, for example) and stored history.
+Next on the list: a Helm chart, actions for admins (cancelling tasks, for example) and stored history.
 Planned items below are marked with *(planned)*; [ROADMAP.md](ROADMAP.md) has the plan and the order.
 
 # Description
@@ -151,6 +152,19 @@ LDAP (enabled when `ELMO_LDAP_URL` is set):
 
 Roles of LDAP users are resolved at login and kept for the session (24h).
 
+Kubernetes (ECK) discovery:
+
+| Variable | Description |
+|---|---|
+| `ELMO_K8S_DISCOVERY` | `1` lists the ECK `Elasticsearch` resources of all namespaces on the clusters page (admins). Default off. |
+| `ELMO_KUBECONFIG` | Kubeconfig used outside Kubernetes, default `~/.kube/config`. In a pod the service account is used. |
+
+Needed Kubernetes permissions (cluster-wide): `get`/`list` on `elasticsearches.elasticsearch.k8s.elastic.co`, and `get` on
+`secrets` - the `<name>-es-http-certs-public` secret (public CA) and, for the read-only API key, `<name>-es-elastic-user`.
+With the read-only API key option, Elmo connects once with the `elastic` user and creates the API key `elmo-monitor`
+(cluster: `monitor`, `read_ilm`; all indices: `monitor`, `view_index_metadata`); only the key is stored, encrypted.
+The default URL is the ECK service, `https://<name>-es-http.<namespace>.svc:9200`, reachable from inside the Kubernetes cluster.
+
 ### Models
 
 Contains the model definitions.
@@ -172,6 +186,10 @@ Users who must change their password (e.g. default admin/admin) are sent to the 
 ### Clusters page
 
 The home page when opening the app and authenticated, contains cards with the added clusters. The cards show up immediately, the status/health/version of each card is loaded separately.
+
+With the Kubernetes discovery on, admins also see a "Discovered on Kubernetes (ECK)" table (namespace, name, version, health, phase, nodes).
+Add opens the cluster form prefilled with the service URL and the ECK CA; authentication defaults to the read-only API key
+(created on Add), or credentials can be entered as for any cluster. Clusters already added are marked "Added" and open on click.
 
 ### Cluster health page
 

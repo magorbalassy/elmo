@@ -94,3 +94,55 @@
     }
   </div>
 }
+
+@if (!loading() && k8sEnabled()) {
+  <div class="k8s-section">
+    <div class="clusters-header">
+      <h2><mat-icon class="k8s-icon">cloud</mat-icon> Discovered on Kubernetes (ECK)</h2>
+      <button mat-stroked-button (click)="loadK8s()" [disabled]="k8sLoading()">
+        <mat-icon>refresh</mat-icon>
+        Refresh
+      </button>
+    </div>
+    @if (k8sError()) {
+      <div class="error-text">{{ k8sError() }}</div>
+    } @else if (k8sLoading() && k8sClusters().length === 0) {
+      <mat-spinner diameter="32"></mat-spinner>
+    } @else if (k8sClusters().length === 0) {
+      <p class="label">No Elasticsearch resources found.</p>
+    } @else {
+      <mat-card class="k8s-card">
+        <table class="k8s-table">
+          <thead>
+            <tr>
+              <th>Namespace</th><th>Name</th><th>Version</th><th>Health</th><th>Phase</th><th>Nodes</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of k8sClusters(); track c.namespace + '/' + c.name) {
+              <tr>
+                <td>{{ c.namespace }}</td>
+                <td class="name">{{ c.name }}</td>
+                <td>{{ c.version || '-' }}</td>
+                <td><span class="health-dot inline" [style.background-color]="getHealthColor(c.health)"></span>{{ c.health }}</td>
+                <td>{{ c.phase || '-' }}</td>
+                <td>{{ c.available_nodes }} / {{ c.nodes }}</td>
+                <td class="actions">
+                  @if (c.cluster_uuid) {
+                    <button mat-button (click)="viewCluster({ cluster_uuid: c.cluster_uuid })" matTooltip="Already added - open">
+                      <mat-icon>check_circle</mat-icon> Added
+                    </button>
+                  } @else {
+                    <button mat-flat-button color="primary" (click)="addFromK8s(c)">
+                      <mat-icon>add</mat-icon> Add
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </mat-card>
+    }
+  </div>
+}

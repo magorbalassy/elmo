@@ -8,7 +8,7 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { BackendService } from '../../services/backend';
+import { BackendService, K8sCluster } from '../../services/backend';
 import { ClusterService } from '../../services/cluster';
 import { ClusterAddComponent, ClusterFormData } from '../cluster-add/cluster-add';
 import { ConfirmDialogComponent } from '../confirm-dialog/confirm-dialog';
@@ -51,8 +51,36 @@ export class ClustersComponent implements OnInit {
   loading = signal(true);
   error = signal('');
 
+  // Kubernetes (ECK) discovery, admins only; the section is shown only when the backend has it enabled
+  k8sEnabled = signal(false);
+  k8sClusters = signal<K8sCluster[]>([]);
+  k8sLoading = signal(false);
+  k8sError = signal('');
+
   ngOnInit(): void {
     this.loadClusters();
+    this.loadK8s();
+  }
+
+  loadK8s(): void {
+    if (!this.backend.isAdmin()) return;
+    this.k8sLoading.set(true);
+    this.backend.getK8sClusters().subscribe({
+      next: (res) => {
+        this.k8sLoading.set(false);
+        this.k8sEnabled.set(!!res.data?.enabled);
+        this.k8sClusters.set(res.data?.clusters || []);
+        this.k8sError.set(res.success ? res.data?.error || '' : res.error || 'Discovery failed');
+      },
+      error: () => {
+        this.k8sLoading.set(false);
+        this.k8sError.set('Discovery failed');
+      }
+    });
+  }
+
+  addFromK8s(c: K8sCluster): void {
+    this.openClusterForm({ k8s: { namespace: c.namespace, name: c.name } });
   }
 
   loadClusters(): void {
@@ -113,12 +141,13 @@ export class ClustersComponent implements OnInit {
     dialogRef.afterClosed().subscribe(result => {
       if (result) {
         this.loadClusters();
+        this.loadK8s();
         this.clusterService.loadClusters();
       }
     });
   }
 
-  viewCluster(cluster: Cluster): void {
+  viewCluster(cluster: Pick<Cluster, 'cluster_uuid'>): void {
     this.clusterService.setActiveCluster(cluster.cluster_uuid);
     this.router.navigate(['/clusters', cluster.cluster_uuid, 'health']);
   }
@@ -140,6 +169,7 @@ export class ClustersComponent implements OnInit {
           next: (response) => {
             if (response.success) {
               this.loadClusters();
+              this.loadK8s();
               this.clusterService.loadClusters();
 
               if (this.clusterService.activeCluster()?.cluster_uuid === cluster.cluster_uuid) {

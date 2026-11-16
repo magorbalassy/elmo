@@ -16,6 +16,8 @@ class ClusterConfig(BaseModel):
     ca_cert: Optional[str] = None       # PEM, custom CA(s) to verify the cluster certificate
     client_cert: Optional[str] = None   # PEM, mTLS client certificate
     client_key: Optional[str] = None    # PEM, mTLS client key (secret)
+    k8s_namespace: Optional[str] = None  # added from the Kubernetes (ECK) discovery
+    k8s_name: Optional[str] = None
 
 class ClusterRequest(BaseModel):
     """Add / edit / test a cluster from the UI.
@@ -31,6 +33,11 @@ class ClusterRequest(BaseModel):
     client_cert: Optional[str] = Field(None, max_length=PEM_MAX_LENGTH)
     client_key: Optional[str] = Field(None, max_length=PEM_MAX_LENGTH)
     cluster_uuid: Optional[str] = None  # test only: existing cluster whose stored secrets are used
+
+class K8sClusterRequest(ClusterRequest):
+    """Add / test a cluster found by the Kubernetes (ECK) discovery.
+    eck_api_key: Elmo creates a read-only API key with the `elastic` user from the ECK secret and stores only the key."""
+    auth_type: Optional[Literal["none", "basic", "api_key", "eck_api_key"]] = "eck_api_key"
 
 # --- User Models ---
 class User(BaseModel):

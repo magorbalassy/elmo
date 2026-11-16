@@ -26,7 +26,23 @@ export interface StandardResponse {
   error?: string;
 }
 
-export type ClusterAuthType = 'none' | 'basic' | 'api_key';
+// eck_api_key: clusters from the Kubernetes discovery only (Elmo creates a read-only API key)
+export type ClusterAuthType = 'none' | 'basic' | 'api_key' | 'eck_api_key';
+
+// Elasticsearch resource found by the Kubernetes (ECK) discovery
+export interface K8sCluster {
+  namespace: string;
+  name: string;
+  version?: string;
+  health: string;
+  phase: string;
+  available_nodes: number;
+  nodes: number;
+  url: string;
+  created?: string;
+  cluster_uuid?: string;  // set when already added
+  ca_cert?: string;       // single cluster only (add form)
+}
 
 // Sent on add / edit / test. On edit, empty password / api_key / client_key keep the stored value.
 export interface ClusterRequest {
@@ -56,6 +72,8 @@ export interface ClusterSettings {
   ca_cert?: string;
   client_cert?: string;
   has_client_key: boolean;
+  k8s_namespace?: string;
+  k8s_name?: string;
 }
 
 // Collector polling interval per data type, seconds (0 = manual refresh only)
@@ -212,6 +230,22 @@ export class BackendService {
 
   testCluster(request: ClusterRequest): Observable<StandardResponse> {
     return this.http.post<StandardResponse>(`${this.baseUrl}/clusters/test`, request);
+  }
+
+  getK8sClusters(): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/k8s/elasticsearch`);
+  }
+
+  getK8sCluster(namespace: string, name: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/k8s/elasticsearch/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`);
+  }
+
+  addK8sCluster(namespace: string, name: string, request: ClusterRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/k8s/elasticsearch/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`, request);
+  }
+
+  testK8sCluster(namespace: string, name: string, request: ClusterRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/k8s/elasticsearch/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/test`, request);
   }
 
   getClusterSettings(uuid: string): Observable<StandardResponse> {

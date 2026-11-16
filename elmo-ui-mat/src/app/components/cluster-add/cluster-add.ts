@@ -11,11 +11,12 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
-import { BackendService, ClusterAuthType, ClusterRequest, ClusterSettings } from '../../services/backend';
+import { BackendService, ClusterAuthType, ClusterRequest, ClusterSettings, K8sCluster } from '../../services/backend';
 
-// Dialog data: no data = add, { cluster_uuid } = edit
+// Dialog data: no data = add, { cluster_uuid } = edit, { k8s } = add a cluster found by the Kubernetes discovery
 export interface ClusterFormData {
   cluster_uuid?: string;
+  k8s?: { namespace: string; name: string };
 }
 
 type PemField = 'ca_cert' | 'client_cert' | 'client_key';
@@ -48,6 +49,7 @@ export class ClusterAddComponent {
 
   readonly uuid = this.data?.cluster_uuid;
   readonly isEdit = !!this.uuid;
+  readonly k8s = this.data?.k8s;
 
   name = '';
   url = '';
@@ -64,7 +66,7 @@ export class ClusterAddComponent {
   stored = signal<ClusterSettings | null>(null);
 
   loading = signal(false);
-  loadingSettings = signal(this.isEdit);
+  loadingSettings = signal(this.isEdit || !!this.k8s);
   testing = signal(false);
   error = signal('');
   testResult = signal('');
@@ -91,6 +93,26 @@ export class ClusterAddComponent {
         error: () => {
           this.loadingSettings.set(false);
           this.error.set('Failed to load cluster settings');
+        }
+      });
+    } else if (this.k8s) {
+      // Prefilled from the Elasticsearch resource: service URL, public CA, read-only API key by default
+      this.backend.getK8sCluster(this.k8s.namespace, this.k8s.name).subscribe({
+        next: (res) => {
+          this.loadingSettings.set(false);
+          if (!res.success) {
+            this.error.set(res.error || 'Failed to load the Kubernetes cluster');
+            return;
+          }
+          const c = res.data as K8sCluster;
+          this.name = c.name;
+          this.url = c.url;
+          this.caCert = c.ca_cert || '';
+          this.authType = 'eck_api_key';
+        },
+        error: () => {
+          this.loadingSettings.set(false);
+          this.error.set('Failed to load the Kubernetes cluster');
         }
       });
     }
@@ -159,7 +181,10 @@ export class ClusterAddComponent {
     this.testing.set(true);
     this.error.set('');
     this.testResult.set('');
-    this.backend.testCluster({ ...this.request(), cluster_uuid: this.uuid }).subscribe({
+    const call = this.k8s
+      ? this.backend.testK8sCluster(this.k8s.namespace, this.k8s.name, this.request())
+      : this.backend.testCluster({ ...this.request(), cluster_uuid: this.uuid });
+    call.subscribe({
       next: (res) => {
         this.testing.set(false);
         if (res.success) {
@@ -186,7 +211,9 @@ export class ClusterAddComponent {
 
     const call = this.uuid
       ? this.backend.updateCluster(this.uuid, this.request())
-      : this.backend.addCluster(this.request());
+      : this.k8s
+        ? this.backend.addK8sCluster(this.k8s.namespace, this.k8s.name, this.request())
+        : this.backend.addCluster(this.request());
 
     call.subscribe({
       next: (response) => {

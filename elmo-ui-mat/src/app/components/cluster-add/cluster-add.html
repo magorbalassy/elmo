@@ -1,6 +1,6 @@
 <h2 mat-dialog-title>
-  <mat-icon class="title-icon">{{ isEdit ? 'edit' : 'add_circle' }}</mat-icon>
-  {{ isEdit ? 'Edit Cluster' : 'Add Cluster' }}
+  <mat-icon class="title-icon">{{ isEdit ? 'edit' : k8s ? 'cloud' : 'add_circle' }}</mat-icon>
+  {{ isEdit ? 'Edit Cluster' : k8s ? 'Add Cluster from Kubernetes' : 'Add Cluster' }}
 </h2>
 
 <mat-dialog-content>
@@ -8,6 +8,12 @@
     <div class="center"><mat-spinner diameter="40"></mat-spinner></div>
   } @else {
     <div class="form">
+      @if (k8s) {
+        <div class="k8s-source">
+          <mat-icon>cloud</mat-icon>
+          Elasticsearch resource <strong>{{ k8s.namespace }}/{{ k8s.name }}</strong> (ECK)
+        </div>
+      }
       <mat-form-field appearance="outline">
         <mat-label>Cluster Name</mat-label>
         <input matInput [(ngModel)]="name" placeholder="e.g. Production" />
@@ -23,10 +29,24 @@
       <!-- Authentication -->
       <div class="section-title">Authentication</div>
       <mat-button-toggle-group [(ngModel)]="authType" class="auth-toggle">
+        @if (k8s) {
+          <mat-button-toggle value="eck_api_key">Read-only API key (ECK)</mat-button-toggle>
+        }
         <mat-button-toggle value="none">None</mat-button-toggle>
         <mat-button-toggle value="basic">Username / password</mat-button-toggle>
         <mat-button-toggle value="api_key">API key</mat-button-toggle>
       </mat-button-toggle-group>
+
+      @if (authType === 'eck_api_key') {
+        <div class="hint-box">
+          <mat-icon>info</mat-icon>
+          <span>
+            Elmo reads the <code>elastic</code> user from the ECK secret <code>{{ k8s?.name }}-es-elastic-user</code>
+            once, creates a read-only API key (<code>elmo-monitor</code>: monitor, read_ilm, view_index_metadata)
+            and stores only the key. Test connection uses the <code>elastic</code> user; the key is created on Add.
+          </span>
+        </div>
+      }
 
       @if (authType === 'basic') {
         <mat-form-field appearance="outline">

@@ -12,7 +12,7 @@ import asyncio
 import logging
 import os
 from typing import Any, Dict, Optional, Tuple, Union
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, Depends, Header, Query
 from pydantic import BaseModel
@@ -26,7 +26,9 @@ from config import CORS_ORIGINS, LDAP
 from elastic_cluster import ElasticCluster
 from es_http import ElasticCluster8, HttpCluster
 from ldap import LDAPAuthenticator
-from models import ClusterConfig, ClusterRequest, StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
+import k8s_discovery
+from k8s_discovery import K8sDiscovery, create_api_key, invalidate_api_key
+from models import ClusterConfig, ClusterRequest, K8sClusterRequest, StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
 from database import init_db
 from local_auth import LocalAuth
 from session_store import SessionStore
@@ -63,6 +65,9 @@ collectors: Dict[str, ClusterCollector] = {}
 ldap_auth = LDAPAuthenticator(LDAP) if LDAP else None
 if ldap_auth:
     logger.info(f"LDAP authentication enabled: {LDAP.url}")
+k8s = K8sDiscovery() if k8s_discovery.enabled() else None
+if k8s:
+    logger.info("Kubernetes (ECK) discovery enabled")
 
 
 # --- Auth Dependencies ---
@@ -180,6 +185,8 @@ def build_config(req: ClusterRequest, existing: Optional[ClusterConfig] = None) 
         raise ValueError("Client certificate is required with a client key")
 
     return ClusterConfig(
+        k8s_namespace=existing.k8s_namespace if existing else None,
+        k8s_name=existing.k8s_name if existing else None,
         cluster_uuid=existing.cluster_uuid if existing else None,
         name=_clean(req.name),
         url=url,
@@ -208,6 +215,8 @@ def public_config(config: ClusterConfig) -> dict:
         "ca_cert": config.ca_cert,
         "client_cert": config.client_cert,
         "has_client_key": bool(config.client_key),
+        "k8s_namespace": config.k8s_namespace,
+        "k8s_name": config.k8s_name,
     }
 
 
@@ -497,12 +506,17 @@ async def add_cluster(req: ClusterRequest, current_user: User = Depends(require_
     if cluster_uuid in active_clusters:
         await new_cluster.close()
         return StandardResponse(success=False, error=f"Cluster with UUID {cluster_uuid} already configured")
+    return register_cluster(config, new_cluster, current_user)
 
+
+def register_cluster(config: ClusterConfig, new_cluster: Union[ElasticCluster, HttpCluster], user: User) -> StandardResponse:
+    """Persist a new, connected cluster and start its background polling."""
+    cluster_uuid = new_cluster.cluster_uuid
     config.cluster_uuid = cluster_uuid
     cluster_store.save(config)
     active_clusters[cluster_uuid] = new_cluster
     get_collector(cluster_uuid)  # start background polling
-    logger.info(f"User {current_user.username} added cluster {config.name}")
+    logger.info(f"User {user.username} added cluster {config.name}")
     return StandardResponse(
         success=True,
         message=f"Cluster {config.name} added successfully",
@@ -528,6 +542,112 @@ async def test_cluster(req: ClusterRequest, current_user: User = Depends(require
         message=f"Connected to {cluster.cluster_name} (version {cluster.version})",
         data={"cluster_uuid": cluster.cluster_uuid, "cluster_name": cluster.cluster_name, "version": cluster.version}
     )
+
+
+# --- Kubernetes (ECK) discovery ---
+def _error_text(e: Exception) -> str:
+    """Short error text; Kubernetes API errors as status + reason (not the whole response)."""
+    if getattr(e, "status", None) and getattr(e, "reason", None) and type(e).__name__ == "ApiException":
+        return f"Kubernetes API: {e.status} {e.reason}"
+    return str(e)
+
+
+def k8s_added() -> Dict[Tuple[str, str], str]:
+    """(namespace, name) -> cluster_uuid of the clusters added from the discovery."""
+    return {(c.k8s_namespace, c.k8s_name): c.cluster_uuid for c in cluster_store.list() if c.k8s_name}
+
+
+@api_router.get("/k8s/elasticsearch", response_model=StandardResponse)
+async def k8s_list(current_user: User = Depends(require_admin)):
+    """ECK Elasticsearch resources of all namespaces; cluster_uuid is set for the ones already added."""
+    if not k8s:
+        return StandardResponse(success=True, data={"enabled": False, "clusters": []})
+    try:
+        clusters = await k8s.list_clusters()
+    except Exception as e:
+        logger.warning(f"Kubernetes discovery failed: {e}")
+        return StandardResponse(success=True, data={"enabled": True, "clusters": [], "error": _error_text(e)})
+    added = k8s_added()
+    for c in clusters:
+        c["cluster_uuid"] = added.get((c["namespace"], c["name"]))
+    return StandardResponse(success=True, data={"enabled": True, "clusters": clusters})
+
+
+@api_router.get("/k8s/elasticsearch/{namespace}/{name}", response_model=StandardResponse)
+async def k8s_get(namespace: str, name: str, current_user: User = Depends(require_admin)):
+    """One discovered cluster with its service URL and public CA, to prefill the add form."""
+    if not k8s:
+        return StandardResponse(success=False, error="Kubernetes discovery is not enabled")
+    try:
+        return StandardResponse(success=True, data=await k8s.get_cluster(namespace, name))
+    except Exception as e:
+        return StandardResponse(success=False, error=_error_text(e))
+
+
+async def k8s_config(namespace: str, name: str, req: K8sClusterRequest) -> ClusterConfig:
+    """Config from the add form. eck_api_key: the `elastic` user from the ECK secret (only to create the key)."""
+    if not k8s:
+        raise ValueError("Kubernetes discovery is not enabled")
+    if req.auth_type == "eck_api_key":
+        password = await k8s.elastic_password(namespace, name)
+        req = req.model_copy(update={"auth_type": "basic", "username": "elastic", "password": password, "api_key": None})
+    config = build_config(req)
+    config.k8s_namespace, config.k8s_name = namespace, name
+    return config
+
+
+@api_router.post("/k8s/elasticsearch/{namespace}/{name}/test", response_model=StandardResponse)
+async def k8s_test(namespace: str, name: str, req: K8sClusterRequest, current_user: User = Depends(require_admin)):
+    """Test the add form settings (eck_api_key: with the `elastic` user; the key is created only when adding)."""
+    try:
+        cluster = await connect_new(await k8s_config(namespace, name, req))
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    except Exception as e:
+        return StandardResponse(success=False, error=f"Connection failed: {_error_text(e)}")
+    await cluster.close()
+    return StandardResponse(
+        success=True,
+        message=f"Connected to {cluster.cluster_name} (version {cluster.version})",
+        data={"cluster_uuid": cluster.cluster_uuid, "cluster_name": cluster.cluster_name, "version": cluster.version}
+    )
+
+
+@api_router.post("/k8s/elasticsearch/{namespace}/{name}", response_model=StandardResponse)
+async def k8s_add(namespace: str, name: str, req: K8sClusterRequest, current_user: User = Depends(require_admin)):
+    """Add a discovered cluster. eck_api_key: create a read-only API key with the `elastic` user and store
+    only the key (it is invalidated again when the cluster cannot be added with it)."""
+    if (namespace, name) in k8s_added():
+        return StandardResponse(success=False, error=f"{namespace}/{name} is already added")
+    try:
+        config = await k8s_config(namespace, name, req)
+        if req.auth_type == "eck_api_key":
+            admin = init_cluster(config, HttpCluster)
+            try:
+                await admin.connect(timeout=CONNECT_TEST_TIMEOUT)
+                if admin.cluster_uuid in active_clusters:
+                    return StandardResponse(success=False, error=f"Cluster with UUID {admin.cluster_uuid} already configured")
+                key = await create_api_key(admin)
+                config = config.model_copy(update={"username": None, "password": None, "api_key": key["encoded"]})
+                try:
+                    new_cluster = await connect_new(config)
+                except Exception:
+                    with suppress(Exception):
+                        await invalidate_api_key(admin, key["id"])
+                    raise
+            finally:
+                await admin.close()
+        else:
+            new_cluster = await connect_new(config)
+            if new_cluster.cluster_uuid in active_clusters:
+                await new_cluster.close()
+                return StandardResponse(success=False, error=f"Cluster with UUID {new_cluster.cluster_uuid} already configured")
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    except Exception as e:
+        logger.error(f"Adding {namespace}/{name} failed: {e}")
+        return StandardResponse(success=False, error=f"Connection failed: {_error_text(e)}")
+    return register_cluster(config, new_cluster, current_user)
 
 
 @api_router.get("/clusters/{cluster_uuid}/config", response_model=StandardResponse)

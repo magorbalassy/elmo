@@ -82,6 +82,11 @@ MIGRATIONS = [
     INSERT INTO poll_enabled (cluster_uuid, data_type, enabled)
         SELECT cluster_uuid, data_type, 0 FROM poll_intervals WHERE seconds = 0;
     """,
+    # 6: Elasticsearch resource of clusters added from the Kubernetes (ECK) discovery
+    """
+    ALTER TABLE clusters ADD COLUMN k8s_namespace TEXT;
+    ALTER TABLE clusters ADD COLUMN k8s_name TEXT;
+    """,
 ]
 
 

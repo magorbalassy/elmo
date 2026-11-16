@@ -40,6 +40,30 @@
 
 .auth-toggle {
   margin-bottom: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.k8s-source,
+.hint-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-icon {
+    flex: none;
+    color: var(--mat-sys-primary);
+  }
+}
+
+.k8s-source {
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.hint-box code {
+  font-size: 0.8rem;
 }
 
 .pem-field {
