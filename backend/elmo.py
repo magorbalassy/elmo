@@ -11,7 +11,8 @@
 import asyncio
 import logging
 import os
-from typing import Any, Dict, Optional, Tuple, Union
+import secrets
+from typing import Any, Dict, List, Optional, Tuple, Union
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, HTTPException, Depends, Header, Query
@@ -27,8 +28,12 @@ from elastic_cluster import ElasticCluster
 from es_http import ElasticCluster8, HttpCluster
 from ldap import LDAPAuthenticator
 import k8s_discovery
-from k8s_discovery import API_KEY_NAME, K8sDiscovery, api_key_id, create_api_key, invalidate_api_key, is_elmo_api_key
-from models import ClusterConfig, ClusterRequest, K8sClusterRequest, StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
+from k8s_discovery import (API_KEY_NAME, ENV_ID, IN_CLUSTER_ID, K8sDiscovery, api_key_id, create_api_key,
+                           invalidate_api_key, is_elmo_api_key)
+from k8s_store import K8sStore
+from models import (ClusterConfig, ClusterRequest, K8sClusterRequest, K8sConnectionConfig, K8sConnectionRequest,
+                    KubeconfigRequest)
+from models import StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
 from database import init_db
 from local_auth import LocalAuth
 from session_store import SessionStore
@@ -65,9 +70,7 @@ collectors: Dict[str, ClusterCollector] = {}
 ldap_auth = LDAPAuthenticator(LDAP) if LDAP else None
 if ldap_auth:
     logger.info(f"LDAP authentication enabled: {LDAP.url}")
-k8s = K8sDiscovery() if k8s_discovery.enabled() else None
-if k8s:
-    logger.info("Kubernetes (ECK) discovery enabled")
+k8s_store = K8sStore()
 
 
 # --- Auth Dependencies ---
@@ -185,6 +188,7 @@ def build_config(req: ClusterRequest, existing: Optional[ClusterConfig] = None) 
         raise ValueError("Client certificate is required with a client key")
 
     return ClusterConfig(
+        k8s_connection=existing.k8s_connection if existing else None,
         k8s_namespace=existing.k8s_namespace if existing else None,
         k8s_name=existing.k8s_name if existing else None,
         cluster_uuid=existing.cluster_uuid if existing else None,
@@ -215,6 +219,7 @@ def public_config(config: ClusterConfig) -> dict:
         "ca_cert": config.ca_cert,
         "client_cert": config.client_cert,
         "has_client_key": bool(config.client_key),
+        "k8s_connection": config.k8s_connection,
         "k8s_namespace": config.k8s_namespace,
         "k8s_name": config.k8s_name,
     }
@@ -552,55 +557,209 @@ def _error_text(e: Exception) -> str:
     return str(e)
 
 
-def k8s_added() -> Dict[Tuple[str, str], str]:
-    """(namespace, name) -> cluster_uuid of the clusters added from the discovery."""
-    return {(c.k8s_namespace, c.k8s_name): c.cluster_uuid for c in cluster_store.list() if c.k8s_name}
+def k8s_connections() -> List[K8sConnectionConfig]:
+    """All Kubernetes connections: in-cluster (Elmo runs in a pod), the ELMO_KUBECONFIG file (ELMO_K8S_DISCOVERY=1)
+    and the ones added in the UI."""
+    connections = []
+    if k8s_discovery.in_pod():
+        connections.append(K8sConnectionConfig(id=IN_CLUSTER_ID, name="In-cluster (service account)", kind="in_cluster",
+                                               disabled=k8s_store.in_cluster_disabled()))
+    if k8s_discovery.env_enabled():
+        connections.append(K8sConnectionConfig(id=ENV_ID, name=f"Kubeconfig file ({k8s_discovery.env_kubeconfig()})", kind="env"))
+    return connections + k8s_store.list()
+
+
+def k8s_connection(connection_id: Optional[str]) -> K8sDiscovery:
+    """Discovery of one (enabled) connection; raises ValueError when it does not exist."""
+    connection = next((c for c in k8s_connections() if c.id == connection_id and not c.disabled), None)
+    if not connection:
+        raise ValueError("Kubernetes connection not found")
+    return K8sDiscovery(connection)
+
+
+def public_connection(c: K8sConnectionConfig) -> dict:
+    """Connection for the UI: secrets replaced by flags; env / in_cluster are not editable."""
+    server = c.server
+    if c.kind == "kubeconfig" and c.kubeconfig:
+        with suppress(ValueError):
+            cfg = k8s_discovery.parse_kubeconfig(c.kubeconfig)
+            server = next((x["server"] for x in k8s_discovery.kubeconfig_contexts(cfg)
+                           if x["name"] == (c.context or cfg.get("current-context"))), None)
+    return {
+        "id": c.id, "name": c.name, "kind": c.kind, "server": server, "ca_cert": c.ca_cert, "verify": c.verify,
+        "context": c.context, "has_token": bool(c.token), "has_kubeconfig": bool(c.kubeconfig),
+        "editable": c.kind in ("token", "kubeconfig"), "disabled": c.disabled,
+    }
+
+
+def build_connection(req: K8sConnectionRequest, existing: Optional[K8sConnectionConfig] = None) -> K8sConnectionConfig:
+    """Connection from a UI request. With `existing` (edit), empty token / kubeconfig keep the stored values."""
+    name = _clean(req.name)
+    if not name:
+        raise ValueError("Name is required")
+    same_kind = existing if existing and existing.kind == req.kind else None
+    if req.kind == "token":
+        server, token = _clean(req.server), _clean(req.token) or (same_kind.token if same_kind else None)
+        if not server or not server.lower().startswith("https://"):
+            raise ValueError("API server URL must start with https://")
+        if not token:
+            raise ValueError("Token is required")
+        ca_cert = _clean(req.ca_cert)
+        if ca_cert and "-----BEGIN CERTIFICATE-----" not in ca_cert:
+            raise ValueError("CA certificate must be in PEM format (-----BEGIN CERTIFICATE-----)")
+        return K8sConnectionConfig(id=existing.id if existing else secrets.token_hex(8), name=name, kind="token",
+                                   server=server, token=token, ca_cert=ca_cert if req.verify else None, verify=req.verify)
+    kubeconfig = req.kubeconfig if _clean(req.kubeconfig) else (same_kind.kubeconfig if same_kind else None)
+    if not kubeconfig:
+        raise ValueError("Kubeconfig is required")
+    context = k8s_discovery.check_context(k8s_discovery.parse_kubeconfig(kubeconfig), _clean(req.context))
+    return K8sConnectionConfig(id=existing.id if existing else secrets.token_hex(8), name=name, kind="kubeconfig",
+                               kubeconfig=kubeconfig, context=context)
+
+
+def k8s_added() -> Dict[Tuple[str, str, str], str]:
+    """(connection, namespace, name) -> cluster_uuid of the clusters added from the discovery."""
+    return {(c.k8s_connection, c.k8s_namespace, c.k8s_name): c.cluster_uuid for c in cluster_store.list() if c.k8s_name}
+
+
+@api_router.get("/k8s/connections", response_model=StandardResponse)
+async def k8s_connections_list(current_user: User = Depends(require_admin)):
+    return StandardResponse(success=True, data={"connections": [public_connection(c) for c in k8s_connections()]})
+
+
+@api_router.post("/k8s/kubeconfig/contexts", response_model=StandardResponse)
+async def k8s_kubeconfig_contexts(req: KubeconfigRequest, current_user: User = Depends(require_admin)):
+    """Contexts of an uploaded kubeconfig, for the context picker (nothing is stored)."""
+    try:
+        cfg = k8s_discovery.parse_kubeconfig(req.kubeconfig)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    return StandardResponse(success=True, data={"contexts": k8s_discovery.kubeconfig_contexts(cfg),
+                                                "current": cfg.get("current-context")})
+
+
+async def test_connection(connection: K8sConnectionConfig) -> int:
+    """Number of Elasticsearch resources the connection can list; raises on failure."""
+    return len(await K8sDiscovery(connection).list_clusters())
+
+
+@api_router.post("/k8s/connections/test", response_model=StandardResponse)
+async def k8s_connection_test(req: K8sConnectionRequest, current_user: User = Depends(require_admin)):
+    """Test connection settings without saving (lists the Elasticsearch resources). With id: stored secrets."""
+    existing = k8s_store.get(req.id) if req.id else None
+    try:
+        count = await test_connection(build_connection(req, existing))
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    except Exception as e:
+        return StandardResponse(success=False, error=f"Connection failed: {_error_text(e)}")
+    return StandardResponse(success=True, message=f"Connected: {count} Elasticsearch resource(s) found")
+
+
+@api_router.post("/k8s/connections", response_model=StandardResponse)
+async def k8s_connection_add(req: K8sConnectionRequest, current_user: User = Depends(require_admin)):
+    """Test and save a new Kubernetes connection."""
+    try:
+        connection = build_connection(req)
+        await test_connection(connection)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    except Exception as e:
+        return StandardResponse(success=False, error=f"Connection failed: {_error_text(e)}")
+    k8s_store.save(connection)
+    logger.info(f"User {current_user.username} added Kubernetes connection {connection.name}")
+    return StandardResponse(success=True, message=f"Connection {connection.name} added", data=public_connection(connection))
+
+
+@api_router.put("/k8s/connections/{connection_id}", response_model=StandardResponse)
+async def k8s_connection_update(connection_id: str, req: K8sConnectionRequest, current_user: User = Depends(require_admin)):
+    """Change a connection added in the UI (tested before saving)."""
+    existing = k8s_store.get(connection_id)
+    if not existing:
+        return StandardResponse(success=False, error="Kubernetes connection not found")
+    try:
+        connection = build_connection(req, existing)
+        await test_connection(connection)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    except Exception as e:
+        return StandardResponse(success=False, error=f"Connection failed: {_error_text(e)}")
+    k8s_store.save(connection)
+    logger.info(f"User {current_user.username} updated Kubernetes connection {connection.name}")
+    return StandardResponse(success=True, message=f"Connection {connection.name} updated", data=public_connection(connection))
+
+
+@api_router.delete("/k8s/connections/{connection_id}", response_model=StandardResponse)
+async def k8s_connection_delete(connection_id: str, current_user: User = Depends(require_admin)):
+    """Remove a connection added in the UI. Clusters added through it stay (they connect to Elasticsearch directly)."""
+    if not k8s_store.delete(connection_id):
+        return StandardResponse(success=False, error="Kubernetes connection not found")
+    logger.info(f"User {current_user.username} deleted Kubernetes connection {connection_id}")
+    return StandardResponse(success=True, message="Connection removed")
+
+
+class InClusterUpdate(BaseModel):
+    enabled: bool
+
+
+@api_router.put("/k8s/in-cluster", response_model=StandardResponse)
+async def k8s_in_cluster_set(update: InClusterUpdate, current_user: User = Depends(require_admin)):
+    """Turn the automatic in-cluster connection on / off."""
+    k8s_store.set_in_cluster_disabled(not update.enabled)
+    return StandardResponse(success=True)
+
+
+async def discover(connection: K8sConnectionConfig) -> Optional[dict]:
+    """Discovered clusters of one connection (error text on failure). None for an in-cluster connection whose
+    service account may not list the resources (it is only offered when it works)."""
+    group = {"id": connection.id, "name": connection.name, "kind": connection.kind, "clusters": [], "error": None}
+    try:
+        group["clusters"] = await K8sDiscovery(connection).list_clusters()
+    except Exception as e:
+        if connection.kind == "in_cluster" and k8s_discovery.error_status(e)[0] in (401, 403):
+            return None
+        logger.warning(f"Kubernetes discovery failed for {connection.name}: {e}")
+        group["error"] = _error_text(e)
+    return group
 
 
 @api_router.get("/k8s/elasticsearch", response_model=StandardResponse)
 async def k8s_list(current_user: User = Depends(require_admin)):
-    """ECK Elasticsearch resources of all namespaces; cluster_uuid is set for the ones already added."""
-    if not k8s:
-        return StandardResponse(success=True, data={"enabled": False, "clusters": []})
-    try:
-        clusters = await k8s.list_clusters()
-    except Exception as e:
-        logger.warning(f"Kubernetes discovery failed: {e}")
-        return StandardResponse(success=True, data={"enabled": True, "clusters": [], "error": _error_text(e)})
+    """ECK Elasticsearch resources of all namespaces, per connection; cluster_uuid is set for the ones already added."""
+    groups = await asyncio.gather(*(discover(c) for c in k8s_connections() if not c.disabled))
     added = k8s_added()
-    for c in clusters:
-        c["cluster_uuid"] = added.get((c["namespace"], c["name"]))
-    return StandardResponse(success=True, data={"enabled": True, "clusters": clusters})
+    for group in filter(None, groups):
+        for c in group["clusters"]:
+            c["cluster_uuid"] = added.get((group["id"], c["namespace"], c["name"]))
+    return StandardResponse(success=True, data={"connections": [g for g in groups if g]})
 
 
-@api_router.get("/k8s/elasticsearch/{namespace}/{name}", response_model=StandardResponse)
-async def k8s_get(namespace: str, name: str, current_user: User = Depends(require_admin)):
+@api_router.get("/k8s/{connection_id}/elasticsearch/{namespace}/{name}", response_model=StandardResponse)
+async def k8s_get(connection_id: str, namespace: str, name: str, current_user: User = Depends(require_admin)):
     """One discovered cluster with its service URL and public CA, to prefill the add form."""
-    if not k8s:
-        return StandardResponse(success=False, error="Kubernetes discovery is not enabled")
     try:
-        return StandardResponse(success=True, data=await k8s.get_cluster(namespace, name))
+        return StandardResponse(success=True, data=await k8s_connection(connection_id).get_cluster(namespace, name))
     except Exception as e:
         return StandardResponse(success=False, error=_error_text(e))
 
 
-async def k8s_config(namespace: str, name: str, req: K8sClusterRequest) -> ClusterConfig:
+async def k8s_config(connection_id: str, namespace: str, name: str, req: K8sClusterRequest) -> ClusterConfig:
     """Config from the add form. eck_api_key: the `elastic` user from the ECK secret (only to create the key)."""
-    if not k8s:
-        raise ValueError("Kubernetes discovery is not enabled")
+    discovery = k8s_connection(connection_id)
     if req.auth_type == "eck_api_key":
-        password = await k8s.elastic_password(namespace, name)
+        password = await discovery.elastic_password(namespace, name)
         req = req.model_copy(update={"auth_type": "basic", "username": "elastic", "password": password, "api_key": None})
     config = build_config(req)
-    config.k8s_namespace, config.k8s_name = namespace, name
+    config.k8s_connection, config.k8s_namespace, config.k8s_name = connection_id, namespace, name
     return config
 
 
-@api_router.post("/k8s/elasticsearch/{namespace}/{name}/test", response_model=StandardResponse)
-async def k8s_test(namespace: str, name: str, req: K8sClusterRequest, current_user: User = Depends(require_admin)):
+@api_router.post("/k8s/{connection_id}/elasticsearch/{namespace}/{name}/test", response_model=StandardResponse)
+async def k8s_test(connection_id: str, namespace: str, name: str, req: K8sClusterRequest,
+                   current_user: User = Depends(require_admin)):
     """Test the add form settings (eck_api_key: with the `elastic` user; the key is created only when adding)."""
     try:
-        cluster = await connect_new(await k8s_config(namespace, name, req))
+        cluster = await connect_new(await k8s_config(connection_id, namespace, name, req))
     except ValueError as e:
         return StandardResponse(success=False, error=str(e))
     except Exception as e:
@@ -613,14 +772,15 @@ async def k8s_test(namespace: str, name: str, req: K8sClusterRequest, current_us
     )
 
 
-@api_router.post("/k8s/elasticsearch/{namespace}/{name}", response_model=StandardResponse)
-async def k8s_add(namespace: str, name: str, req: K8sClusterRequest, current_user: User = Depends(require_admin)):
+@api_router.post("/k8s/{connection_id}/elasticsearch/{namespace}/{name}", response_model=StandardResponse)
+async def k8s_add(connection_id: str, namespace: str, name: str, req: K8sClusterRequest,
+                  current_user: User = Depends(require_admin)):
     """Add a discovered cluster. eck_api_key: create a read-only API key with the `elastic` user and store
     only the key (it is invalidated again when the cluster cannot be added with it)."""
-    if (namespace, name) in k8s_added():
+    if (connection_id, namespace, name) in k8s_added():
         return StandardResponse(success=False, error=f"{namespace}/{name} is already added")
     try:
-        config = await k8s_config(namespace, name, req)
+        config = await k8s_config(connection_id, namespace, name, req)
         if req.auth_type == "eck_api_key":
             admin = init_cluster(config, HttpCluster)
             try:
@@ -1066,10 +1226,8 @@ async def revoke_eck_api_key(config: ClusterConfig) -> Optional[str]:
     if not key_id:
         return None
     try:
-        password = await k8s.elastic_password(config.k8s_namespace, config.k8s_name) if k8s else None
-        if not password:
-            raise ValueError("Kubernetes discovery is not enabled")
-        admin = init_cluster(config.model_copy(update={"username": "elastic", "password": password, "api_key": None}), HttpCluster)
+        password = await k8s_connection(config.k8s_connection).elastic_password(config.k8s_namespace, config.k8s_name)
+        admin =init_cluster(config.model_copy(update={"username": "elastic", "password": password, "api_key": None}), HttpCluster)
         try:
             if await is_elmo_api_key(admin, key_id):
                 await invalidate_api_key(admin, key_id)

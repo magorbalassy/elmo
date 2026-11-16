@@ -90,63 +90,6 @@ mat-card-header {
   color: var(--mat-sys-error);
 }
 
-.k8s-section {
-  margin-top: 2.5rem;
-
-  h2 {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-}
-
-.k8s-icon {
-  color: var(--mat-sys-primary);
-}
-
-.k8s-card {
-  overflow-x: auto;
-}
-
-.k8s-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.875rem;
-
-  th {
-    text-align: left;
-    font-weight: 500;
-    color: var(--mat-sys-on-surface-variant);
-  }
-
-  th,
-  td {
-    padding: 0.5rem 1rem;
-    border-bottom: 1px solid var(--mat-sys-outline-variant);
-    white-space: nowrap;
-  }
-
-  tr:last-child td {
-    border-bottom: none;
-  }
-
-  .name {
-    font-weight: 500;
-  }
-
-  .actions {
-    text-align: right;
-  }
-}
-
-.health-dot.inline {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 0.4rem;
-  vertical-align: middle;
-}
-
 .status-chip {
   color: white;
   font-size: 0.75rem;

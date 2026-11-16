@@ -1,0 +1,130 @@
+@if (loading()) {
+  <div class="loading"><mat-spinner></mat-spinner></div>
+} @else if (error()) {
+  <div class="error-text">{{ error() }}</div>
+} @else {
+  <div class="page-header">
+    <h2><mat-icon class="title-icon">cloud</mat-icon> Kubernetes</h2>
+    <button mat-flat-button color="primary" (click)="addConnection()">
+      <mat-icon>add</mat-icon>
+      Add connection
+    </button>
+  </div>
+  <p class="intro">
+    Connect Kubernetes clusters to find the Elasticsearch clusters run by Elastic Cloud on Kubernetes (ECK) and add them with one click.
+  </p>
+
+  <!-- Connections -->
+  @if (connections().length === 0) {
+    <mat-card class="empty">
+      <mat-icon class="empty-icon">cloud_off</mat-icon>
+      <h3>No Kubernetes connections</h3>
+      <p>
+        Add one with an API server URL and a ServiceAccount token, or upload a kubeconfig.
+        The connection needs read access to the ECK <code>Elasticsearch</code> resources (and their secrets for the read-only API key).
+      </p>
+      <button mat-flat-button color="primary" (click)="addConnection()">
+        <mat-icon>add</mat-icon>
+        Add connection
+      </button>
+    </mat-card>
+  } @else {
+    <mat-card class="table-card">
+      <table class="table">
+        <thead>
+          <tr><th>Connection</th><th>Type</th><th>API server / context</th><th>Status</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (c of connections(); track c.id) {
+            @let g = groupById().get(c.id);
+            <tr>
+              <td class="name">{{ c.name }}</td>
+              <td>{{ kindLabels[c.kind] }}</td>
+              <td class="mono">
+                {{ c.server || '-' }}
+                @if (c.context) { <span class="context">({{ c.context }})</span> }
+              </td>
+              <td>
+                @if (c.disabled) {
+                  <span class="muted">Off</span>
+                } @else if (discovering() && !g) {
+                  <mat-spinner diameter="18"></mat-spinner>
+                } @else if (g?.error) {
+                  <span class="error-text" [matTooltip]="g?.error || ''">Error</span>
+                } @else if (g) {
+                  <span class="ok"><mat-icon>check_circle</mat-icon> {{ g.clusters.length }} found</span>
+                } @else {
+                  <span class="muted" matTooltip="The pod's service account may not list Elasticsearch resources">No access</span>
+                }
+              </td>
+              <td class="actions">
+                @if (c.editable) {
+                  <button mat-icon-button (click)="editConnection(c)" matTooltip="Edit connection"><mat-icon>edit</mat-icon></button>
+                  <button mat-icon-button color="warn" (click)="deleteConnection(c)" matTooltip="Delete connection"><mat-icon>delete</mat-icon></button>
+                } @else if (c.kind === 'in_cluster') {
+                  <mat-slide-toggle [checked]="!c.disabled" (change)="setInCluster($event.checked)">Enabled</mat-slide-toggle>
+                } @else {
+                  <span class="muted" matTooltip="Set with ELMO_K8S_DISCOVERY / ELMO_KUBECONFIG">From config</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </mat-card>
+
+    <!-- Discovered clusters, per connection -->
+    <div class="page-header discovered-header">
+      <h2>Discovered Elasticsearch clusters</h2>
+      <button mat-stroked-button (click)="discover()" [disabled]="discovering()">
+        <mat-icon>refresh</mat-icon>
+        Refresh
+      </button>
+    </div>
+    @for (g of groups(); track g.id) {
+      <mat-card class="table-card group">
+        <div class="group-title"><mat-icon>cloud</mat-icon> {{ g.name }}</div>
+        @if (g.error) {
+          <div class="error-text group-msg">{{ g.error }}</div>
+        } @else if (g.clusters.length === 0) {
+          <div class="muted group-msg">No Elasticsearch resources found.</div>
+        } @else {
+          <table class="table">
+            <thead>
+              <tr><th>Namespace</th><th>Name</th><th>Version</th><th>Health</th><th>Phase</th><th>Nodes</th><th></th></tr>
+            </thead>
+            <tbody>
+              @for (c of g.clusters; track c.namespace + '/' + c.name) {
+                <tr>
+                  <td>{{ c.namespace }}</td>
+                  <td class="name">{{ c.name }}</td>
+                  <td>{{ c.version || '-' }}</td>
+                  <td><span class="health-dot" [style.background-color]="healthColor(c.health)"></span>{{ c.health }}</td>
+                  <td>{{ c.phase || '-' }}</td>
+                  <td>{{ c.available_nodes }} / {{ c.nodes }}</td>
+                  <td class="actions">
+                    @if (c.cluster_uuid; as uuid) {
+                      <button mat-button (click)="openCluster(uuid)" matTooltip="Already added - open">
+                        <mat-icon>check_circle</mat-icon> Added
+                      </button>
+                    } @else {
+                      <button mat-flat-button color="primary" (click)="addCluster(g, c)">
+                        <mat-icon>add</mat-icon> Add
+                      </button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      </mat-card>
+    } @empty {
+      @if (discovering()) {
+        <mat-spinner diameter="32"></mat-spinner>
+      } @else {
+        <p class="muted">No enabled connections.</p>
+      }
+    }
+  }
+}

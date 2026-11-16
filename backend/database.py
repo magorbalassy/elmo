@@ -87,6 +87,23 @@ MIGRATIONS = [
     ALTER TABLE clusters ADD COLUMN k8s_namespace TEXT;
     ALTER TABLE clusters ADD COLUMN k8s_name TEXT;
     """,
+    # 7: Kubernetes connections added in the UI (token / kubeconfig secrets encrypted); clusters remember which
+    # connection they were discovered with (the ones added before came from the ELMO_KUBECONFIG connection, "env")
+    """
+    CREATE TABLE k8s_connections (
+        id         TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        kind       TEXT NOT NULL,
+        server     TEXT,
+        token      TEXT,
+        ca_cert    TEXT,
+        verify     INTEGER NOT NULL DEFAULT 1,
+        kubeconfig TEXT,
+        context    TEXT
+    );
+    ALTER TABLE clusters ADD COLUMN k8s_connection TEXT;
+    UPDATE clusters SET k8s_connection = 'env' WHERE k8s_name IS NOT NULL;
+    """,
 ]
 
 

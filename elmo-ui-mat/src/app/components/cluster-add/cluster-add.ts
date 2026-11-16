@@ -11,12 +11,12 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
-import { BackendService, ClusterAuthType, ClusterRequest, ClusterSettings, K8sCluster } from '../../services/backend';
+import { BackendService, ClusterAuthType, ClusterRequest, ClusterSettings, K8sCluster, K8sClusterRef } from '../../services/backend';
 
 // Dialog data: no data = add, { cluster_uuid } = edit, { k8s } = add a cluster found by the Kubernetes discovery
 export interface ClusterFormData {
   cluster_uuid?: string;
-  k8s?: { namespace: string; name: string };
+  k8s?: K8sClusterRef;
 }
 
 type PemField = 'ca_cert' | 'client_cert' | 'client_key';
@@ -97,7 +97,7 @@ export class ClusterAddComponent {
       });
     } else if (this.k8s) {
       // Prefilled from the Elasticsearch resource: service URL, public CA, read-only API key by default
-      this.backend.getK8sCluster(this.k8s.namespace, this.k8s.name).subscribe({
+      this.backend.getK8sCluster(this.k8s).subscribe({
         next: (res) => {
           this.loadingSettings.set(false);
           if (!res.success) {
@@ -182,7 +182,7 @@ export class ClusterAddComponent {
     this.error.set('');
     this.testResult.set('');
     const call = this.k8s
-      ? this.backend.testK8sCluster(this.k8s.namespace, this.k8s.name, this.request())
+      ? this.backend.testK8sCluster(this.k8s, this.request())
       : this.backend.testCluster({ ...this.request(), cluster_uuid: this.uuid });
     call.subscribe({
       next: (res) => {
@@ -212,7 +212,7 @@ export class ClusterAddComponent {
     const call = this.uuid
       ? this.backend.updateCluster(this.uuid, this.request())
       : this.k8s
-        ? this.backend.addK8sCluster(this.k8s.namespace, this.k8s.name, this.request())
+        ? this.backend.addK8sCluster(this.k8s, this.request())
         : this.backend.addCluster(this.request());
 
     call.subscribe({

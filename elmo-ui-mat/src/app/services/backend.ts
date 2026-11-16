@@ -44,6 +44,60 @@ export interface K8sCluster {
   ca_cert?: string;       // single cluster only (add form)
 }
 
+// A discovered Elasticsearch resource: connection id + namespace + name
+export interface K8sClusterRef {
+  connection: string;
+  namespace: string;
+  name: string;
+}
+
+// Discovered clusters of one connection
+export interface K8sDiscoveryGroup {
+  id: string;
+  name: string;
+  kind: K8sConnectionKind;
+  clusters: K8sCluster[];
+  error?: string;
+}
+
+// token / kubeconfig: added in the UI; env: ELMO_KUBECONFIG file; in_cluster: the pod's service account
+export type K8sConnectionKind = 'token' | 'kubeconfig' | 'env' | 'in_cluster';
+
+// Kubernetes connection as returned to the UI (secrets only as flags)
+export interface K8sConnection {
+  id: string;
+  name: string;
+  kind: K8sConnectionKind;
+  server?: string;
+  ca_cert?: string;
+  verify: boolean;
+  context?: string;
+  has_token: boolean;
+  has_kubeconfig: boolean;
+  editable: boolean;
+  disabled: boolean;
+}
+
+// Add / edit / test a connection. On edit, empty token / kubeconfig keep the stored value.
+export interface K8sConnectionRequest {
+  name: string;
+  kind: 'token' | 'kubeconfig';
+  server?: string;
+  token?: string;
+  ca_cert?: string;
+  verify: boolean;
+  kubeconfig?: string;
+  context?: string;
+  id?: string;  // test only: use the stored secrets of this connection
+}
+
+export interface KubeconfigContext {
+  name: string;
+  server?: string;
+  user?: string;
+  supported: boolean;
+}
+
 // Sent on add / edit / test. On edit, empty password / api_key / client_key keep the stored value.
 export interface ClusterRequest {
   name?: string;
@@ -232,20 +286,53 @@ export class BackendService {
     return this.http.post<StandardResponse>(`${this.baseUrl}/clusters/test`, request);
   }
 
+  // --- Kubernetes connections / ECK discovery ---
+  getK8sConnections(): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/k8s/connections`);
+  }
+
+  addK8sConnection(request: K8sConnectionRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/k8s/connections`, request);
+  }
+
+  updateK8sConnection(id: string, request: K8sConnectionRequest): Observable<StandardResponse> {
+    return this.http.put<StandardResponse>(`${this.baseUrl}/k8s/connections/${encodeURIComponent(id)}`, request);
+  }
+
+  testK8sConnection(request: K8sConnectionRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/k8s/connections/test`, request);
+  }
+
+  deleteK8sConnection(id: string): Observable<StandardResponse> {
+    return this.http.delete<StandardResponse>(`${this.baseUrl}/k8s/connections/${encodeURIComponent(id)}`);
+  }
+
+  setK8sInCluster(enabled: boolean): Observable<StandardResponse> {
+    return this.http.put<StandardResponse>(`${this.baseUrl}/k8s/in-cluster`, { enabled });
+  }
+
+  getKubeconfigContexts(kubeconfig: string): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/k8s/kubeconfig/contexts`, { kubeconfig });
+  }
+
   getK8sClusters(): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/k8s/elasticsearch`);
   }
 
-  getK8sCluster(namespace: string, name: string): Observable<StandardResponse> {
-    return this.http.get<StandardResponse>(`${this.baseUrl}/k8s/elasticsearch/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`);
+  private k8sClusterUrl(ref: K8sClusterRef): string {
+    return `${this.baseUrl}/k8s/${encodeURIComponent(ref.connection)}/elasticsearch/${encodeURIComponent(ref.namespace)}/${encodeURIComponent(ref.name)}`;
   }
 
-  addK8sCluster(namespace: string, name: string, request: ClusterRequest): Observable<StandardResponse> {
-    return this.http.post<StandardResponse>(`${this.baseUrl}/k8s/elasticsearch/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`, request);
+  getK8sCluster(ref: K8sClusterRef): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(this.k8sClusterUrl(ref));
   }
 
-  testK8sCluster(namespace: string, name: string, request: ClusterRequest): Observable<StandardResponse> {
-    return this.http.post<StandardResponse>(`${this.baseUrl}/k8s/elasticsearch/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/test`, request);
+  addK8sCluster(ref: K8sClusterRef, request: ClusterRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(this.k8sClusterUrl(ref), request);
+  }
+
+  testK8sCluster(ref: K8sClusterRef, request: ClusterRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.k8sClusterUrl(ref)}/test`, request);
   }
 
   getClusterSettings(uuid: string): Observable<StandardResponse> {

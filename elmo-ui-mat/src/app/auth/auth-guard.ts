@@ -15,3 +15,9 @@ export const authGuard: CanActivateFn = (route, state) => {
   }
   return true;
 };
+
+// Admin-only pages (e.g. Kubernetes connections); others go to the clusters page.
+export const adminGuard: CanActivateFn = () => {
+  const backend = inject(BackendService);
+  return backend.isAdmin() || inject(Router).createUrlTree(['/clusters']);
+};

@@ -34,9 +34,13 @@ export class SidebarComponent {
   layout = inject(LayoutService);
   private router = inject(Router);
 
-  topNav: NavItem[] = [
-    { label: 'Clusters', icon: 'dns', route: '/clusters' }
-  ];
+  private readonly clustersItem: NavItem = { label: 'Clusters', icon: 'dns', route: '/clusters' };
+  private readonly kubernetesItem: NavItem = { label: 'Kubernetes', icon: 'cloud', route: '/kubernetes' };
+
+  // Kubernetes connections / ECK discovery: admins only
+  get topNav(): NavItem[] {
+    return this.backend.isAdmin() ? [this.clustersItem, this.kubernetesItem] : [this.clustersItem];
+  }
 
   clusterNav: NavItem[] = [
     { label: 'Health', icon: 'monitor_heart', route: 'health' },

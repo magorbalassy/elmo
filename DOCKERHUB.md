@@ -89,6 +89,15 @@ Users who are in none of the configured groups can't log in.
 Run one replica, with a persistent volume on `/data` and `ELMO_SECRET_KEY` from a Secret. Each replica polls the clusters on its own and has its own history, so more than one replica is not supported yet.
 The container listens on port 8000.
 
+### ECK discovery
+
+Admins add Kubernetes connections on the Kubernetes page: an API server URL with a ServiceAccount token (and the cluster CA),
+or an uploaded kubeconfig (token or embedded client certificate users only). Elmo then lists the Elasticsearch clusters run by
+Elastic Cloud on Kubernetes (ECK) and adds them with one click, by default with a read-only API key it creates.
+The connection needs `get`/`list` on `elasticsearches.elasticsearch.k8s.elastic.co` and `get` on `secrets` (ECK CA and the
+`elastic` user secret, used once to create the API key). Running in Kubernetes, Elmo offers its own cluster automatically
+when the pod's service account has these rights.
+
 ## Tags
 
 - `latest`: the newest build of the main branch

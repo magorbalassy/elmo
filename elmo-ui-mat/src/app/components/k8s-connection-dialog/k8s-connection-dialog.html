@@ -1,0 +1,118 @@
+<h2 mat-dialog-title>
+  <mat-icon class="title-icon">cloud</mat-icon>
+  {{ isEdit ? 'Edit Kubernetes connection' : 'Add Kubernetes connection' }}
+</h2>
+
+<mat-dialog-content>
+  <div class="form">
+    <mat-form-field appearance="outline">
+      <mat-label>Name</mat-label>
+      <input matInput [(ngModel)]="name" placeholder="e.g. Production k8s" />
+      <mat-icon matPrefix>label</mat-icon>
+    </mat-form-field>
+
+    <mat-button-toggle-group [(ngModel)]="kind" class="kind-toggle">
+      <mat-button-toggle value="token">API server + token</mat-button-toggle>
+      <mat-button-toggle value="kubeconfig">Kubeconfig</mat-button-toggle>
+    </mat-button-toggle-group>
+
+    @if (kind === 'token') {
+      <mat-form-field appearance="outline">
+        <mat-label>API server URL</mat-label>
+        <input matInput [(ngModel)]="server" placeholder="e.g. https://k8s.example.com:6443" />
+        <mat-icon matPrefix>link</mat-icon>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>ServiceAccount token</mat-label>
+        <input matInput type="password" [(ngModel)]="token" autocomplete="off"
+               [placeholder]="hasStoredToken() ? 'Stored - leave empty to keep' : ''" />
+        <mat-icon matPrefix>vpn_key</mat-icon>
+        @if (hasStoredToken()) {
+          <mat-hint>Leave empty to keep the stored token</mat-hint>
+        }
+      </mat-form-field>
+      <div class="hint-box">
+        <mat-icon>info</mat-icon>
+        <span>
+          A token with read access to the ECK resources (RBAC example: <code>deploy/k8s-discovery-rbac.yaml</code>), e.g.
+          <code>kubectl -n elmo create token elmo-discovery --duration=8760h</code>
+        </span>
+      </div>
+
+      <mat-slide-toggle [(ngModel)]="verify">Verify the API server certificate</mat-slide-toggle>
+      @if (!verify) {
+        <div class="warning"><mat-icon>warning</mat-icon> Insecure: any certificate is accepted.</div>
+      } @else {
+        <div class="pem-field">
+          <mat-form-field appearance="outline">
+            <mat-label>Cluster CA certificate (PEM)</mat-label>
+            <textarea matInput [(ngModel)]="caCert" rows="3" class="pem" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+            <mat-hint>Usually needed: Kubernetes API servers use their own CA (certificate-authority-data in the kubeconfig)</mat-hint>
+          </mat-form-field>
+          <button mat-icon-button (click)="caFile.click()" matTooltip="Load from file">
+            <mat-icon>upload_file</mat-icon>
+          </button>
+          <input #caFile type="file" hidden (change)="loadFile($event, 'ca_cert')" />
+        </div>
+      }
+    } @else {
+      <div class="pem-field">
+        <mat-form-field appearance="outline">
+          <mat-label>Kubeconfig (YAML)</mat-label>
+          <textarea matInput [(ngModel)]="kubeconfig" rows="6" class="pem" (blur)="loadContexts()"
+                    [placeholder]="hasStoredKubeconfig() ? 'Stored - leave empty to keep' : 'apiVersion: v1&#10;kind: Config&#10;...'"></textarea>
+          <mat-hint>
+            @if (hasStoredKubeconfig()) { Leave empty to keep the stored kubeconfig. }
+            Only token or embedded client certificate users; exec / auth plugins (aws, gcloud, oidc) are not supported.
+          </mat-hint>
+        </mat-form-field>
+        <button mat-icon-button (click)="kubeFile.click()" matTooltip="Load from file">
+          <mat-icon>upload_file</mat-icon>
+        </button>
+        <input #kubeFile type="file" hidden (change)="loadFile($event, 'kubeconfig')" />
+      </div>
+      @if (contexts().length) {
+        <mat-form-field appearance="outline">
+          <mat-label>Context</mat-label>
+          <mat-select [(ngModel)]="context">
+            @for (c of contexts(); track c.name) {
+              <mat-option [value]="c.name" [disabled]="!c.supported">
+                {{ c.name }} <span class="option-server">{{ c.server }}</span>
+                @if (!c.supported) { (not supported) }
+              </mat-option>
+            }
+          </mat-select>
+          <mat-icon matPrefix>account_tree</mat-icon>
+        </mat-form-field>
+      } @else if (hasStoredKubeconfig() && context) {
+        <div class="muted">Stored context: {{ context }}</div>
+      }
+    }
+
+    @if (testResult()) {
+      <div class="success"><mat-icon>check_circle</mat-icon> {{ testResult() }}</div>
+    }
+    @if (error()) {
+      <div class="error">{{ error() }}</div>
+    }
+  </div>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button (click)="test()" [disabled]="loading() || testing() || !canSubmit()">
+    @if (testing()) {
+      <mat-spinner diameter="20"></mat-spinner>
+    } @else {
+      <ng-container><mat-icon>network_check</mat-icon> Test connection</ng-container>
+    }
+  </button>
+  <span class="spacer"></span>
+  <button mat-stroked-button (click)="cancel()" [disabled]="loading()">Cancel</button>
+  <button mat-flat-button color="primary" (click)="save()" [disabled]="loading() || testing() || !canSubmit()">
+    @if (loading()) {
+      <mat-spinner diameter="20"></mat-spinner>
+    } @else {
+      {{ isEdit ? 'Save' : 'Add' }}
+    }
+  </button>
+</mat-dialog-actions>

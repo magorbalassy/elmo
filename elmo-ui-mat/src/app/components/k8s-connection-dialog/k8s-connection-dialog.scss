@@ -1,0 +1,102 @@
+.title-icon {
+  vertical-align: middle;
+  margin-right: 0.5rem;
+  color: var(--mat-sys-primary);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 350px;
+  padding-top: 0.5rem;
+
+  mat-form-field {
+    width: 100%;
+  }
+}
+
+.kind-toggle {
+  margin-bottom: 0.75rem;
+}
+
+.pem-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+
+  mat-form-field {
+    flex: 1;
+  }
+
+  button {
+    margin-top: 0.5rem;
+  }
+}
+
+.pem {
+  font-family: monospace;
+  font-size: 0.75rem;
+}
+
+.hint-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-icon {
+    flex: none;
+    color: var(--mat-sys-primary);
+  }
+
+  code {
+    font-size: 0.8rem;
+    word-break: break-all;
+  }
+}
+
+.option-server {
+  margin-left: 0.5rem;
+  font-family: monospace;
+  font-size: 0.75rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.warning,
+.success {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.warning {
+  color: var(--mat-sys-error);
+}
+
+.success {
+  color: green;
+}
+
+.error {
+  color: var(--mat-sys-error);
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.muted {
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.spacer {
+  flex: 1;
+}
+
+mat-dialog-actions button {
+  min-width: 6rem;
+}

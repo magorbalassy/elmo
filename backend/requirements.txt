@@ -6,3 +6,4 @@ uvicorn>=0.24.0
 cryptography>=42.0.0
 bcrypt>=4.1.0
 kubernetes_asyncio>=30.0.0
+PyYAML>=6.0

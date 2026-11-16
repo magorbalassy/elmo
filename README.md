@@ -20,7 +20,7 @@ How it works:
 - Login uses LDAP groups mapped to `viewer` and `admin` roles, with a local admin account as fallback. Cluster credentials are stored encrypted.
 - Runs as a Docker image (standalone or on Kubernetes) or from the release zip.
 - Supports Elasticsearch 9 and 8 (tested on 8.19), several versions side by side.
-- On Kubernetes it can discover the clusters run by Elastic Cloud on Kubernetes (ECK); an admin adds them with one click.
+- Discovers the clusters run by Elastic Cloud on Kubernetes (ECK) through Kubernetes connections added in the UI; an admin adds them with one click.
 
 Next on the list: a Helm chart, actions for admins (cancelling tasks, for example) and stored history.
 Planned items below are marked with *(planned)*; [ROADMAP.md](ROADMAP.md) has the plan and the order.
@@ -152,15 +152,23 @@ LDAP (enabled when `ELMO_LDAP_URL` is set):
 
 Roles of LDAP users are resolved at login and kept for the session (24h).
 
-Kubernetes (ECK) discovery:
+Kubernetes (ECK) discovery: Kubernetes connections are added by admins on the Kubernetes page (no configuration needed).
+Optionally, a kubeconfig file can be given as an extra, non-editable connection:
 
 | Variable | Description |
 |---|---|
-| `ELMO_K8S_DISCOVERY` | `1` lists the ECK `Elasticsearch` resources of all namespaces on the clusters page (admins). Default off. |
-| `ELMO_KUBECONFIG` | Kubeconfig used outside Kubernetes, default `~/.kube/config`. In a pod the service account is used. |
+| `ELMO_K8S_DISCOVERY` | `1` adds the kubeconfig file below as a connection. Default off. |
+| `ELMO_KUBECONFIG` | Kubeconfig file for that connection, default `~/.kube/config` (current context). |
+
+When Elmo runs in a pod, its own Kubernetes cluster is offered automatically (the pod's service account) if the service
+account may list the resources; admins can turn it off.
 
 Needed Kubernetes permissions (cluster-wide): `get`/`list` on `elasticsearches.elasticsearch.k8s.elastic.co`, and `get` on
 `secrets` - the `<name>-es-http-certs-public` secret (public CA) and, for the read-only API key, `<name>-es-elastic-user`.
+[deploy/k8s-discovery-rbac.yaml](deploy/k8s-discovery-rbac.yaml) creates such a read-only ServiceAccount; its token is created with
+`kubectl -n elmo create token elmo-discovery --duration=8760h`. Uploaded kubeconfigs may only use token or embedded client
+certificate users: exec / auth-provider plugins (aws, gcloud, oidc) are rejected, as they would run programs on the Elmo server.
+Tokens and kubeconfigs are stored encrypted.
 With the read-only API key option, Elmo connects once with the `elastic` user and creates the API key `elmo-monitor`
 (cluster: `monitor`, `read_ilm`; all indices: `monitor`, `view_index_metadata`, no expiry); only the key is stored, encrypted.
 Deleting the cluster in Elmo cancels that key again (keys entered by an admin are left alone); if it fails, a warning is shown.
@@ -188,7 +196,12 @@ Users who must change their password (e.g. default admin/admin) are sent to the 
 
 The home page when opening the app and authenticated, contains cards with the added clusters. The cards show up immediately, the status/health/version of each card is loaded separately.
 
-With the Kubernetes discovery on, admins also see a "Discovered on Kubernetes (ECK)" table (namespace, name, version, health, phase, nodes).
+### Kubernetes page
+
+Admins only (sidebar "Kubernetes"). The connections table lists the Kubernetes connections with their status; admins add, edit,
+test and delete them: API server URL + ServiceAccount token (+ cluster CA), or an uploaded kubeconfig with a context picker.
+The in-cluster connection has an on/off switch; the kubeconfig file from the configuration is shown read-only.
+Below, the ECK `Elasticsearch` resources found through each connection (namespace, name, version, health, phase, nodes).
 Add opens the cluster form prefilled with the service URL and the ECK CA; authentication defaults to the read-only API key
 (created on Add), or credentials can be entered as for any cluster. Clusters already added are marked "Added" and open on click.
 

@@ -1,0 +1,41 @@
+# Read-only access for the Elmo ECK discovery (a Kubernetes connection with a token).
+#   kubectl apply -f k8s-discovery-rbac.yaml
+#   kubectl -n elmo create token elmo-discovery --duration=8760h   # the token for the connection form
+# Secrets: the ECK public CA (<name>-es-http-certs-public) and, only for the read-only API key option, the
+# `elastic` user (<name>-es-elastic-user). Kubernetes RBAC cannot limit `get` to secret name patterns cluster-wide;
+# remove `secrets` from the rules to allow listing only (then enter the CA and credentials in the add form).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: elmo
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: elmo-discovery
+  namespace: elmo
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: elmo-discovery
+rules:
+  - apiGroups: ["elasticsearch.k8s.elastic.co"]
+    resources: ["elasticsearches"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: elmo-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: elmo-discovery
+subjects:
+  - kind: ServiceAccount
+    name: elmo-discovery
+    namespace: elmo

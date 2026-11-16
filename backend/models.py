@@ -16,7 +16,8 @@ class ClusterConfig(BaseModel):
     ca_cert: Optional[str] = None       # PEM, custom CA(s) to verify the cluster certificate
     client_cert: Optional[str] = None   # PEM, mTLS client certificate
     client_key: Optional[str] = None    # PEM, mTLS client key (secret)
-    k8s_namespace: Optional[str] = None  # added from the Kubernetes (ECK) discovery
+    k8s_connection: Optional[str] = None  # added from the Kubernetes (ECK) discovery: connection id,
+    k8s_namespace: Optional[str] = None   # namespace and name of the Elasticsearch resource
     k8s_name: Optional[str] = None
 
 class ClusterRequest(BaseModel):
@@ -33,6 +34,36 @@ class ClusterRequest(BaseModel):
     client_cert: Optional[str] = Field(None, max_length=PEM_MAX_LENGTH)
     client_key: Optional[str] = Field(None, max_length=PEM_MAX_LENGTH)
     cluster_uuid: Optional[str] = None  # test only: existing cluster whose stored secrets are used
+
+class K8sConnectionConfig(BaseModel):
+    """Kubernetes connection for the ECK discovery (contains secrets, never returned to the UI).
+    kind: token (API server URL + token + CA), kubeconfig (uploaded, one context),
+    env (kubeconfig file from ELMO_KUBECONFIG, not editable), in_cluster (the pod's service account, not editable)."""
+    id: str
+    name: str
+    kind: Literal["token", "kubeconfig", "env", "in_cluster"]
+    server: Optional[str] = None
+    token: Optional[str] = None
+    ca_cert: Optional[str] = None
+    verify: bool = True
+    kubeconfig: Optional[str] = None  # YAML
+    context: Optional[str] = None
+    disabled: bool = False            # in_cluster only
+
+class K8sConnectionRequest(BaseModel):
+    """Add / edit / test a Kubernetes connection. On edit, empty token / kubeconfig keep the stored value."""
+    name: str = Field(max_length=200)
+    kind: Literal["token", "kubeconfig"]
+    server: Optional[str] = Field(None, max_length=2000)
+    token: Optional[str] = Field(None, max_length=PEM_MAX_LENGTH)
+    ca_cert: Optional[str] = Field(None, max_length=PEM_MAX_LENGTH)
+    verify: bool = True
+    kubeconfig: Optional[str] = Field(None, max_length=1048576)
+    context: Optional[str] = Field(None, max_length=500)
+    id: Optional[str] = None  # test only: existing connection whose stored secrets are used
+
+class KubeconfigRequest(BaseModel):
+    kubeconfig: str = Field(max_length=1048576)
 
 class K8sClusterRequest(ClusterRequest):
     """Add / test a cluster found by the Kubernetes (ECK) discovery.
