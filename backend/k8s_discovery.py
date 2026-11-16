@@ -34,6 +34,22 @@ async def invalidate_api_key(cluster: Any, key_id: str) -> None:
     await cluster.request("DELETE", "/_security/api_key", body={"ids": [key_id]})
 
 
+def api_key_id(encoded: str) -> Optional[str]:
+    """Id of an encoded API key (base64 of "id:key"); None when it is not in that form."""
+    try:
+        key_id, _, secret = base64.b64decode(encoded, validate=True).decode().partition(":")
+    except ValueError:
+        return None
+    return key_id if key_id and secret else None
+
+
+async def is_elmo_api_key(cluster: Any, key_id: str) -> bool:
+    """True for a valid key that Elmo created (name + metadata), never for keys an admin entered."""
+    keys = (await cluster.request("GET", "/_security/api_key", params={"id": key_id})).get("api_keys", [])
+    return any(k.get("name") == API_KEY_NAME and (k.get("metadata") or {}).get("created_by") == "elmo"
+               and not k.get("invalidated") for k in keys)
+
+
 def enabled() -> bool:
     return os.environ.get("ELMO_K8S_DISCOVERY", "").lower() in ("1", "true", "yes")
 

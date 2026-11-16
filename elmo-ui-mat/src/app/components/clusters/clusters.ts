@@ -8,6 +8,7 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { BackendService, K8sCluster } from '../../services/backend';
 import { ClusterService } from '../../services/cluster';
 import { ClusterAddComponent, ClusterFormData } from '../cluster-add/cluster-add';
@@ -46,6 +47,7 @@ export class ClustersComponent implements OnInit {
   private clusterService = inject(ClusterService);
   private router = inject(Router);
   private dialog = inject(MatDialog);
+  private snackBar = inject(MatSnackBar);
 
   clusters = signal<Cluster[]>([]);
   loading = signal(true);
@@ -168,6 +170,10 @@ export class ClustersComponent implements OnInit {
         this.backend.deleteCluster(cluster.cluster_uuid).subscribe({
           next: (response) => {
             if (response.success) {
+              // ECK clusters: the read-only API key Elmo created could not be cancelled in Elasticsearch
+              if (response.data?.warning) {
+                this.snackBar.open(response.data.warning, 'Close', { duration: 15000 });
+              }
               this.loadClusters();
               this.loadK8s();
               this.clusterService.loadClusters();

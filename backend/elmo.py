@@ -27,7 +27,7 @@ from elastic_cluster import ElasticCluster
 from es_http import ElasticCluster8, HttpCluster
 from ldap import LDAPAuthenticator
 import k8s_discovery
-from k8s_discovery import K8sDiscovery, create_api_key, invalidate_api_key
+from k8s_discovery import API_KEY_NAME, K8sDiscovery, api_key_id, create_api_key, invalidate_api_key, is_elmo_api_key
 from models import ClusterConfig, ClusterRequest, K8sClusterRequest, StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
 from database import init_db
 from local_auth import LocalAuth
@@ -1046,6 +1046,7 @@ async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends
     if cluster_uuid not in active_clusters:
         return StandardResponse(success=False, error="Cluster not found")
 
+    config = cluster_store.get(cluster_uuid)
     cluster = active_clusters.pop(cluster_uuid)
     stop_collector(cluster_uuid)
     await cluster.close()
@@ -1054,7 +1055,31 @@ async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends
     poll_store.delete(cluster_uuid)
 
     logger.info(f"User {current_user.username} deleted cluster {cluster_uuid}")
-    return StandardResponse(success=True, message="Cluster removed")
+    warning = await revoke_eck_api_key(config) if config else None
+    return StandardResponse(success=True, message="Cluster removed", data={"warning": warning})
+
+
+async def revoke_eck_api_key(config: ClusterConfig) -> Optional[str]:
+    """Cancel the read-only API key Elmo created for a cluster added from the ECK discovery (with the `elastic`
+    user from the ECK secret). Keys an admin entered are left alone. Returns a warning when it could not be cancelled."""
+    key_id = api_key_id(config.api_key) if config.k8s_name and config.api_key else None
+    if not key_id:
+        return None
+    try:
+        password = await k8s.elastic_password(config.k8s_namespace, config.k8s_name) if k8s else None
+        if not password:
+            raise ValueError("Kubernetes discovery is not enabled")
+        admin = init_cluster(config.model_copy(update={"username": "elastic", "password": password, "api_key": None}), HttpCluster)
+        try:
+            if await is_elmo_api_key(admin, key_id):
+                await invalidate_api_key(admin, key_id)
+                logger.info(f"Cancelled the API key {key_id} of {config.k8s_namespace}/{config.k8s_name}")
+        finally:
+            await admin.close()
+    except Exception as e:
+        logger.warning(f"Could not cancel the API key {key_id} of {config.k8s_namespace}/{config.k8s_name}: {e}")
+        return f"The API key {API_KEY_NAME} (id {key_id}) could not be cancelled in Elasticsearch: {_error_text(e)}"
+    return None
 
 # Register the API Router
 app.include_router(api_router)

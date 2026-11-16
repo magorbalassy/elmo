@@ -1,4 +1,9 @@
-from k8s_discovery import service_url, summarize
+from k8s_discovery import api_key_id, service_url, summarize
+
+
+def test_api_key_id():
+    assert api_key_id("aWQ6a2V5") == "id"  # base64 of "id:key"
+    assert api_key_id("not base64!") is None and api_key_id("aWQ=") is None  # "id" without a secret
 
 
 def resource(**spec):

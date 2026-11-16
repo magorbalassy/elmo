@@ -162,7 +162,8 @@ Kubernetes (ECK) discovery:
 Needed Kubernetes permissions (cluster-wide): `get`/`list` on `elasticsearches.elasticsearch.k8s.elastic.co`, and `get` on
 `secrets` - the `<name>-es-http-certs-public` secret (public CA) and, for the read-only API key, `<name>-es-elastic-user`.
 With the read-only API key option, Elmo connects once with the `elastic` user and creates the API key `elmo-monitor`
-(cluster: `monitor`, `read_ilm`; all indices: `monitor`, `view_index_metadata`); only the key is stored, encrypted.
+(cluster: `monitor`, `read_ilm`; all indices: `monitor`, `view_index_metadata`, no expiry); only the key is stored, encrypted.
+Deleting the cluster in Elmo cancels that key again (keys entered by an admin are left alone); if it fails, a warning is shown.
 The default URL is the ECK service, `https://<name>-es-http.<namespace>.svc:9200`, reachable from inside the Kubernetes cluster.
 
 ### Models
