@@ -38,7 +38,9 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
+// Only as wide as its buttons (the form column would stretch it into an empty, unclickable segment)
 .auth-toggle {
+  align-self: flex-start;
   margin-bottom: 0.5rem;
   flex-wrap: wrap;
 }

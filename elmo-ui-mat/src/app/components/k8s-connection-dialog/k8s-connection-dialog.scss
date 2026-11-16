@@ -16,7 +16,9 @@
   }
 }
 
+// Only as wide as its buttons (the form column would stretch it into an empty, unclickable segment)
 .kind-toggle {
+  align-self: flex-start;
   margin-bottom: 0.75rem;
 }
 
@@ -54,7 +56,7 @@
 
   code {
     font-size: 0.8rem;
-    word-break: break-all;
+    overflow-wrap: anywhere;
   }
 }
 

@@ -47,7 +47,7 @@
           <mat-form-field appearance="outline">
             <mat-label>Cluster CA certificate (PEM)</mat-label>
             <textarea matInput [(ngModel)]="caCert" rows="3" class="pem" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-            <mat-hint>Usually needed: Kubernetes API servers use their own CA (certificate-authority-data in the kubeconfig)</mat-hint>
+            <mat-hint>Usually needed: the certificate-authority-data of a kubeconfig</mat-hint>
           </mat-form-field>
           <button mat-icon-button (click)="caFile.click()" matTooltip="Load from file">
             <mat-icon>upload_file</mat-icon>
