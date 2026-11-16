@@ -31,6 +31,8 @@ export type ClusterAuthType = 'none' | 'basic' | 'api_key' | 'eck_api_key';
 
 // Elasticsearch resource found by the Kubernetes (ECK) discovery
 export interface K8sCluster {
+  uid?: string;
+  connections?: { id: string; name: string }[];  // connections that reach this resource (list only)
   namespace: string;
   name: string;
   version?: string;
@@ -51,12 +53,11 @@ export interface K8sClusterRef {
   name: string;
 }
 
-// Discovered clusters of one connection
-export interface K8sDiscoveryGroup {
+// Discovery result of one connection: number of resources found, or the error
+export interface K8sConnectionStatus {
   id: string;
   name: string;
-  kind: K8sConnectionKind;
-  clusters: K8sCluster[];
+  found: number;
   error?: string;
 }
 

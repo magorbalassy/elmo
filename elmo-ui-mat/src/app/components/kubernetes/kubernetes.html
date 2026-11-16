@@ -36,7 +36,7 @@
         </thead>
         <tbody>
           @for (c of connections(); track c.id) {
-            @let g = groupById().get(c.id);
+            @let g = statusById().get(c.id);
             <tr>
               <td class="name">{{ c.name }}</td>
               <td>{{ kindLabels[c.kind] }}</td>
@@ -52,7 +52,7 @@
                 } @else if (g?.error) {
                   <span class="error-text" [matTooltip]="g?.error || ''">Error</span>
                 } @else if (g) {
-                  <span class="ok"><mat-icon>check_circle</mat-icon> {{ g.clusters.length }} found</span>
+                  <span class="ok"><mat-icon>check_circle</mat-icon> {{ g.found }} found</span>
                 } @else {
                   <span class="muted" matTooltip="The pod's service account may not list Elasticsearch resources">No access</span>
                 }
@@ -81,50 +81,49 @@
         Refresh
       </button>
     </div>
-    @for (g of groups(); track g.id) {
-      <mat-card class="table-card group">
-        <div class="group-title"><mat-icon>cloud</mat-icon> {{ g.name }}</div>
-        @if (g.error) {
-          <div class="error-text group-msg">{{ g.error }}</div>
-        } @else if (g.clusters.length === 0) {
-          <div class="muted group-msg">No Elasticsearch resources found.</div>
-        } @else {
-          <table class="table">
-            <thead>
-              <tr><th>Namespace</th><th>Name</th><th>Version</th><th>Health</th><th>Phase</th><th>Nodes</th><th></th></tr>
-            </thead>
-            <tbody>
-              @for (c of g.clusters; track c.namespace + '/' + c.name) {
-                <tr>
-                  <td>{{ c.namespace }}</td>
-                  <td class="name">{{ c.name }}</td>
-                  <td>{{ c.version || '-' }}</td>
-                  <td><span class="health-dot" [style.background-color]="healthColor(c.health)"></span>{{ c.health }}</td>
-                  <td>{{ c.phase || '-' }}</td>
-                  <td>{{ c.available_nodes }} / {{ c.nodes }}</td>
-                  <td class="actions">
-                    @if (c.cluster_uuid; as uuid) {
-                      <button mat-button (click)="openCluster(uuid)" matTooltip="Already added - open">
-                        <mat-icon>check_circle</mat-icon> Added
-                      </button>
-                    } @else {
-                      <button mat-flat-button color="primary" (click)="addCluster(g, c)">
-                        <mat-icon>add</mat-icon> Add
-                      </button>
-                    }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        }
+    @for (s of failed(); track s.id) {
+      <div class="error-text failed">{{ s.name }}: {{ s.error }}</div>
+    }
+    @if (clusters().length) {
+      <mat-card class="table-card">
+        <table class="table">
+          <thead>
+            <tr><th>Namespace</th><th>Name</th><th>Version</th><th>Health</th><th>Phase</th><th>Nodes</th><th>Connections</th><th></th></tr>
+          </thead>
+          <tbody>
+            @for (c of clusters(); track c.uid || c.namespace + '/' + c.name) {
+              <tr>
+                <td>{{ c.namespace }}</td>
+                <td class="name">{{ c.name }}</td>
+                <td>{{ c.version || '-' }}</td>
+                <td><span class="health-dot" [style.background-color]="healthColor(c.health)"></span>{{ c.health }}</td>
+                <td>{{ c.phase || '-' }}</td>
+                <td>{{ c.available_nodes }} / {{ c.nodes }}</td>
+                <td class="connections">
+                  @for (x of c.connections; track x.id) {
+                    <span class="conn">{{ x.name }}</span>
+                  }
+                </td>
+                <td class="actions">
+                  @if (c.cluster_uuid; as uuid) {
+                    <button mat-button (click)="openCluster(uuid)" matTooltip="Already added - open">
+                      <mat-icon>check_circle</mat-icon> Added
+                    </button>
+                  } @else {
+                    <button mat-flat-button color="primary" (click)="addCluster(c)">
+                      <mat-icon>add</mat-icon> Add
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
       </mat-card>
-    } @empty {
-      @if (discovering()) {
-        <mat-spinner diameter="32"></mat-spinner>
-      } @else {
-        <p class="muted">No enabled connections.</p>
-      }
+    } @else if (discovering()) {
+      <mat-spinner diameter="32"></mat-spinner>
+    } @else {
+      <p class="muted">No Elasticsearch resources found.</p>
     }
   }
 }

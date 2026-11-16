@@ -201,7 +201,8 @@ The home page when opening the app and authenticated, contains cards with the ad
 Admins only (sidebar "Kubernetes"). The connections table lists the Kubernetes connections with their status; admins add, edit,
 test and delete them: API server URL + ServiceAccount token (+ cluster CA), or an uploaded kubeconfig with a context picker.
 The in-cluster connection has an on/off switch; the kubeconfig file from the configuration is shown read-only.
-Below, the ECK `Elasticsearch` resources found through each connection (namespace, name, version, health, phase, nodes).
+Below, the ECK `Elasticsearch` resources found (namespace, name, version, health, phase, nodes). Each resource is listed once,
+recognised by its Kubernetes uid, with all the connections that reach it; when there are several, the add form asks which one to use.
 Add opens the cluster form prefilled with the service URL and the ECK CA; authentication defaults to the read-only API key
 (created on Add), or credentials can be entered as for any cluster. Clusters already added are marked "Added" and open on click.
 

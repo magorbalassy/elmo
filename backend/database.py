@@ -104,6 +104,10 @@ MIGRATIONS = [
     ALTER TABLE clusters ADD COLUMN k8s_connection TEXT;
     UPDATE clusters SET k8s_connection = 'env' WHERE k8s_name IS NOT NULL;
     """,
+    # 8: uid of the Elasticsearch resource, so a cluster reachable through several connections is recognised as one
+    """
+    ALTER TABLE clusters ADD COLUMN k8s_uid TEXT;
+    """,
 ]
 
 

@@ -120,6 +120,7 @@ def summarize(item: Dict[str, Any]) -> Dict[str, Any]:
     meta, spec, status = item["metadata"], item.get("spec") or {}, item.get("status") or {}
     node_sets = [{"name": n.get("name"), "count": n.get("count", 0)} for n in spec.get("nodeSets") or []]
     return {
+        "uid": meta.get("uid"),  # unique per resource: the same cluster seen through several connections
         "namespace": meta["namespace"],
         "name": meta["name"],
         "version": status.get("version") or spec.get("version"),

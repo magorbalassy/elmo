@@ -13,6 +13,18 @@
           <mat-icon>cloud</mat-icon>
           Elasticsearch resource <strong>{{ k8s.namespace }}/{{ k8s.name }}</strong> (ECK)
         </div>
+        @if (k8sConnections.length > 1) {
+          <mat-form-field appearance="outline">
+            <mat-label>Kubernetes connection</mat-label>
+            <mat-select [(ngModel)]="k8sConnection">
+              @for (c of k8sConnections; track c.id) {
+                <mat-option [value]="c.id">{{ c.name }}</mat-option>
+              }
+            </mat-select>
+            <mat-icon matPrefix>cloud</mat-icon>
+            <mat-hint>Used to read the CA and, for the read-only API key, the elastic user secret</mat-hint>
+          </mat-form-field>
+        }
       }
       <mat-form-field appearance="outline">
         <mat-label>Cluster Name</mat-label>

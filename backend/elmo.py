@@ -191,6 +191,7 @@ def build_config(req: ClusterRequest, existing: Optional[ClusterConfig] = None) 
         k8s_connection=existing.k8s_connection if existing else None,
         k8s_namespace=existing.k8s_namespace if existing else None,
         k8s_name=existing.k8s_name if existing else None,
+        k8s_uid=existing.k8s_uid if existing else None,
         cluster_uuid=existing.cluster_uuid if existing else None,
         name=_clean(req.name),
         url=url,
@@ -617,9 +618,19 @@ def build_connection(req: K8sConnectionRequest, existing: Optional[K8sConnection
                                kubeconfig=kubeconfig, context=context)
 
 
-def k8s_added() -> Dict[Tuple[str, str, str], str]:
-    """(connection, namespace, name) -> cluster_uuid of the clusters added from the discovery."""
-    return {(c.k8s_connection, c.k8s_namespace, c.k8s_name): c.cluster_uuid for c in cluster_store.list() if c.k8s_name}
+def k8s_added() -> Dict[Any, str]:
+    """Resource uid (or, for clusters added before uids were stored, (connection, namespace, name)) -> cluster_uuid
+    of the clusters added from the discovery."""
+    added: Dict[Any, str] = {}
+    for c in cluster_store.list():
+        if c.k8s_name:
+            added[c.k8s_uid or (c.k8s_connection, c.k8s_namespace, c.k8s_name)] = c.cluster_uuid
+    return added
+
+
+def added_uuid(added: Dict[Any, str], uid: Optional[str], refs: List[Tuple[str, str, str]]) -> Optional[str]:
+    """cluster_uuid when the resource is already added (by uid, else by one of its (connection, namespace, name))."""
+    return added.get(uid) or next((added[r] for r in refs if r in added), None)
 
 
 @api_router.get("/k8s/connections", response_model=StandardResponse)
@@ -725,13 +736,22 @@ async def discover(connection: K8sConnectionConfig) -> Optional[dict]:
 
 @api_router.get("/k8s/elasticsearch", response_model=StandardResponse)
 async def k8s_list(current_user: User = Depends(require_admin)):
-    """ECK Elasticsearch resources of all namespaces, per connection; cluster_uuid is set for the ones already added."""
-    groups = await asyncio.gather(*(discover(c) for c in k8s_connections() if not c.disabled))
-    added = k8s_added()
-    for group in filter(None, groups):
+    """ECK Elasticsearch resources of all namespaces, each resource once (by uid) with the connections that reach it;
+    cluster_uuid is set for the ones already added. connections: status of each connection (found count or error)."""
+    groups = [g for g in await asyncio.gather(*(discover(c) for c in k8s_connections() if not c.disabled)) if g]
+    merged: Dict[Any, dict] = {}
+    for group in groups:
         for c in group["clusters"]:
-            c["cluster_uuid"] = added.get((group["id"], c["namespace"], c["name"]))
-    return StandardResponse(success=True, data={"connections": [g for g in groups if g]})
+            key = c["uid"] or (group["id"], c["namespace"], c["name"])
+            entry = merged.setdefault(key, {**c, "connections": []})
+            entry["connections"].append({"id": group["id"], "name": group["name"]})
+    added = k8s_added()
+    for c in merged.values():
+        c["cluster_uuid"] = added_uuid(added, c["uid"], [(x["id"], c["namespace"], c["name"]) for x in c["connections"]])
+    return StandardResponse(success=True, data={
+        "connections": [{"id": g["id"], "name": g["name"], "found": len(g["clusters"]), "error": g["error"]} for g in groups],
+        "clusters": sorted(merged.values(), key=lambda c: (c["namespace"], c["name"])),
+    })
 
 
 @api_router.get("/k8s/{connection_id}/elasticsearch/{namespace}/{name}", response_model=StandardResponse)
@@ -746,11 +766,14 @@ async def k8s_get(connection_id: str, namespace: str, name: str, current_user: U
 async def k8s_config(connection_id: str, namespace: str, name: str, req: K8sClusterRequest) -> ClusterConfig:
     """Config from the add form. eck_api_key: the `elastic` user from the ECK secret (only to create the key)."""
     discovery = k8s_connection(connection_id)
+    uid = (await discovery.get_cluster(namespace, name)).get("uid")
+    if added_uuid(k8s_added(), uid, [(connection_id, namespace, name)]):
+        raise ValueError(f"{namespace}/{name} is already added")
     if req.auth_type == "eck_api_key":
         password = await discovery.elastic_password(namespace, name)
         req = req.model_copy(update={"auth_type": "basic", "username": "elastic", "password": password, "api_key": None})
     config = build_config(req)
-    config.k8s_connection, config.k8s_namespace, config.k8s_name = connection_id, namespace, name
+    config.k8s_connection, config.k8s_namespace, config.k8s_name, config.k8s_uid = connection_id, namespace, name, uid
     return config
 
 
@@ -777,8 +800,6 @@ async def k8s_add(connection_id: str, namespace: str, name: str, req: K8sCluster
                   current_user: User = Depends(require_admin)):
     """Add a discovered cluster. eck_api_key: create a read-only API key with the `elastic` user and store
     only the key (it is invalidated again when the cluster cannot be added with it)."""
-    if (connection_id, namespace, name) in k8s_added():
-        return StandardResponse(success=False, error=f"{namespace}/{name} is already added")
     try:
         config = await k8s_config(connection_id, namespace, name, req)
         if req.auth_type == "eck_api_key":

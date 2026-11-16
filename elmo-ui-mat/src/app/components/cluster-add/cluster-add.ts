@@ -17,6 +17,7 @@ import { BackendService, ClusterAuthType, ClusterRequest, ClusterSettings, K8sCl
 export interface ClusterFormData {
   cluster_uuid?: string;
   k8s?: K8sClusterRef;
+  k8sConnections?: { id: string; name: string }[];  // all connections that reach the resource (picker when > 1)
 }
 
 type PemField = 'ca_cert' | 'client_cert' | 'client_key';
@@ -50,6 +51,8 @@ export class ClusterAddComponent {
   readonly uuid = this.data?.cluster_uuid;
   readonly isEdit = !!this.uuid;
   readonly k8s = this.data?.k8s;
+  readonly k8sConnections = this.data?.k8sConnections || [];
+  k8sConnection = this.k8s?.connection || '';  // connection used to read the CA / elastic secret
 
   name = '';
   url = '';
@@ -182,7 +185,7 @@ export class ClusterAddComponent {
     this.error.set('');
     this.testResult.set('');
     const call = this.k8s
-      ? this.backend.testK8sCluster(this.k8s, this.request())
+      ? this.backend.testK8sCluster({ ...this.k8s, connection: this.k8sConnection }, this.request())
       : this.backend.testCluster({ ...this.request(), cluster_uuid: this.uuid });
     call.subscribe({
       next: (res) => {
@@ -212,7 +215,7 @@ export class ClusterAddComponent {
     const call = this.uuid
       ? this.backend.updateCluster(this.uuid, this.request())
       : this.k8s
-        ? this.backend.addK8sCluster(this.k8s, this.request())
+        ? this.backend.addK8sCluster({ ...this.k8s, connection: this.k8sConnection }, this.request())
         : this.backend.addCluster(this.request());
 
     call.subscribe({

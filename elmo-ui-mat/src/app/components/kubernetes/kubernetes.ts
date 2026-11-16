@@ -8,7 +8,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { BackendService, K8sCluster, K8sConnection, K8sDiscoveryGroup } from '../../services/backend';
+import { BackendService, K8sCluster, K8sConnection, K8sConnectionStatus } from '../../services/backend';
 import { ClusterService } from '../../services/cluster';
 import { ClusterAddComponent, ClusterFormData } from '../cluster-add/cluster-add';
 import { ConfirmDialogComponent } from '../confirm-dialog/confirm-dialog';
@@ -39,13 +39,15 @@ export class KubernetesComponent implements OnInit {
   private dialog = inject(MatDialog);
 
   connections = signal<K8sConnection[]>([]);
-  groups = signal<K8sDiscoveryGroup[]>([]);
+  statuses = signal<K8sConnectionStatus[]>([]);
+  clusters = signal<K8sCluster[]>([]);
   loading = signal(true);
   discovering = signal(false);
   error = signal('');
 
   // Discovery result per connection id (status column)
-  groupById = computed(() => new Map(this.groups().map(g => [g.id, g])));
+  statusById = computed(() => new Map(this.statuses().map(s => [s.id, s])));
+  failed = computed(() => this.statuses().filter(s => s.error));
 
   readonly kindLabels: Record<string, string> = {
     token: 'Token', kubeconfig: 'Kubeconfig', env: 'Kubeconfig file (env)', in_cluster: 'In-cluster'
@@ -78,7 +80,8 @@ export class KubernetesComponent implements OnInit {
     this.backend.getK8sClusters().subscribe({
       next: (res) => {
         this.discovering.set(false);
-        this.groups.set(res.success ? res.data.connections : []);
+        this.statuses.set(res.success ? res.data.connections : []);
+        this.clusters.set(res.success ? res.data.clusters : []);
       },
       error: () => this.discovering.set(false)
     });
@@ -115,8 +118,13 @@ export class KubernetesComponent implements OnInit {
     this.backend.setK8sInCluster(enabled).subscribe(() => this.load());
   }
 
-  addCluster(group: K8sDiscoveryGroup, c: K8sCluster): void {
-    const data: ClusterFormData = { k8s: { connection: group.id, namespace: c.namespace, name: c.name } };
+  // Several connections reach the resource: the dialog lets the admin pick one (first by default)
+  addCluster(c: K8sCluster): void {
+    const connections = c.connections || [];
+    const data: ClusterFormData = {
+      k8s: { connection: connections[0]?.id, namespace: c.namespace, name: c.name },
+      k8sConnections: connections
+    };
     this.dialog.open(ClusterAddComponent, { width: '600px', maxHeight: '90vh', data })
       .afterClosed().subscribe(added => {
         if (added) {

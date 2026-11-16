@@ -26,6 +26,7 @@ def _row_to_config(row) -> ClusterConfig:
         k8s_connection=row["k8s_connection"],
         k8s_namespace=row["k8s_namespace"],
         k8s_name=row["k8s_name"],
+        k8s_uid=row["k8s_uid"],
     )
 
 
@@ -64,11 +65,12 @@ class ClusterStore:
         with connect() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO clusters (cluster_uuid, name, url, username, password, api_key, verify_certs, "
-                "ca_cert, client_cert, client_key, k8s_connection, k8s_namespace, k8s_name) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "ca_cert, client_cert, client_key, k8s_connection, k8s_namespace, k8s_name, k8s_uid) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (config.cluster_uuid, config.name, config.url, config.username, encrypt(config.password),
                  encrypt(config.api_key), int(config.verify_certs), config.ca_cert, config.client_cert,
-                 encrypt(config.client_key), config.k8s_connection, config.k8s_namespace, config.k8s_name),
+                 encrypt(config.client_key), config.k8s_connection, config.k8s_namespace, config.k8s_name,
+                 config.k8s_uid),
             )
 
     def delete(self, cluster_uuid: str) -> bool:

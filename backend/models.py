@@ -19,6 +19,7 @@ class ClusterConfig(BaseModel):
     k8s_connection: Optional[str] = None  # added from the Kubernetes (ECK) discovery: connection id,
     k8s_namespace: Optional[str] = None   # namespace and name of the Elasticsearch resource
     k8s_name: Optional[str] = None
+    k8s_uid: Optional[str] = None         # uid of the Elasticsearch resource (same resource through any connection)
 
 class ClusterRequest(BaseModel):
     """Add / edit / test a cluster from the UI.
