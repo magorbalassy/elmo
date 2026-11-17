@@ -12,6 +12,8 @@ cluster_configs.json
 sessions.json
 elmo.db
 elmo.db-*
+# local dev data (database, logs, start script)
+.dev/
 
 # Distribution / packaging
 .Python
