@@ -68,8 +68,8 @@ The same zip can be built locally with `dev/package.sh <version>` after `npm run
 
 ### Docker image
 
-The "Build and Push Docker Image" workflow (`.github/workflows/docker-publish.yml`, started by hand) builds the image, pushes it to Docker Hub as `latest` and `sha-<commit>`,
-and updates the Docker Hub page from [DOCKERHUB.md](DOCKERHUB.md) (how to run it, volumes, environment variables). The `DOCKER_TOKEN` secret needs the Read, Write, Delete scope for the page update.
+The "Build and Push Docker Image" workflow (`.github/workflows/docker-publish.yml`) runs on a version tag and pushes the image to Docker Hub as `0.2.9`, `0.2` and `latest`;
+started by hand on main it pushes `edge`. It also updates the Docker Hub page from [DOCKERHUB.md](DOCKERHUB.md) (how to run it, volumes, environment variables). The `DOCKER_TOKEN` secret needs the Read, Write, Delete scope for the page update.
 
 ### Elastic cluster class
 

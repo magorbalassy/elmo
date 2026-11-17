@@ -100,5 +100,7 @@ when the pod's service account has these rights.
 
 ## Tags
 
-- `latest`: the newest build of the main branch
-- `sha-<commit>`: a fixed build of one commit
+- `latest`: the newest release
+- `0.2.9`: a fixed release
+- `0.2`: the newest `0.2.x` release
+- `edge`: the newest build of the main branch, not released yet
