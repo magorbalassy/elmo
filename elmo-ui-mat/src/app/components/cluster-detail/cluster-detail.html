@@ -50,11 +50,11 @@
         <span class="dot" [style.background-color]="getHealthColor(h.status)"></span>
         <span class="value capitalize">{{ h.status }}</span>
       </div>
-      <div class="health-item" matTooltip="Nodes: total (data)">
+      <a class="health-item node-link" [routerLink]="['/clusters', uuid(), 'nodes']" matTooltip="Nodes: total (data) - open the Nodes page">
         <mat-icon>dns</mat-icon>
         <span class="value">{{ h.number_of_nodes }}</span>
         <span class="muted">({{ h.number_of_data_nodes }})</span>
-      </div>
+      </a>
       <div class="health-item" matTooltip="Shards: primary / total active">
         <mat-icon>storage</mat-icon>
         <span class="value">{{ h.active_primary_shards }} / {{ h.active_shards }}</span>
@@ -102,7 +102,7 @@
     <app-advisor-card [uuid]="uuid()" [tick]="lastUpdated()" [nodes]="nodes()" />
 
     <!-- Detailed health (collapsible) -->
-    <mat-expansion-panel class="details-panel">
+    <mat-expansion-panel class="details-panel" expanded>
       <mat-expansion-panel-header>
         <mat-panel-title>Health details</mat-panel-title>
       </mat-expansion-panel-header>
@@ -164,64 +164,6 @@
         </mat-card>
       </div>
     </mat-expansion-panel>
-  }
-
-  <!-- Nodes -->
-  <div class="nodes-toolbar compact-fields">
-    <h3>Nodes <span class="muted">({{ filteredNodes().length }} / {{ nodes().length }})</span></h3>
-
-    <mat-form-field appearance="outline" class="search" subscriptSizing="dynamic">
-      <mat-icon matPrefix>search</mat-icon>
-      <input matInput placeholder="Name or IP" [ngModel]="search()" (ngModelChange)="search.set($event)" />
-      @if (search()) {
-        <button matSuffix mat-icon-button (click)="search.set('')"><mat-icon>close</mat-icon></button>
-      }
-    </mat-form-field>
-
-    <div class="group-filter">
-      @for (g of groups(); track g.id) {
-        <button class="group-chip" [class.selected]="groupFilter().includes(g.id)"
-                [style.background-color]="g.color" [style.border-color]="g.border"
-                (click)="toggleGroup(g.id)">
-          {{ g.label }} <span class="count">{{ g.count }}</span>
-        </button>
-      }
-      @if (groupFilter().length) {
-        <button mat-button (click)="groupFilter.set([])">Clear</button>
-      }
-    </div>
-
-    <mat-button-toggle-group class="view-toggle" [value]="viewMode()" (change)="viewMode.set($event.value)" hideSingleSelectionIndicator>
-      <mat-button-toggle value="tiered" matTooltip="Section per tier"><mat-icon>view_agenda</mat-icon></mat-button-toggle>
-      <mat-button-toggle value="all" matTooltip="All nodes in one grid"><mat-icon>apps</mat-icon></mat-button-toggle>
-      <mat-button-toggle value="table" matTooltip="Table (sortable)"><mat-icon>table_rows</mat-icon></mat-button-toggle>
-    </mat-button-toggle-group>
-  </div>
-
-  @if (filteredNodes().length === 0) {
-    <p class="muted">No nodes match the filter.</p>
-  } @else if (viewMode() === 'table') {
-    <app-node-table [nodes]="filteredNodes()" (nodeClicked)="openNode($event)" />
-  } @else if (viewMode() === 'tiered') {
-    @for (section of sections(); track section.id) {
-      <div class="tier-section">
-        <div class="tier-title">
-          <span class="tier-swatch" [style.background-color]="section.color" [style.border-color]="section.border"></span>
-          {{ section.label }} <span class="muted">({{ section.nodes.length }})</span>
-        </div>
-        <div class="nodes-grid">
-          @for (node of section.nodes; track node.id) {
-            <app-node-tile class="clickable" [node]="node" (click)="openNode(node)" />
-          }
-        </div>
-      </div>
-    }
-  } @else {
-    <div class="nodes-grid">
-      @for (node of filteredNodes(); track node.id) {
-        <app-node-tile class="clickable" [node]="node" (click)="openNode(node)" />
-      }
-    </div>
   }
 }
 

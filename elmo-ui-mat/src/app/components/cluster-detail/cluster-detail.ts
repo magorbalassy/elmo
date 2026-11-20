@@ -1,30 +1,23 @@
-import { Component, computed, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { BackendService, StandardResponse } from '../../services/backend';
-import { NodeDrawerService } from '../../services/node-drawer';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
-import { NodeTileComponent } from '../node-tile/node-tile';
-import { NodeTableComponent } from '../node-table/node-table';
 import { PollingPanelComponent } from '../polling-panel/polling-panel';
 import { AdvisorCardComponent } from '../advisor-card/advisor-card';
-import { ClusterPolling, formatBytes, loadSetting, saveSetting } from '../../shared/poller';
-import { ClusterTotals, NODE_GROUPS, NodeGroup, NodeSummary, formatRate } from '../../shared/nodes';
+import { ClusterPolling, formatBytes } from '../../shared/poller';
+import { ClusterTotals, NodeSummary, formatRate } from '../../shared/nodes';
 
 interface NodesSummary {
   cluster_name: string;
@@ -36,21 +29,16 @@ interface NodesSummary {
   flags: { swap_on: string[]; compressed_oops_off: string[]; compressed_oops_unknown: string[] };
 }
 
-type ViewMode = 'tiered' | 'all' | 'table';
-
 @Component({
   selector: 'app-cluster-detail',
   standalone: true,
   imports: [
     CommonModule,
-    FormsModule,
+    RouterLink,
     MatCardModule,
     MatChipsModule,
     MatIconModule,
     MatButtonModule,
-    MatButtonToggleModule,
-    MatFormFieldModule,
-    MatInputModule,
     MatExpansionModule,
     MatTooltipModule,
     MatProgressBarModule,
@@ -58,9 +46,7 @@ type ViewMode = 'tiered' | 'all' | 'table';
     MatSlideToggleModule,
     RefreshControlComponent,
     PollingPanelComponent,
-    AdvisorCardComponent,
-    NodeTileComponent,
-    NodeTableComponent
+    AdvisorCardComponent
   ],
   templateUrl: './cluster-detail.html',
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -69,7 +55,6 @@ type ViewMode = 'tiered' | 'all' | 'table';
 export class ClusterDetailComponent {
   private backend = inject(BackendService);
   private route = inject(ActivatedRoute);
-  private drawer = inject(NodeDrawerService);
   // Reading of the node stats collected in the background
   polling = new ClusterPolling();
   uuid = signal('');
@@ -77,13 +62,6 @@ export class ClusterDetailComponent {
   // Background polling of the whole cluster (null = not loaded yet), the per data type panel
   pollingAll = signal<boolean | null>(null);
   pollingOpen = signal(false);
-
-  // Per-browser settings
-  viewMode = signal<ViewMode>(loadSetting('nodes.view', 'tiered'));
-
-  // Filters
-  search = signal('');
-  groupFilter = signal<NodeGroup[]>([]);
 
   data = signal<NodesSummary | null>(null);
   error = signal('');
@@ -97,28 +75,7 @@ export class ClusterDetailComponent {
   readonly bytes = formatBytes;
   readonly rate = formatRate;
 
-  // Tier / role groups present in the cluster, with node counts (filter chips)
-  groups = computed(() => NODE_GROUPS
-    .map(g => ({ ...g, count: this.nodes().filter(n => n.group === g.id).length }))
-    .filter(g => g.count > 0));
-
-  filteredNodes = computed(() => {
-    const q = this.search().trim().toLowerCase();
-    const groups = this.groupFilter();
-    return this.nodes().filter(n =>
-      (!groups.length || groups.includes(n.group)) &&
-      (!q || n.name.toLowerCase().includes(q) || (n.ip ?? '').includes(q))
-    );
-  });
-
-  // Tiered view: one section per tier / role group
-  sections = computed(() => this.groups()
-    .map(g => ({ ...g, nodes: this.filteredNodes().filter(n => n.group === g.id) }))
-    .filter(s => s.nodes.length > 0));
-
   constructor() {
-    effect(() => saveSetting('nodes.view', this.viewMode()));
-
     // Per cluster: poll; a request still running skips the next tick (slow cluster), a new cluster cancels it
     this.route.paramMap.pipe(
       map(p => p.get('uuid') || ''),
@@ -129,7 +86,6 @@ export class ClusterDetailComponent {
         this.data.set(null);
         this.error.set('');
         this.lastUpdated.set(null);
-        this.groupFilter.set([]);
         this.pollingAll.set(null);
         this.backend.getPolling(uuid).subscribe({
           next: res => { if (res.success && uuid === this.uuid()) this.pollingAll.set(res.data.all); },
@@ -173,20 +129,12 @@ export class ClusterDetailComponent {
     });
   }
 
-  openNode(node: NodeSummary): void {
-    this.drawer.open(this.uuid(), node.id, node.name);
-  }
-
   refreshNow(): void {
     this.polling.refreshNow();
   }
 
   pct(value?: number | null): string {
     return value === null || value === undefined ? '-' : `${Math.round(value)}%`;
-  }
-
-  toggleGroup(id: NodeGroup): void {
-    this.groupFilter.update(list => list.includes(id) ? list.filter(g => g !== id) : [...list, id]);
   }
 
   getHealthColor(status: string): string {

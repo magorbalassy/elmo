@@ -44,6 +44,7 @@ export class SidebarComponent {
 
   clusterNav: NavItem[] = [
     { label: 'Health', icon: 'monitor_heart', route: 'health' },
+    { label: 'Nodes', icon: 'dns', route: 'nodes' },
     { label: 'Performance', icon: 'insights', route: 'performance' },
     { label: 'Indexing Pressure', icon: 'speed', route: 'indexing-pressure' },
     { label: 'Ingest', icon: 'input', route: 'ingest' },
