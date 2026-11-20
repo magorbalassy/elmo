@@ -15,6 +15,7 @@ What you can see today (read-only):
 - **Indices, shards and tasks:** indices and data streams with ILM, unassigned shards with the allocation explanation, recoveries, and running tasks.
 - **Snapshots:** SLM policies with their last success / failure, repositories, running and recent snapshots.
 - **Certificates & license:** expiry of the TLS certificates and the license, with advisor warnings.
+- **Ask AI:** send hot threads, advisor findings or shard explanations to an LLM (OpenAI-compatible or Anthropic) and chat about them.
 - **Hot threads:** the busiest threads of the node with the highest CPU, or of any nodes you pick, captured on demand.
 
 How it works:
@@ -209,6 +210,14 @@ Below, the ECK `Elasticsearch` resources found (namespace, name, version, health
 recognised by its Kubernetes uid, with all the connections that reach it; when there are several, the add form asks which one to use.
 Add opens the cluster form prefilled with the service URL and the ECK CA; authentication defaults to the read-only API key
 (created on Add), or credentials can be entered as for any cluster. Clusters already added are marked "Added" and open on click.
+
+### AI page and Ask AI
+
+Admins add LLM endpoints on the AI page (top menu): OpenAI-compatible (`<url>/chat/completions`: OpenAI, Azure OpenAI, Ollama, vLLM, LM Studio, LiteLLM...) or Anthropic (`/v1/messages`), with URL (empty = the provider's default), model, API key (optional, stored encrypted, never returned), max tokens per answer (empty = provider default; Anthropic 4096), "viewers can use it" (admins always can) and TLS verification. "Test" sends a tiny chat; saving does not test. No usage limits.
+
+"Ask AI" buttons (shown when the user has an endpoint): each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, and the shard allocation explanation. A button opens a chat panel on the right with a preset question (editable) and the data sent with it (collapsed, "Data sent"); follow-up questions keep the conversation. The answer streams in, rendered as Markdown. The whole conversation is sent with every question; nothing is stored, closing the panel (X or Esc) ends the chat. The data is cut after 60,000 characters.
+
+Endpoints: `GET/POST /llm/endpoints`, `PUT/DELETE /llm/endpoints/{id}`, `POST /llm/endpoints/test` (admin), `GET /llm/available`, `POST /llm/chat` (`{endpoint_id, messages}`, answer streamed as plain text; an error ends it with `[[elmo-error]]` and the message). The backend adds a short system prompt (Elasticsearch expert, Markdown answers).
 
 ### Cluster health page
 

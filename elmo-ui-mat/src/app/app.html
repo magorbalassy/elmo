@@ -13,4 +13,9 @@
       <app-node-drawer />
     }
   }
+  @defer (when aiChat.request()) {
+    @if (backend.isLoggedIn() && aiChat.request()) {
+      <app-ai-chat />
+    }
+  }
 </div>

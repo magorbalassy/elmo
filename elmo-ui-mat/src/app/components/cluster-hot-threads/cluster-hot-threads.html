@@ -50,6 +50,9 @@
           <mat-panel-description>{{ n.busy ? 'busy threads' : 'no busy threads' }}</mat-panel-description>
         </mat-expansion-panel-header>
         <ng-template matExpansionPanelContent>
+          @if (aiChat.available() && n.busy) {
+            <button mat-stroked-button class="ask-ai" (click)="askAi(n)"><mat-icon>smart_toy</mat-icon> Ask AI</button>
+          }
           <pre class="hot-threads">{{ n.text }}</pre>
         </ng-template>
       </mat-expansion-panel>

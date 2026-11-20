@@ -1,0 +1,93 @@
+<h2 mat-dialog-title>
+  <mat-icon class="title-icon">smart_toy</mat-icon>
+  {{ isEdit ? 'Edit LLM endpoint' : 'Add LLM endpoint' }}
+</h2>
+
+<mat-dialog-content>
+  <div class="form">
+    <mat-form-field appearance="outline">
+      <mat-label>Name</mat-label>
+      <input matInput [(ngModel)]="name" placeholder="e.g. Internal Llama, Claude" />
+      <mat-icon matPrefix>label</mat-icon>
+    </mat-form-field>
+
+    <mat-button-toggle-group [(ngModel)]="provider" class="kind-toggle">
+      <mat-button-toggle value="openai">OpenAI-compatible</mat-button-toggle>
+      <mat-button-toggle value="anthropic">Anthropic</mat-button-toggle>
+    </mat-button-toggle-group>
+
+    <mat-form-field appearance="outline">
+      <mat-label>URL</mat-label>
+      <input matInput [(ngModel)]="baseUrl" [placeholder]="urlPlaceholder()" />
+      <mat-icon matPrefix>link</mat-icon>
+      <mat-hint>
+        @if (provider === 'openai') {
+          Base URL of the chat completions API (…/v1), e.g. http://ollama:11434/v1. Empty: {{ urlPlaceholder() }}
+        } @else {
+          Empty: {{ urlPlaceholder() }}
+        }
+      </mat-hint>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Model</mat-label>
+      <input matInput [(ngModel)]="model" [placeholder]="provider === 'anthropic' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5, llama3.3:70b'" />
+      <mat-icon matPrefix>psychology</mat-icon>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>API key</mat-label>
+      <input matInput type="password" [(ngModel)]="apiKey" autocomplete="off"
+             [placeholder]="stored?.has_key ? 'Stored - leave empty to keep' : ''" />
+      <mat-icon matPrefix>vpn_key</mat-icon>
+      <mat-hint>
+        @if (stored?.has_key) { Leave empty to keep the stored key. }
+        Optional for local servers. Stored encrypted.
+      </mat-hint>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Max tokens per answer</mat-label>
+      <input matInput type="number" min="1" [(ngModel)]="maxTokens" placeholder="Provider default" />
+      <mat-icon matPrefix>data_usage</mat-icon>
+      <mat-hint>Empty: the provider's default (Anthropic: 4096)</mat-hint>
+    </mat-form-field>
+
+    <mat-slide-toggle [(ngModel)]="viewers">Viewers can use it (admins always can)</mat-slide-toggle>
+    <mat-slide-toggle [(ngModel)]="verifyCerts">Verify the TLS certificate</mat-slide-toggle>
+    @if (!verifyCerts) {
+      <div class="warning"><mat-icon>warning</mat-icon> Insecure: any certificate is accepted.</div>
+    }
+
+    <div class="hint-box">
+      <mat-icon>info</mat-icon>
+      <span>Ask AI sends cluster data (hot threads, check results, shard explanations) to this endpoint. Use a local or internal model if the data must not leave your network.</span>
+    </div>
+
+    @if (testResult()) {
+      <div class="success"><mat-icon>check_circle</mat-icon> {{ testResult() }}</div>
+    }
+    @if (error()) {
+      <div class="error">{{ error() }}</div>
+    }
+  </div>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button (click)="test()" [disabled]="loading() || testing() || !canSubmit()">
+    @if (testing()) {
+      <mat-spinner diameter="20"></mat-spinner>
+    } @else {
+      <ng-container><mat-icon>network_check</mat-icon> Test</ng-container>
+    }
+  </button>
+  <span class="spacer"></span>
+  <button mat-stroked-button (click)="cancel()" [disabled]="loading()">Cancel</button>
+  <button mat-flat-button color="primary" (click)="save()" [disabled]="loading() || testing() || !canSubmit()">
+    @if (loading()) {
+      <mat-spinner diameter="20"></mat-spinner>
+    } @else {
+      {{ isEdit ? 'Save' : 'Add' }}
+    }
+  </button>
+</mat-dialog-actions>

@@ -1,0 +1,208 @@
+// Fixed panel on the right, below the toolbar (above the node drawer); the page stays usable
+.panel {
+  position: fixed;
+  top: 64px;
+  right: 0;
+  bottom: 0;
+  z-index: 950;
+  width: min(640px, 100vw);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  box-sizing: border-box;
+  background: var(--mat-sys-surface);
+  border-left: 1px solid var(--mat-sys-outline-variant);
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.25);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+
+  h3 {
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.title-icon {
+  color: var(--mat-sys-primary);
+}
+
+.endpoint-row mat-form-field {
+  width: 100%;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+  font-size: 0.8rem;
+  margin-left: 0.4rem;
+}
+
+.small {
+  font-size: 0.75rem;
+  margin: 0;
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.turn.user {
+  align-self: flex-end;
+  max-width: 90%;
+
+  .bubble {
+    padding: 0.5rem 0.75rem;
+    border-radius: 12px 12px 2px 12px;
+    background: var(--mat-sys-primary-container);
+    color: var(--mat-sys-on-primary-container);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+}
+
+.turn.assistant {
+  position: relative;
+
+  .copy {
+    position: absolute;
+    top: -0.5rem;
+    right: -0.5rem;
+    transform: scale(0.8);
+    opacity: 0.6;
+  }
+}
+
+.context-box {
+  margin-top: 0.3rem;
+}
+
+.context-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-icon {
+    font-size: 1.1rem;
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+}
+
+.context {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 0.3rem 0 0;
+  padding: 0.5rem;
+  font-size: 11px;
+  border-radius: 6px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+}
+
+.thinking {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--mat-sys-on-surface-variant);
+  font-size: 0.875rem;
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+  color: var(--mat-sys-error);
+  font-size: 0.875rem;
+  word-break: break-word;
+}
+
+// Rendered Markdown answer
+.answer {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  word-break: break-word;
+
+  ::ng-deep {
+    p,
+    ul,
+    ol {
+      margin: 0 0 0.6rem;
+    }
+
+    h3,
+    h4,
+    h5,
+    h6 {
+      margin: 0.8rem 0 0.4rem;
+    }
+
+    code {
+      font-family: monospace;
+      font-size: 0.82rem;
+      padding: 0 0.2rem;
+      border-radius: 3px;
+      background: var(--mat-sys-surface-container-high);
+    }
+
+    pre {
+      overflow-x: auto;
+      padding: 0.5rem;
+      border-radius: 6px;
+      background: var(--mat-sys-surface-container-low);
+      border: 1px solid var(--mat-sys-outline-variant);
+
+      code {
+        padding: 0;
+        background: none;
+        font-size: 11px;
+      }
+    }
+
+    a {
+      color: var(--mat-sys-primary);
+    }
+  }
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+
+  mat-form-field {
+    width: 100%;
+  }
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}

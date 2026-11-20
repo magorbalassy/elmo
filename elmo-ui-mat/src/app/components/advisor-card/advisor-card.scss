@@ -168,6 +168,16 @@ mat-icon.small {
   gap: 0.35rem;
 }
 
+.body-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+
+  &:empty {
+    display: none;
+  }
+}
+
 .kv {
   display: flex;
   gap: 0.75rem;

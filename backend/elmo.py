@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, HTTPException, Depends, Header, Query
 from pydantic import BaseModel
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRouter # Add import
@@ -31,8 +31,10 @@ import k8s_discovery
 from k8s_discovery import (API_KEY_NAME, ENV_ID, IN_CLUSTER_ID, K8sDiscovery, api_key_id, create_api_key,
                            invalidate_api_key, is_elmo_api_key)
 from k8s_store import K8sStore
-from models import (ClusterConfig, ClusterRequest, K8sClusterRequest, K8sConnectionConfig, K8sConnectionRequest,
-                    KubeconfigRequest)
+import llm_client
+from llm_store import LlmStore
+from models import (ChatRequest, ClusterConfig, ClusterRequest, K8sClusterRequest, K8sConnectionConfig,
+                    K8sConnectionRequest, KubeconfigRequest, LlmEndpointConfig, LlmEndpointRequest)
 from models import StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
 from database import init_db
 from local_auth import LocalAuth
@@ -71,6 +73,7 @@ ldap_auth = LDAPAuthenticator(LDAP) if LDAP else None
 if ldap_auth:
     logger.info(f"LDAP authentication enabled: {LDAP.url}")
 k8s_store = K8sStore()
+llm_store = LlmStore()
 
 
 # --- Auth Dependencies ---
@@ -718,6 +721,127 @@ async def k8s_in_cluster_set(update: InClusterUpdate, current_user: User = Depen
     """Turn the automatic in-cluster connection on / off."""
     k8s_store.set_in_cluster_disabled(not update.enabled)
     return StandardResponse(success=True)
+
+
+# --- LLM endpoints ("Ask AI") ---
+# Marks an error in a streamed answer (the text before it is the answer so far)
+LLM_ERROR_MARK = "\n[[elmo-error]]"
+DEFAULT_BASE_URLS = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
+
+
+def public_endpoint(e: LlmEndpointConfig) -> dict:
+    """Endpoint for the UI: everything but the API key."""
+    return {**e.model_dump(exclude={"api_key"}), "has_key": bool(e.api_key)}
+
+
+def build_endpoint(req: LlmEndpointRequest, existing: Optional[LlmEndpointConfig] = None) -> LlmEndpointConfig:
+    """Endpoint from a UI request; on edit an empty key keeps the stored one. Raises ValueError."""
+    name, model = _clean(req.name), _clean(req.model)
+    base_url = (_clean(req.base_url) or DEFAULT_BASE_URLS[req.provider]).rstrip("/")
+    if not name:
+        raise ValueError("Name is required")
+    if not model:
+        raise ValueError("Model is required")
+    if not base_url.lower().startswith(("http://", "https://")):
+        raise ValueError("URL must start with http:// or https://")
+    return LlmEndpointConfig(
+        id=existing.id if existing else secrets.token_hex(8), name=name, provider=req.provider, base_url=base_url,
+        model=model, api_key=_clean(req.api_key) or (existing.api_key if existing else None), max_tokens=req.max_tokens,
+        viewers=req.viewers, verify_certs=req.verify_certs)
+
+
+async def test_llm(endpoint: LlmEndpointConfig) -> StandardResponse:
+    try:
+        answer = await llm_client.test_endpoint(endpoint)
+    except Exception as e:
+        return StandardResponse(success=False, error=f"Test failed: {str(e) or type(e).__name__}")
+    return StandardResponse(success=True, message=f"Model answered: {answer or '(empty answer)'}")
+
+
+def can_use(endpoint: LlmEndpointConfig, user: User) -> bool:
+    return endpoint.viewers or "admin" in user.roles
+
+
+@api_router.get("/llm/endpoints", response_model=StandardResponse)
+async def llm_endpoints_list(current_user: User = Depends(require_admin)):
+    return StandardResponse(success=True, data={"endpoints": [public_endpoint(e) for e in llm_store.list()],
+                                                "default_urls": DEFAULT_BASE_URLS})
+
+
+@api_router.post("/llm/endpoints/test", response_model=StandardResponse)
+async def llm_endpoint_test(req: LlmEndpointRequest, current_user: User = Depends(require_admin)):
+    """Test endpoint settings without saving (a tiny chat). With id: the stored key is used."""
+    existing = llm_store.get(req.id) if req.id else None
+    try:
+        endpoint = build_endpoint(req, existing)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    return await test_llm(endpoint)
+
+
+@api_router.post("/llm/endpoints", response_model=StandardResponse)
+async def llm_endpoint_add(req: LlmEndpointRequest, current_user: User = Depends(require_admin)):
+    """Save a new endpoint (not tested: the Test button does that)."""
+    try:
+        endpoint = build_endpoint(req)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    llm_store.save(endpoint)
+    logger.info(f"User {current_user.username} added LLM endpoint {endpoint.name}")
+    return StandardResponse(success=True, message=f"Endpoint {endpoint.name} added", data=public_endpoint(endpoint))
+
+
+@api_router.put("/llm/endpoints/{endpoint_id}", response_model=StandardResponse)
+async def llm_endpoint_update(endpoint_id: str, req: LlmEndpointRequest, current_user: User = Depends(require_admin)):
+    existing = llm_store.get(endpoint_id)
+    if not existing:
+        return StandardResponse(success=False, error="LLM endpoint not found")
+    try:
+        endpoint = build_endpoint(req, existing)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    llm_store.save(endpoint)
+    logger.info(f"User {current_user.username} updated LLM endpoint {endpoint.name}")
+    return StandardResponse(success=True, message=f"Endpoint {endpoint.name} updated", data=public_endpoint(endpoint))
+
+
+@api_router.delete("/llm/endpoints/{endpoint_id}", response_model=StandardResponse)
+async def llm_endpoint_delete(endpoint_id: str, current_user: User = Depends(require_admin)):
+    if not llm_store.delete(endpoint_id):
+        return StandardResponse(success=False, error="LLM endpoint not found")
+    logger.info(f"User {current_user.username} deleted LLM endpoint {endpoint_id}")
+    return StandardResponse(success=True, message="Endpoint removed")
+
+
+@api_router.get("/llm/available", response_model=StandardResponse)
+async def llm_available(current_user: User = Depends(get_current_user)):
+    """Endpoints the user can ask (no keys, no URLs)."""
+    return StandardResponse(success=True, data={"endpoints": [
+        {"id": e.id, "name": e.name, "provider": e.provider, "model": e.model}
+        for e in llm_store.list() if can_use(e, current_user)]})
+
+
+@api_router.post("/llm/chat")
+async def llm_chat(req: ChatRequest, current_user: User = Depends(get_current_user)):
+    """One answer to the conversation, streamed as plain text. An error ends the stream with LLM_ERROR_MARK and the
+    message. Nothing is stored."""
+    endpoint = llm_store.get(req.endpoint_id)
+    if not endpoint or not can_use(endpoint, current_user):
+        raise HTTPException(status_code=404, detail="LLM endpoint not found")
+    messages = [m.model_dump() for m in req.messages]
+    logger.info(f"User {current_user.username} asked LLM endpoint {endpoint.name} "
+                f"({len(messages)} message(s), {sum(len(m['content']) for m in messages)} characters)")
+
+    async def answer():
+        try:
+            async for text in llm_client.stream_chat(endpoint, messages):
+                yield text
+        except Exception as e:
+            logger.warning(f"LLM endpoint {endpoint.name} failed: {e}")
+            yield f"{LLM_ERROR_MARK}{str(e) or type(e).__name__}"
+
+    return StreamingResponse(answer(), media_type="text/plain; charset=utf-8",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 async def discover(connection: K8sConnectionConfig) -> Optional[dict]:

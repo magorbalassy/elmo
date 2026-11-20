@@ -7,6 +7,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { UNASSIGNED_REASONS } from '../../shared/shards';
+import { AiChatService, contextBlock } from '../../services/ai-chat';
 
 // Shard copy to explain; node = the node holding an assigned copy
 export interface ExplainTarget {
@@ -61,6 +62,7 @@ const NODES_SHOWN = 12;
 })
 export class ShardExplainComponent {
   private backend = inject(BackendService);
+  aiChat = inject(AiChatService);
 
   uuid = input.required<string>();
   target = input.required<ExplainTarget>();
@@ -88,7 +90,38 @@ export class ShardExplainComponent {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    this.closed.emit();
+    // the AI chat on top closes first
+    if (!this.aiChat.request()) this.closed.emit();
+  }
+
+  // The prepared summary (not the raw answer: very long with many nodes)
+  askAi(): void {
+    const d = this.data();
+    if (!d) return;
+    const lines = [`Shard: ${d.index} [${d.shard}] ${d.primary ? 'primary' : 'replica'}`, `State: ${d.current_state}`];
+    if (d.current_node) lines.push(`Node: ${d.current_node}`);
+    for (const e of d.unassigned_info ? this.infoEntries(d.unassigned_info) : []) lines.push(`Unassigned ${e.key}: ${e.value}`);
+    if (d.can_allocate) lines.push(`Can allocate: ${d.can_allocate}${d.allocate_explanation ? ' - ' + d.allocate_explanation : ''}`);
+    if (d.can_remain_on_current_node) {
+      lines.push(`Can remain on current node: ${d.can_remain_on_current_node}`);
+      for (const r of d.can_remain_reasons) lines.push(`  ${r.decider} (${r.decision}): ${r.explanation}`);
+    }
+    if (d.can_rebalance_cluster) {
+      lines.push(`Rebalance: cluster ${d.can_rebalance_cluster}, to other node ${d.can_rebalance_to_other_node ?? '-'}`
+        + (d.rebalance_explanation ? ' - ' + d.rebalance_explanation : ''));
+    }
+    for (const g of d.node_groups) {
+      const names = g.nodes.slice(0, 20).join(', ') + (g.nodes.length > 20 ? `, ... (${g.nodes.length} nodes)` : '');
+      lines.push(`Decision ${g.decision} on ${g.nodes.length} node(s): ${names}`);
+      for (const r of g.reasons) {
+        for (const e of r.explanations) lines.push(`  ${r.decider} (${r.decision}): ${e.text}`);
+      }
+    }
+    this.aiChat.open({
+      title: `Shard: ${d.index} [${d.shard}]`,
+      question: 'Why is this shard copy where it is (or unassigned), and how do I fix it?',
+      context: contextBlock('Elasticsearch allocation explain (summarized by Elmo)', lines.join('\n')),
+    });
   }
 
   refresh(): void {

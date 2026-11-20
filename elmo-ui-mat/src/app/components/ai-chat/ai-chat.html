@@ -1,0 +1,82 @@
+@if (chat.request(); as req) {
+ <div class="panel">
+  <div class="header">
+    <div class="title">
+      <mat-icon class="title-icon">smart_toy</mat-icon>
+      <h3 [matTooltip]="req.title">{{ req.title }}</h3>
+    </div>
+    <button mat-icon-button (click)="close()" matTooltip="Close (Esc) - the chat is not saved"><mat-icon>close</mat-icon></button>
+  </div>
+
+  <div class="endpoint-row compact-fields">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Model</mat-label>
+      <mat-select [value]="endpointId()" (valueChange)="endpointId.set($event)" [disabled]="streaming()">
+        @for (e of chat.endpoints(); track e.id) {
+          <mat-option [value]="e.id">{{ e.name }} <span class="muted">{{ e.model }}</span></mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  </div>
+
+  <div class="scroller" #scroller>
+    @if (!turns().length) {
+      <div class="context-box">
+        <button class="context-toggle" (click)="showContext.set(!showContext())">
+          <mat-icon>{{ showContext() ? 'expand_less' : 'expand_more' }}</mat-icon>
+          Data sent with the question ({{ req.context.length | number }} characters)
+        </button>
+        @if (showContext()) { <pre class="context">{{ req.context }}</pre> }
+      </div>
+    }
+    @for (t of turns(); track $index) {
+      @if (t.role === 'user') {
+        <div class="turn user">
+          <div class="bubble">{{ t.text }}</div>
+          @if (t.context) {
+            <div class="context-box">
+              <button class="context-toggle" (click)="showContext.set(!showContext())">
+                <mat-icon>{{ showContext() ? 'expand_less' : 'expand_more' }}</mat-icon>
+                Data sent ({{ t.context.length | number }} characters)
+              </button>
+              @if (showContext()) { <pre class="context">{{ t.context }}</pre> }
+            </div>
+          }
+        </div>
+      } @else {
+        <div class="turn assistant">
+          @if (t.text) {
+            <div class="answer" [innerHTML]="t.html"></div>
+            @if (!streaming() || !$last) {
+              <button mat-icon-button class="copy" (click)="copy(t)" matTooltip="Copy the answer (Markdown)"><mat-icon>content_copy</mat-icon></button>
+            }
+          } @else if (streaming() && $last) {
+            <div class="thinking"><mat-spinner diameter="18"></mat-spinner> Waiting for the model...</div>
+          }
+          @if (t.error) {
+            <div class="error"><mat-icon>error</mat-icon> {{ t.error }}</div>
+          }
+        </div>
+      }
+    }
+  </div>
+
+  <div class="composer">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>{{ turns().length ? 'Follow-up question' : 'Question' }}</mat-label>
+      <textarea matInput rows="3" [ngModel]="draft()" (ngModelChange)="draft.set($event)" (keydown)="onKey($event)"
+                [disabled]="streaming()"></textarea>
+    </mat-form-field>
+    <div class="composer-actions">
+      <span class="muted small">AI answers can be wrong. Ctrl+Enter sends.</span>
+      @if (streaming()) {
+        <button mat-stroked-button (click)="stop()"><mat-icon>stop</mat-icon> Stop</button>
+      } @else {
+        <button mat-flat-button (click)="send()" [disabled]="!draft().trim() || !endpointId()">
+          <mat-icon>send</mat-icon> Send
+        </button>
+      }
+    </div>
+  </div>
+ </div>
+}

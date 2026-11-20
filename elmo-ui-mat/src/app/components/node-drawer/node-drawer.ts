@@ -16,6 +16,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { NodeDrawerService } from '../../services/node-drawer';
+import { AiChatService, contextBlock } from '../../services/ai-chat';
 import { ThemeService } from '../../services/theme';
 import { LineChartComponent } from '../line-chart/line-chart';
 import { formatDuration } from '../cluster-tasks/cluster-tasks';
@@ -97,6 +98,7 @@ export class NodeDrawerComponent {
   private router = inject(Router);
   private themeService = inject(ThemeService);
   readonly drawer = inject(NodeDrawerService);
+  readonly aiChat = inject(AiChatService);
 
   readonly tabs = TABS;
   readonly chartGroups = CHART_GROUPS;
@@ -328,7 +330,8 @@ export class NodeDrawerComponent {
 
   // Esc closes the drawer first; a panel under it (e.g. pipeline detail) skips the handled event
   onEscape(e: Event): void {
-    if (!this.drawer.node()) return;
+    // the AI chat on top closes first
+    if (!this.drawer.node() || this.aiChat.request()) return;
     e.preventDefault();
     this.drawer.close();
   }
@@ -355,6 +358,18 @@ export class NodeDrawerComponent {
       if (this.node()?.id !== n.id) return;
       if (res.success && res.data) this.hotThreads.set({ text: res.data.text, at: new Date(res.data.collected_at * 1000) });
       else this.hotThreadsError.set(res.error || 'Failed to capture hot threads');
+    });
+  }
+
+  askAiHotThreads(): void {
+    const n = this.node(), h = this.hotThreads();
+    if (!n || !h) return;
+    const s = this.summary();
+    const info = s ? `Node ${n.name}: roles ${s.roles.join(', ') || '-'}, CPU ${this.pct(s.cpu_percent)}` : `Node ${n.name}`;
+    this.aiChat.open({
+      title: `Hot threads: ${n.name}`,
+      question: 'What are these threads doing? Is anything here a problem, and what should I check?',
+      context: `${info}\n\n` + contextBlock('Elasticsearch hot threads (busiest threads, sampled over 500 ms)', h.text),
     });
   }
 

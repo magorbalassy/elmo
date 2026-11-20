@@ -10,6 +10,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatExpansionModule } from '@angular/material/expansion';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { BackendService, StandardResponse } from '../../services/backend';
+import { AiChatService, contextBlock } from '../../services/ai-chat';
 import { loadSetting, saveSetting } from '../../shared/poller';
 import { NodeSummary } from '../../shared/nodes';
 
@@ -37,6 +38,7 @@ const ALL = '_all';
 export class ClusterHotThreadsComponent {
   private backend = inject(BackendService);
   private route = inject(ActivatedRoute);
+  aiChat = inject(AiChatService);
   readonly threadsOptions = THREADS_OPTIONS;
   readonly all = ALL;
 
@@ -120,6 +122,16 @@ export class ClusterHotThreadsComponent {
       if (uuid !== this.uuid()) return;
       if (res.success && res.data) this.result.set({ nodes: res.data.nodes, at: new Date(res.data.collected_at * 1000) });
       else this.error.set(res.error || 'Failed to capture hot threads');
+    });
+  }
+
+  askAi(n: NodeHotThreads): void {
+    const node = this.nodes().find(x => x.id === n.id);
+    const info = node ? `Node ${n.name}: roles ${node.roles?.join(', ') || '-'}, CPU ${this.pct(node.cpu_percent)}` : `Node ${n.name}`;
+    this.aiChat.open({
+      title: `Hot threads: ${n.name}`,
+      question: 'What are these threads doing? Is anything here a problem, and what should I check?',
+      context: `${info}\n\n` + contextBlock('Elasticsearch hot threads (busiest threads, sampled over 500 ms)', n.text),
     });
   }
 

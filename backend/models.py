@@ -71,6 +71,42 @@ class K8sClusterRequest(ClusterRequest):
     eck_api_key: Elmo creates a read-only API key with the `elastic` user from the ECK secret and stores only the key."""
     auth_type: Optional[Literal["none", "basic", "api_key", "eck_api_key"]] = "eck_api_key"
 
+# --- LLM (AI) endpoints ---
+class LlmEndpointConfig(BaseModel):
+    """LLM endpoint for "Ask AI" (contains the API key, never returned to the UI).
+    provider: openai (any OpenAI-compatible chat completions API: OpenAI, Azure, Ollama, vLLM, LM Studio, LiteLLM...)
+    or anthropic (Anthropic Messages API)."""
+    id: str
+    name: str
+    provider: Literal["openai", "anthropic"]
+    base_url: str
+    model: str
+    api_key: Optional[str] = None
+    max_tokens: Optional[int] = None   # per answer; None = provider default (Anthropic requires one: 4096)
+    viewers: bool = True               # usable by viewers too (admins always)
+    verify_certs: bool = True
+
+class LlmEndpointRequest(BaseModel):
+    """Add / edit / test an LLM endpoint. On edit, an empty api_key keeps the stored one."""
+    name: str = Field(max_length=200)
+    provider: Literal["openai", "anthropic"]
+    base_url: str = Field(max_length=2000)
+    model: str = Field(max_length=200)
+    api_key: Optional[str] = Field(None, max_length=10000)
+    max_tokens: Optional[int] = Field(None, ge=1, le=200000)
+    viewers: bool = True
+    verify_certs: bool = True
+    id: Optional[str] = None  # test only: existing endpoint whose stored key is used
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=500000)
+
+class ChatRequest(BaseModel):
+    """One turn of an "Ask AI" chat: the whole conversation so far (nothing is stored on the server)."""
+    endpoint_id: str
+    messages: List[ChatMessage] = Field(min_length=1, max_length=100)
+
 # --- User Models ---
 class User(BaseModel):
     username: str

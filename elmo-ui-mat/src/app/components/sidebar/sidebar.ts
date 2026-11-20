@@ -36,10 +36,11 @@ export class SidebarComponent {
 
   private readonly clustersItem: NavItem = { label: 'Clusters', icon: 'dns', route: '/clusters' };
   private readonly kubernetesItem: NavItem = { label: 'Kubernetes', icon: 'cloud', route: '/kubernetes' };
+  private readonly aiItem: NavItem = { label: 'AI', icon: 'smart_toy', route: '/ai' };
 
-  // Kubernetes connections / ECK discovery: admins only
+  // Kubernetes connections / ECK discovery and LLM endpoints: admins only
   get topNav(): NavItem[] {
-    return this.backend.isAdmin() ? [this.clustersItem, this.kubernetesItem] : [this.clustersItem];
+    return this.backend.isAdmin() ? [this.clustersItem, this.kubernetesItem, this.aiItem] : [this.clustersItem];
   }
 
   clusterNav: NavItem[] = [

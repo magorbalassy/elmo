@@ -1,6 +1,6 @@
 import { Injectable, signal, computed } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { Observable, tap, map } from 'rxjs';
+import { HttpClient, HttpDownloadProgressEvent, HttpEventType } from '@angular/common/http';
+import { Observable, filter, tap, map } from 'rxjs';
 
 export interface User {
   username: string;
@@ -185,6 +185,41 @@ export interface TaskFilters {
   hidePersistent: boolean;
 }
 
+// LLM endpoint as returned by GET /api/llm/endpoints (the API key is never returned)
+export interface LlmEndpoint {
+  id: string;
+  name: string;
+  provider: 'openai' | 'anthropic';
+  base_url: string;
+  model: string;
+  max_tokens: number | null;
+  viewers: boolean;
+  verify_certs: boolean;
+  has_key: boolean;
+}
+export interface LlmEndpointRequest {
+  name: string;
+  provider: 'openai' | 'anthropic';
+  base_url: string;
+  model: string;
+  api_key?: string;
+  max_tokens?: number | null;
+  viewers: boolean;
+  verify_certs: boolean;
+  id?: string;   // test only: existing endpoint whose stored key is used
+}
+// Endpoint the user can ask (GET /api/llm/available)
+export interface LlmAvailable {
+  id: string;
+  name: string;
+  provider: string;
+  model: string;
+}
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 // Auth header and 401 handling are done in auth/auth-interceptor.ts
 @Injectable({
   providedIn: 'root'
@@ -285,6 +320,42 @@ export class BackendService {
 
   testCluster(request: ClusterRequest): Observable<StandardResponse> {
     return this.http.post<StandardResponse>(`${this.baseUrl}/clusters/test`, request);
+  }
+
+  // --- LLM endpoints ("Ask AI") ---
+  getLlmEndpoints(): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/llm/endpoints`);
+  }
+
+  addLlmEndpoint(request: LlmEndpointRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/llm/endpoints`, request);
+  }
+
+  updateLlmEndpoint(id: string, request: LlmEndpointRequest): Observable<StandardResponse> {
+    return this.http.put<StandardResponse>(`${this.baseUrl}/llm/endpoints/${encodeURIComponent(id)}`, request);
+  }
+
+  testLlmEndpoint(request: LlmEndpointRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/llm/endpoints/test`, request);
+  }
+
+  deleteLlmEndpoint(id: string): Observable<StandardResponse> {
+    return this.http.delete<StandardResponse>(`${this.baseUrl}/llm/endpoints/${encodeURIComponent(id)}`);
+  }
+
+  // Endpoints the current user can ask
+  getLlmAvailable(): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/llm/available`);
+  }
+
+  // One answer, streamed: emits the whole answer so far each time more text arrives
+  chatStream(endpointId: string, messages: ChatMessage[]): Observable<string> {
+    return this.http.post(`${this.baseUrl}/llm/chat`, { endpoint_id: endpointId, messages }, {
+      observe: 'events', reportProgress: true, responseType: 'text'
+    }).pipe(
+      filter(e => e.type === HttpEventType.DownloadProgress || e.type === HttpEventType.Response),
+      map(e => e.type === HttpEventType.Response ? (e.body ?? '') : ((e as HttpDownloadProgressEvent).partialText ?? ''))
+    );
   }
 
   // --- Kubernetes connections / ECK discovery ---

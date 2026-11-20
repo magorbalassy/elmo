@@ -160,6 +160,9 @@
             <mat-icon>local_fire_department</mat-icon> Capture
           </button>
           @if (hotThreads(); as h) { <span class="hint">Captured {{ h.at | date:'HH:mm:ss' }}</span> }
+          @if (aiChat.available() && hotThreads()?.text) {
+            <button mat-stroked-button (click)="askAiHotThreads()"><mat-icon>smart_toy</mat-icon> Ask AI</button>
+          }
         </div>
         <p class="hint">The busiest threads of the node, sampled over 500 ms. Captured only when you click (not polled).</p>
         @if (hotThreadsError()) { <div class="error-banner"><mat-icon>error</mat-icon> {{ hotThreadsError() }}</div> }

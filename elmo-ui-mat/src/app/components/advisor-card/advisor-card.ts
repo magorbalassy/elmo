@@ -9,6 +9,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { NodeDrawerService } from '../../services/node-drawer';
+import { AiChatService, contextBlock } from '../../services/ai-chat';
 import { NodeSummary } from '../../shared/nodes';
 import { loadSetting, saveSetting } from '../../shared/poller';
 
@@ -81,6 +82,7 @@ interface HealthDetail {
 export class AdvisorCardComponent {
   private backend = inject(BackendService);
   private drawer = inject(NodeDrawerService);
+  aiChat = inject(AiChatService);
 
   uuid = input.required<string>();
   // Read again whenever the page's node data is updated (the checks use it too)
@@ -156,6 +158,24 @@ export class AdvisorCardComponent {
     if (c.status === 'pass') return 'check_circle';
     if (c.status === 'unknown') return 'help';
     return c.severity === 'critical' ? 'error' : c.severity === 'warning' ? 'warning' : 'info';
+  }
+
+  askAi(c: AdvisorCheck): void {
+    const lines = [
+      `Check: ${c.title} (${this.data()?.categories[c.category] ?? c.category})`,
+      `Result: ${c.status === 'unknown' ? 'unknown (data not available)' : `failed, severity ${c.severity}`}`,
+      `Summary: ${c.summary}`,
+    ];
+    if (c.threshold) lines.push(`Threshold: ${c.threshold}`);
+    if (c.nodes.length) lines.push(`Nodes (${c.nodes_total}): ${c.nodes.join(', ')}`);
+    if (c.items.length) lines.push(`Items (${c.items_total}):`, ...c.items.map(i => `- ${i}`));
+    const det = this.detailOf(c);
+    for (const d of det?.diagnosis ?? []) lines.push(`Elasticsearch diagnosis - cause: ${d.cause}; action: ${d.action}`);
+    this.aiChat.open({
+      title: `Advisor: ${c.title}`,
+      question: 'Explain this finding: what does it mean for the cluster, what is the likely cause, and what should I do?',
+      context: contextBlock('Elmo health advisor check', lines.join('\n')),
+    });
   }
 
   detailOf(c: AdvisorCheck): HealthDetail | null {

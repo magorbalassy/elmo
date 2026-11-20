@@ -1,0 +1,90 @@
+# llm_client.py: requests per provider, streamed event parsing, errors (a local fake server, no real LLM)
+import asyncio
+import json
+
+import pytest
+from aiohttp import web
+
+import llm_client
+from models import LlmEndpointConfig
+
+
+def endpoint(provider, url="http://llm", **kw):
+    return LlmEndpointConfig(id="e1", name="e", provider=provider, base_url=url, model="m", api_key="k", **kw)
+
+
+def test_requests():
+    r = llm_client._request(endpoint("openai", "http://llm/v1/"), [{"role": "user", "content": "hi"}], None)
+    assert r["url"] == "http://llm/v1/chat/completions" and r["headers"]["authorization"] == "Bearer k"
+    assert r["json"]["messages"][0]["role"] == "system" and "max_tokens" not in r["json"] and r["json"]["stream"]
+    r = llm_client._request(endpoint("anthropic", "https://api.anthropic.com"), [{"role": "user", "content": "hi"}], None)
+    assert r["url"] == "https://api.anthropic.com/v1/messages" and r["headers"]["x-api-key"] == "k"
+    assert r["json"]["max_tokens"] == llm_client.ANTHROPIC_DEFAULT_MAX_TOKENS and r["json"]["system"]
+    assert llm_client._request(endpoint("anthropic", "http://x/v1"), [], 100)["url"] == "http://x/v1/messages"
+
+
+def test_parse_event():
+    assert llm_client.parse_event("openai", json.dumps({"choices": [{"delta": {"content": "Hel"}}]})) == "Hel"
+    assert llm_client.parse_event("openai", "[DONE]") == ""
+    assert llm_client.parse_event("anthropic", json.dumps({"type": "content_block_delta",
+                                                           "delta": {"type": "text_delta", "text": "lo"}})) == "lo"
+    assert llm_client.parse_event("anthropic", json.dumps({"type": "message_start"})) == ""
+    with pytest.raises(llm_client.LlmError, match="overloaded"):
+        llm_client.parse_event("anthropic", json.dumps({"type": "error", "error": {"message": "overloaded"}}))
+    assert llm_client._error_message(401, '{"error": {"message": "bad key"}}') == "HTTP 401: bad key"
+
+
+def run_with_server(handler, coro_factory):
+    async def run():
+        app = web.Application()
+        app.router.add_post("/{tail:.*}", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        try:
+            return await coro_factory(f"http://127.0.0.1:{port}")
+        finally:
+            await runner.cleanup()
+    return asyncio.run(run())
+
+
+async def sse(request, events):
+    resp = web.StreamResponse(headers={"content-type": "text/event-stream"})
+    await resp.prepare(request)
+    for e in events:
+        await resp.write(f"data: {e}\n\n".encode())
+    await resp.write_eof()
+    return resp
+
+
+def test_stream_openai_and_anthropic():
+    async def openai(request):
+        body = await request.json()
+        assert body["model"] == "m" and body["messages"][-1]["content"] == "q"
+        return await sse(request, [json.dumps({"choices": [{"delta": {"content": t}}]}) for t in ("O", "K")] + ["[DONE]"])
+
+    async def collect(url, provider):
+        return "".join([t async for t in llm_client.stream_chat(endpoint(provider, url), [{"role": "user", "content": "q"}])])
+
+    assert run_with_server(openai, lambda url: collect(url + "/v1", "openai")) == "OK"
+
+    async def anthropic(request):
+        assert request.path == "/v1/messages" and request.headers["x-api-key"] == "k"
+        events = [{"type": "message_start"}, {"type": "content_block_delta", "delta": {"text": "Hi"}},
+                  {"type": "message_stop"}]
+        return await sse(request, [json.dumps(e) for e in events])
+
+    assert run_with_server(anthropic, lambda url: collect(url, "anthropic")) == "Hi"
+
+
+def test_stream_http_error():
+    async def denied(request):
+        return web.json_response({"error": {"message": "invalid api key"}}, status=401)
+
+    async def go(url):
+        return [t async for t in llm_client.stream_chat(endpoint("openai", url), [{"role": "user", "content": "q"}])]
+
+    with pytest.raises(llm_client.LlmError, match="HTTP 401: invalid api key"):
+        run_with_server(denied, go)

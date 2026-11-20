@@ -108,6 +108,20 @@ MIGRATIONS = [
     """
     ALTER TABLE clusters ADD COLUMN k8s_uid TEXT;
     """,
+    # 9: LLM endpoints for "Ask AI" (API key encrypted)
+    """
+    CREATE TABLE llm_endpoints (
+        id           TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        provider     TEXT NOT NULL,
+        base_url     TEXT NOT NULL,
+        model        TEXT NOT NULL,
+        api_key      TEXT,
+        max_tokens   INTEGER,
+        viewers      INTEGER NOT NULL DEFAULT 1,
+        verify_certs INTEGER NOT NULL DEFAULT 1
+    );
+    """,
 ]
 
 

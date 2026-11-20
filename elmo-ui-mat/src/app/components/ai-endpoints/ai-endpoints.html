@@ -1,0 +1,60 @@
+@if (loading()) {
+  <div class="loading"><mat-spinner></mat-spinner></div>
+} @else {
+  <div class="page-header">
+    <h2><mat-icon class="title-icon">smart_toy</mat-icon> AI</h2>
+    <button mat-flat-button color="primary" (click)="add()">
+      <mat-icon>add</mat-icon>
+      Add endpoint
+    </button>
+  </div>
+  <p class="intro">
+    LLM endpoints for "Ask AI": on the Hot threads page, the advisor checks and the shard allocation explanations,
+    a chat sends the data with a question to the model. Nothing is stored; each chat lives until its panel is closed.
+  </p>
+  @if (error()) {
+    <div class="error-text">{{ error() }}</div>
+  }
+
+  @if (endpoints().length === 0) {
+    <mat-card class="empty">
+      <mat-icon class="empty-icon">smart_toy</mat-icon>
+      <h3>No LLM endpoints</h3>
+      <p>
+        Add an OpenAI-compatible endpoint (OpenAI, Azure OpenAI, Ollama, vLLM, LM Studio, LiteLLM...) or Anthropic.
+        The Ask AI buttons appear once an endpoint is available to the user.
+      </p>
+      <button mat-flat-button color="primary" (click)="add()">
+        <mat-icon>add</mat-icon>
+        Add endpoint
+      </button>
+    </mat-card>
+  } @else {
+    <mat-card class="table-card">
+      <table class="table">
+        <thead>
+          <tr><th>Endpoint</th><th>Provider</th><th>URL</th><th>Model</th><th>Max tokens</th><th>Viewers</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (e of endpoints(); track e.id) {
+            <tr>
+              <td class="name">{{ e.name }}</td>
+              <td>{{ providerLabels[e.provider] }}</td>
+              <td class="mono">
+                {{ e.base_url }}
+                @if (!e.verify_certs) { <mat-icon class="warn-icon" matTooltip="TLS certificate not verified">gpp_maybe</mat-icon> }
+              </td>
+              <td class="mono">{{ e.model }}</td>
+              <td>{{ e.max_tokens ?? 'default' }}</td>
+              <td>{{ e.viewers ? 'Yes' : 'Admins only' }}</td>
+              <td class="actions">
+                <button mat-icon-button (click)="edit(e)" matTooltip="Edit endpoint"><mat-icon>edit</mat-icon></button>
+                <button mat-icon-button color="warn" (click)="remove(e)" matTooltip="Delete endpoint"><mat-icon>delete</mat-icon></button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </mat-card>
+  }
+}
