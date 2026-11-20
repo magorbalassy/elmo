@@ -282,6 +282,14 @@ class ElasticCluster:
             metric="metadata", local=True, filter_path="metadata.cluster_coordination.voting_config_exclusions"))
         return ((body or {}).get("metadata") or {}).get("cluster_coordination", {}).get("voting_config_exclusions") or []
 
+    async def get_certificates(self, timeout: Optional[float] = None) -> List[Dict[str, Any]]:
+        """TLS certificates (transport / HTTP keystores, CAs) of the node that answers (_ssl/certificates)."""
+        return _body(await self._quick(timeout).ssl.certificates())
+
+    async def get_license(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """License type, status and expiry."""
+        return _body(await self._quick(timeout).license.get())
+
     async def get_nodes_jvm(self) -> Dict[str, Any]:
         """Get nodes JVM info (flags, compressed pointers, etc)."""
         # _nodes/jvm corresponds to nodes.info with metric='jvm'

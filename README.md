@@ -13,6 +13,7 @@ What you can see today (read-only):
 - **Indexing pressure:** memory use against the limit per node and per tier, the bottleneck stage (coordinating, primary or replica) and rejections.
 - **Ingest:** pipelines with docs/s, time per doc and failures, plus their processors.
 - **Indices, shards and tasks:** indices and data streams with ILM, unassigned shards with the allocation explanation, recoveries, and running tasks.
+- **Certificates & license:** expiry of the TLS certificates and the license, with advisor warnings.
 - **Hot threads:** the busiest threads of the node with the highest CPU, or of any nodes you pick, captured on demand.
 
 How it works:
@@ -244,11 +245,13 @@ Each check covers the whole cluster (fixed thresholds):
 | Rejections (write / search pools, indexing pressure) | > 0 since the last sample | warning |
 | Circuit breaker trips | > 0 since the last sample | warning |
 | Slow pending cluster tasks | oldest > 30s | warning |
+| Certificates expiring | < 30 days / < 7 days or expired (`_ssl/certificates` of the answering node) | warning / critical |
+| License expiring | < 30 days / < 7 days or expired (basic licenses do not expire) | warning / critical |
 | Elasticsearch health report indicators | red / yellow / unknown | critical / warning / info |
 
-Data: the node stats, health and shards samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, `*,.*/_ilm/explain?only_errors` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
+Data: the node stats, health and shards samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, `*,.*/_ilm/explain?only_errors`, `_ssl/certificates`, `_license` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
 
-The detailed health cards are in a collapsible "Health details" section, open when the page loads.
+The detailed health cards are in a collapsible "Health details" section, open when the page loads. The "Certificates & license" card lists the license (type, status, days left) and each TLS certificate of the node that answered (`_ssl/certificates`: every node can have its own), soonest expiry first, with the days left (red under 30 days); hover for issuer, serial, expiry and the files it is in.
 
 ### Nodes page
 

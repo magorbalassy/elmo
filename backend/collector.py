@@ -616,20 +616,23 @@ class ClusterCollector:
         return summary
 
     async def _fetch_advisor(self) -> Dict[str, Any]:
-        """Health report (light), cluster settings with the defaults the checks need, ILM errors and (at most every
-        VOTING_INTERVAL) voting exclusions. A part that fails is left out, its error in `errors`; all failing
-        fails the sample."""
+        """Health report (light), cluster settings with the defaults the checks need, ILM errors, TLS certificates,
+        license and (at most every VOTING_INTERVAL) voting exclusions. A part that fails is left out, its error in
+        `errors`; all failing fails the sample."""
         due = not self._voting or time.monotonic() - self._voting[0] >= VOTING_INTERVAL
-        report, settings, ilm, voting = await asyncio.gather(
+        report, settings, ilm, certificates, license_, voting = await asyncio.gather(
             self.cluster.get_health_report(verbose=False, timeout=FETCH_TIMEOUT),
             self.cluster.get_advisor_settings(timeout=FETCH_TIMEOUT),
             self.cluster.get_ilm_errors(timeout=FETCH_TIMEOUT),
+            self.cluster.get_certificates(timeout=FETCH_TIMEOUT),
+            self.cluster.get_license(timeout=FETCH_TIMEOUT),
             self.cluster.get_voting_exclusions(timeout=FETCH_TIMEOUT) if due else asyncio.sleep(0, None),
             return_exceptions=True)
         if due:
             self._voting = (time.monotonic(), voting)
         voting = self._voting[1] if self._voting else None
-        parts = {"health_report": report, "settings": settings, "ilm": ilm, "voting": voting}
+        parts = {"health_report": report, "settings": settings, "ilm": ilm, "certificates": certificates,
+                 "license": license_, "voting": voting}
         errors = {k: str(v) or type(v).__name__ for k, v in parts.items() if isinstance(v, Exception)}
         if len(errors) == len(parts):
             raise RuntimeError("; ".join(f"{k}: {v}" for k, v in errors.items()))

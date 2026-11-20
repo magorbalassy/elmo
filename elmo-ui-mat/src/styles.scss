@@ -64,3 +64,10 @@ body {
     color: var(--mat-sys-on-surface);
   }
 }
+
+// Tooltip with line breaks (\n in the text)
+.multiline-tooltip .mdc-tooltip__surface {
+  white-space: pre-line;
+  max-width: 520px;
+  text-align: left;
+}

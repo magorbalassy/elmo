@@ -15,7 +15,10 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { PollingPanelComponent } from '../polling-panel/polling-panel';
-import { AdvisorCardComponent } from '../advisor-card/advisor-card';
+import { AdvisorCardComponent, AdvisorData, CertificateInfo, LicenseInfo } from '../advisor-card/advisor-card';
+
+// Certificates / license: highlighted when they expire within this many days (as the advisor check)
+const EXPIRY_WARN_DAYS = 30;
 import { ClusterPolling, formatBytes } from '../../shared/poller';
 import { ClusterTotals, NodeSummary, formatRate } from '../../shared/nodes';
 
@@ -75,6 +78,11 @@ export class ClusterDetailComponent {
   readonly bytes = formatBytes;
   readonly rate = formatRate;
 
+  // From the advisor card's answers
+  certificates = signal<CertificateInfo[] | null>(null);
+  license = signal<LicenseInfo | null>(null);
+  advisorErrors = signal<Record<string, string>>({});
+
   constructor() {
     // Per cluster: poll; a request still running skips the next tick (slow cluster), a new cluster cancels it
     this.route.paramMap.pipe(
@@ -86,6 +94,9 @@ export class ClusterDetailComponent {
         this.data.set(null);
         this.error.set('');
         this.lastUpdated.set(null);
+        this.certificates.set(null);
+        this.license.set(null);
+        this.advisorErrors.set({});
         this.pollingAll.set(null);
         this.backend.getPolling(uuid).subscribe({
           next: res => { if (res.success && uuid === this.uuid()) this.pollingAll.set(res.data.all); },
@@ -127,6 +138,26 @@ export class ClusterDetailComponent {
       },
       error: () => { if (uuid === this.uuid()) this.pollingAll.set(!on); }
     });
+  }
+
+  advisorLoaded(d: AdvisorData): void {
+    this.certificates.set(d.certificates);
+    this.license.set(d.license);
+    this.advisorErrors.set(d.errors ?? {});
+  }
+
+  expiring(days: number | null): boolean {
+    return days !== null && days < EXPIRY_WARN_DAYS;
+  }
+
+  daysText(days: number): string {
+    return days < 0 ? `expired ${-days} day(s) ago` : `${days} day(s) left`;
+  }
+
+  certTooltip(c: CertificateInfo): string {
+    const expiry = c.expiry ? new Date(c.expiry).toLocaleDateString() : '-';
+    return [`Subject: ${c.subject}`, `Issuer: ${c.issuer}`, `Serial: ${c.serial}`, `Expires: ${expiry}`,
+      `Private key: ${c.has_private_key ? 'yes' : 'no'}`, ...c.sources.map(s => `In: ${s}`)].join('\n');
   }
 
   refreshNow(): void {

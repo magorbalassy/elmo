@@ -248,6 +248,12 @@ class HttpCluster:
             "local": True, "filter_path": "metadata.cluster_coordination.voting_config_exclusions"}, timeout)
         return ((body or {}).get("metadata") or {}).get("cluster_coordination", {}).get("voting_config_exclusions") or []
 
+    async def get_certificates(self, timeout: Optional[float] = None) -> List[Dict[str, Any]]:
+        return await self.get("/_ssl/certificates", None, timeout)
+
+    async def get_license(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_license", None, timeout)
+
     async def get_nodes_jvm(self) -> Dict[str, Any]:
         return await self.get("/_nodes/jvm")
 

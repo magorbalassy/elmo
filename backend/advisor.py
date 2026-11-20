@@ -3,6 +3,8 @@
 # indicators. Fixed thresholds. Each check covers the whole cluster and names the affected nodes / items.
 
 import re
+import time
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 GB = 1024 ** 3
@@ -14,6 +16,9 @@ SHARD_CAPACITY_CRIT = 95
 LARGE_SHARD = 50 * GB
 HEAP_HIGH = 85               # %
 PENDING_TASK_MS = 30_000
+EXPIRY_WARN_DAYS = 30        # certificates / license
+EXPIRY_CRIT_DAYS = 7
+DAY_MS = 86_400_000
 # Lists in a finding are cut after this many entries (the count covers all)
 MAX_ITEMS = 50
 
@@ -27,6 +32,7 @@ CATEGORIES = {
     "disk": "Disk & shards",
     "masters": "Masters & settings",
     "load": "Load",
+    "security": "Certificates & license",
     "es": "Elasticsearch health report",
 }
 
@@ -320,6 +326,89 @@ def load_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]]) -
     return checks
 
 
+def _parse_time(value: Any) -> Optional[int]:
+    """ISO time ("2027-01-01T00:00:00.000Z") -> epoch ms."""
+    try:
+        return round(datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp() * 1000)
+    except (TypeError, ValueError):
+        return None
+
+
+def summarize_certificates(raw: Any, now_ms: int) -> List[Dict[str, Any]]:
+    """Certificates of the answering node, one entry per certificate (the same one in several keystores / paths
+    once), soonest expiry first, with the days left."""
+    seen: Dict[Any, Dict[str, Any]] = {}
+    for c in raw or []:
+        key = (c.get("serial_number"), c.get("subject_dn"))
+        expiry = _parse_time(c.get("expiry"))
+        entry = seen.setdefault(key, {
+            "subject": c.get("subject_dn"), "issuer": c.get("issuer"), "serial": c.get("serial_number"),
+            "expiry": expiry, "days_left": None if expiry is None else int((expiry - now_ms) // DAY_MS),
+            "has_private_key": False, "sources": []})
+        entry["has_private_key"] = entry["has_private_key"] or bool(c.get("has_private_key"))
+        source = c.get("path") + (f" ({c['alias']})" if c.get("alias") else "") if c.get("path") else c.get("alias")
+        if source and source not in entry["sources"]:
+            entry["sources"].append(source)
+    return sorted(seen.values(), key=lambda e: e["expiry"] if e["expiry"] is not None else float("inf"))
+
+
+def summarize_license(raw: Any, now_ms: int) -> Optional[Dict[str, Any]]:
+    lic = (raw or {}).get("license") if isinstance(raw, dict) else None
+    if not lic:
+        return None
+    expiry = _ms_int(lic.get("expiry_date_in_millis"))
+    return {"type": lic.get("type"), "status": lic.get("status"), "issued_to": lic.get("issued_to"),
+            "expiry": expiry, "days_left": None if expiry is None else int((expiry - now_ms) // DAY_MS)}
+
+
+def _ms_int(value: Any) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _expiry_severity(days: int) -> str:
+    return "critical" if days < EXPIRY_CRIT_DAYS else "warning"
+
+
+def security_checks(certificates: Optional[List[Dict[str, Any]]], license_: Optional[Dict[str, Any]],
+                    errors: Dict[str, str]) -> List[Dict[str, Any]]:
+    c = "security"
+    threshold = f"< {EXPIRY_WARN_DAYS} days warning, < {EXPIRY_CRIT_DAYS} days or expired critical"
+    checks = []
+    if certificates is None:
+        checks.append(_unknown("cert_expiry", c, "Certificates expiring", "warning",
+                               f"Certificates not available: {errors.get('certificates', 'not collected yet')}", threshold))
+    else:
+        soon = [x for x in certificates if x["days_left"] is not None and x["days_left"] < EXPIRY_WARN_DAYS]
+        worst = min((x["days_left"] for x in soon), default=None)
+        checks.append(_check(
+            "cert_expiry", c, "Certificates expiring", _expiry_severity(worst) if worst is not None else "warning",
+            bool(soon),
+            f"{len(soon)} certificate(s) expire within {EXPIRY_WARN_DAYS} days (or already expired): TLS connections fail after"
+            if soon else (f"{len(certificates)} certificate(s), none expiring within {EXPIRY_WARN_DAYS} days"
+                          if certificates else "No TLS certificates configured (TLS off)"),
+            threshold, [],
+            [f"{x['subject']}: " + (f"expired {-x['days_left']} day(s) ago" if x["days_left"] < 0 else f"{x['days_left']} day(s) left")
+             + (f" - {', '.join(x['sources'])}" if x["sources"] else "") for x in soon]))
+    if license_ is None:
+        checks.append(_unknown("license_expiry", c, "License expiring", "warning",
+                               f"License not available: {errors.get('license', 'not collected yet')}", threshold))
+    else:
+        days = license_["days_left"]
+        # basic licenses do not expire (no expiry date, or one far in the future)
+        failed = days is not None and days < EXPIRY_WARN_DAYS
+        checks.append(_check(
+            "license_expiry", c, "License expiring", _expiry_severity(days) if failed else "warning", failed,
+            (f"The {license_['type']} license expired {-days} day(s) ago" if days < 0 else
+             f"The {license_['type']} license expires in {days} day(s): paid features stop after") if failed
+            else f"{(license_['type'] or '?').capitalize()} license, status {license_['status']}"
+                 + (f", {days} days left" if days is not None and days < 3650 else ", no expiry"),
+            threshold))
+    return checks
+
+
 def health_report_checks(report: Optional[Dict[str, Any]], errors: Dict[str, str]) -> List[Dict[str, Any]]:
     if report is None:
         return [_unknown("es_health_report", "es", "Elasticsearch health report", "info",
@@ -335,11 +424,15 @@ def health_report_checks(report: Optional[Dict[str, Any]], errors: Dict[str, str
 
 
 def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], shards: Optional[Dict[str, Any]],
-             advisor: Optional[Dict[str, Any]], errors: Dict[str, str]) -> Dict[str, Any]:
+             advisor: Optional[Dict[str, Any]], errors: Optional[Dict[str, str]] = None,
+             now_ms: Optional[int] = None) -> Dict[str, Any]:
     """All checks (failed ones first by severity), counts of failed checks per severity, the health report
-    status. A sample that is missing makes its checks "unknown"."""
+    status, the certificates and license. A sample that is missing makes its checks "unknown"."""
     advisor = advisor or {}
-    errors = {**(advisor.get("errors") or {}), **errors}
+    errors = {**(advisor.get("errors") or {}), **(errors or {})}
+    now_ms = now_ms if now_ms is not None else round(time.time() * 1000)
+    certificates = summarize_certificates(advisor["certificates"], now_ms) if advisor.get("certificates") is not None else None
+    license_ = summarize_license(advisor.get("license"), now_ms)
     node_list = (nodes or {}).get("nodes") or []
     checks: List[Dict[str, Any]] = []
     if nodes is None:
@@ -350,6 +443,7 @@ def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], 
     checks += disk_checks(node_list, health, shards, advisor.get("settings"), advisor.get("ilm"), errors)
     checks += master_checks(node_list, advisor.get("settings"), advisor.get("voting"), errors) if nodes is not None else []
     checks += load_checks(node_list, health) if nodes is not None else []
+    checks += security_checks(certificates, license_, errors)
     checks += health_report_checks(advisor.get("health_report"), errors)
     order = {"fail": 0, "unknown": 1, "pass": 2}
     checks.sort(key=lambda x: (order[x["status"]], SEVERITY_ORDER[x["severity"]], list(CATEGORIES).index(x["category"])))
@@ -363,6 +457,8 @@ def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], 
         "total": len(checks),
         "categories": CATEGORIES,
         "health_report_status": report.get("status") if report else None,
+        "certificates": certificates,
+        "license": license_,
         "errors": errors,
     }
 

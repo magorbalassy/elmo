@@ -44,9 +44,39 @@ def test_parsing():
 def test_all_pass():
     nodes = {"nodes": [node("a"), node("b"), node("c")]}
     r = adv.evaluate(nodes, HEALTH, {"all": []}, {"settings": {**SETTINGS, "transient": {}}, "ilm": {},
-                     "voting": [], "health_report": {"status": "green", "indicators": {"disk": {"status": "green"}}}}, {})
+                     "voting": [], "health_report": {"status": "green", "indicators": {"disk": {"status": "green"}}},
+                     "certificates": [], "license": {"license": {"type": "basic", "status": "active"}}}, {})
     assert r["failed"] == 0 and r["unknown"] == 0 and r["health_report_status"] == "green"
     assert all(c["status"] == "pass" for c in r["checks"])
+
+
+NOW = 1_800_000_000_000   # fixed "now" (ms)
+DAY = adv.DAY_MS
+
+
+def cert(subject, days, path="certs/http.p12", serial="1", alias=None):
+    from datetime import datetime, timezone
+    expiry = datetime.fromtimestamp((NOW + days * DAY + 3600_000) / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
+    return {"path": path, "alias": alias, "subject_dn": subject, "serial_number": serial, "expiry": expiry,
+            "has_private_key": True, "issuer": "CN=ca"}
+
+
+def test_certificates_and_license():
+    raw = [cert("CN=http", 20, serial="1"), cert("CN=http", 20, path="certs/other.p12", serial="1"),
+           cert("CN=transport", 3, path="certs/transport.p12", serial="2"), cert("CN=ca", 900, serial="3")]
+    certs = adv.summarize_certificates(raw, NOW)
+    assert [c["subject"] for c in certs] == ["CN=transport", "CN=http", "CN=ca"]          # soonest first, deduplicated
+    assert certs[1]["days_left"] == 20 and certs[1]["sources"] == ["certs/http.p12", "certs/other.p12"]
+    lic = {"license": {"type": "platinum", "status": "active", "expiry_date_in_millis": NOW + 10 * DAY + 1000}}
+    c = by_id(adv.evaluate({"nodes": [node("a")]}, HEALTH, {"all": []},
+                           {"settings": SETTINGS, "certificates": raw, "license": lic}, {}, now_ms=NOW))
+    assert c["cert_expiry"]["status"] == "fail" and c["cert_expiry"]["severity"] == "critical"   # 3 days left
+    assert len(c["cert_expiry"]["items"]) == 2
+    assert c["license_expiry"]["status"] == "fail" and c["license_expiry"]["severity"] == "warning"
+    r = adv.evaluate({"nodes": [node("a")]}, HEALTH, {"all": []}, {"settings": SETTINGS, "errors": {"certificates": "forbidden"}},
+                     {}, now_ms=NOW)
+    assert by_id(r)["cert_expiry"]["status"] == "unknown" and "forbidden" in by_id(r)["cert_expiry"]["summary"]
+    assert r["certificates"] is None
 
 
 def test_findings():

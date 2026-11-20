@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { catchError, of } from 'rxjs';
@@ -29,8 +29,27 @@ export interface AdvisorCheck {
   items_total: number;
   link: string | null;
 }
-interface AdvisorData {
+// TLS certificates of the answering node and the license (from the advisor sample)
+export interface CertificateInfo {
+  subject: string;
+  issuer: string;
+  serial: string;
+  expiry: number | null;
+  days_left: number | null;
+  has_private_key: boolean;
+  sources: string[];
+}
+export interface LicenseInfo {
+  type: string;
+  status: string;
+  issued_to: string;
+  expiry: number | null;
+  days_left: number | null;
+}
+export interface AdvisorData {
   checks: AdvisorCheck[];
+  certificates: CertificateInfo[] | null;
+  license: LicenseInfo | null;
   counts: Record<Severity, number>;
   failed: number;
   unknown: number;
@@ -68,6 +87,8 @@ export class AdvisorCardComponent {
   tick = input<Date | null>(null);
   // Node names -> ids (to open the node drawer)
   nodes = input<NodeSummary[]>([]);
+  // Each advisor answer (the page shows the certificates / license from it)
+  loaded = output<AdvisorData>();
 
   data = signal<AdvisorData | null>(null);
   error = signal('');
@@ -151,6 +172,7 @@ export class AdvisorCardComponent {
       if (res.success && res.data) {
         const prev = this.data()?.collected_at;
         this.data.set(res.data);
+        this.loaded.emit(res.data);
         this.error.set('');
         if (refresh && prev === res.data.collected_at && this.showDetails()) this.loadDetails();
       } else {

@@ -138,6 +138,30 @@ mat-progress-bar {
   }
 }
 
+.cert-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.3rem 0;
+  font-size: 0.8rem;
+
+  .cert-subject {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .value {
+    white-space: nowrap;
+  }
+}
+
+.small {
+  font-size: 0.75rem;
+  margin: 0.5rem 0 0;
+}
+
 .node-link {
   color: inherit;
   text-decoration: none;
