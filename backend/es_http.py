@@ -13,7 +13,7 @@ from elastic_transport import ApiResponseMeta, AsyncTransport
 from elastic_transport.client_utils import url_to_node_config
 from elasticsearch.exceptions import HTTP_EXCEPTIONS, ApiError
 
-from elastic_cluster import build_ssl_context
+from elastic_cluster import RECENT_SNAPSHOTS_FILTER, RUNNING_SNAPSHOTS_FILTER, build_ssl_context
 
 logger = logging.getLogger(__name__)
 
@@ -253,6 +253,23 @@ class HttpCluster:
 
     async def get_license(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         return await self.get("/_license", None, timeout)
+
+    async def get_slm_status(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_slm/status", None, timeout)
+
+    async def get_slm_policies(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_slm/policy", None, timeout)
+
+    async def get_repositories(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_snapshot", None, timeout)
+
+    async def get_running_snapshots(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_snapshot/_status", {"filter_path": RUNNING_SNAPSHOTS_FILTER}, timeout)
+
+    async def get_recent_snapshots(self, size: int, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_snapshot/*/*", {
+            "sort": "start_time", "order": "desc", "size": size, "index_names": False,
+            "filter_path": RECENT_SNAPSHOTS_FILTER}, timeout)
 
     async def get_nodes_jvm(self) -> Dict[str, Any]:
         return await self.get("/_nodes/jvm")

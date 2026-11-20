@@ -13,6 +13,7 @@ What you can see today (read-only):
 - **Indexing pressure:** memory use against the limit per node and per tier, the bottleneck stage (coordinating, primary or replica) and rejections.
 - **Ingest:** pipelines with docs/s, time per doc and failures, plus their processors.
 - **Indices, shards and tasks:** indices and data streams with ILM, unassigned shards with the allocation explanation, recoveries, and running tasks.
+- **Snapshots:** SLM policies with their last success / failure, repositories, running and recent snapshots.
 - **Certificates & license:** expiry of the TLS certificates and the license, with advisor warnings.
 - **Hot threads:** the busiest threads of the node with the highest CPU, or of any nodes you pick, captured on demand.
 
@@ -122,7 +123,7 @@ The pages do not query Elasticsearch directly: the collector (`backend/collector
 - Rates (index/s, search/s, rejections/s, old GC) are computed from the previous node stats sample, using the timestamps reported by Elasticsearch. The first sample, a new node or a restarted node (counter went down) show "-" until the next sample.
 - One backend replica only: with several replicas each one would poll Elasticsearch on its own.
 
-Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure` (with `metrics` / `since` for the history), `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node / unassigned reason, shards not started, active recoveries; with `node` the shards of one node), `/shards/list` (largest shards matching `search` / `state` / `node`, `limit`), `/shards/explain` (allocation explain of one copy, on demand), `/indices` (counts, first `limit` indices by `sort` matching `search` / `health` / `hide_system` / `write_only`, `view=flat|streams`, `rates` for indexing / search rates), `/indices/{index}/detail` (on demand), `/nodes/{id}/hot_threads` (on demand), `/hot_threads` (several nodes, split per node, on demand), `/tasks` (counts per action / node, the 100 longest running), `/ingest` (pipelines, with `metrics` / `since` for the history), `/ingest/pipelines/{name}` (processors on demand, busiest nodes), `/settings`, and `GET/PUT /polling` (on / off per cluster and data type, intervals with null = auto, last fetch per data type; PUT admin only).
+Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure` (with `metrics` / `since` for the history), `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node / unassigned reason, shards not started, active recoveries; with `node` the shards of one node), `/shards/list` (largest shards matching `search` / `state` / `node`, `limit`), `/shards/explain` (allocation explain of one copy, on demand), `/indices` (counts, first `limit` indices by `sort` matching `search` / `health` / `hide_system` / `write_only`, `view=flat|streams`, `rates` for indexing / search rates), `/indices/{index}/detail` (on demand), `/nodes/{id}/hot_threads` (on demand), `/hot_threads` (several nodes, split per node, on demand), `/snapshots` (SLM, repositories, running and newest snapshots), `/tasks` (counts per action / node, the 100 longest running), `/ingest` (pipelines, with `metrics` / `since` for the history), `/ingest/pipelines/{name}` (processors on demand, busiest nodes), `/settings`, and `GET/PUT /polling` (on / off per cluster and data type, intervals with null = auto, last fetch per data type; PUT admin only).
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -173,7 +174,7 @@ Needed Kubernetes permissions (cluster-wide): `get`/`list` on `elasticsearches.e
 certificate users: exec / auth-provider plugins (aws, gcloud, oidc) are rejected, as they would run programs on the Elmo server.
 Tokens and kubeconfigs are stored encrypted.
 With the read-only API key option, Elmo connects once with the `elastic` user and creates the API key `elmo-monitor`
-(cluster: `monitor`, `read_ilm`; all indices: `monitor`, `view_index_metadata`, no expiry); only the key is stored, encrypted.
+(cluster: `monitor`, `read_ilm`, `read_slm`, `monitor_snapshot`; all indices: `monitor`, `view_index_metadata`, no expiry); only the key is stored, encrypted.
 Deleting the cluster in Elmo cancels that key again (keys entered by an admin are left alone); if it fails, a warning is shown.
 The default URL is the ECK service, `https://<name>-es-http.<namespace>.svc:9200`, reachable from inside the Kubernetes cluster.
 
@@ -247,9 +248,12 @@ Each check covers the whole cluster (fixed thresholds):
 | Slow pending cluster tasks | oldest > 30s | warning |
 | Certificates expiring | < 30 days / < 7 days or expired (`_ssl/certificates` of the answering node) | warning / critical |
 | License expiring | < 30 days / < 7 days or expired (basic licenses do not expire) | warning / critical |
+| SLM policy failing | the last failure is newer than the last success | warning |
+| No successful SLM snapshot in 24h | last success > 24h ago (policies that succeeded at least once) | warning |
+| SLM not running | operation mode not RUNNING while policies exist | warning |
 | Elasticsearch health report indicators | red / yellow / unknown | critical / warning / info |
 
-Data: the node stats, health and shards samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, `*,.*/_ilm/explain?only_errors`, `_ssl/certificates`, `_license` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
+Data: the node stats, health, shards and snapshots samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, `*,.*/_ilm/explain?only_errors`, `_ssl/certificates`, `_license` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
 
 The detailed health cards are in a collapsible "Health details" section, open when the page loads. The "Certificates & license" card lists the license (type, status, days left) and each TLS certificate of the node that answered (`_ssl/certificates`: every node can have its own), soonest expiry first, with the days left (red under 30 days); hover for issuer, serial, expiry and the files it is in.
 
@@ -339,6 +343,16 @@ Shards of the cluster (`GET _cat/shards` and `GET _cat/recovery?active_only=true
 - active recoveries: type, stage, source → target node, bytes / files / translog progress, size, average speed, elapsed time
 - all shards: the largest 100 / 500 / 1000 / 5000 (remembered) matching the search (index or node name), state and node filters; filtering is done by the backend on its sample, a relocating shard matches its target node too
 - click a shard (in both tables): allocation explain (`GET _cluster/allocation/explain`) in a side panel, asked on click only (viewers within 5 s share one answer): state, unassigned info, can allocate / can stay / rebalancing verdicts, decision per node with nodes giving the same reasons grouped (explanations that differ per node, e.g. disk usage, are listed with their nodes), the full JSON answer
+
+### Snapshots page
+
+Snapshot data of the cluster (collected, default every 30 minutes; can be changed or turned off in the polling panel, then only loaded on refresh):
+- SLM policies (`_slm/policy`, `_slm/status`): repository, schedule, last success / failure (how long ago; a failing policy is marked red with the failure details), next run, snapshots taken / failed / deleted, and the SLM operation mode
+- running snapshots (`_snapshot/_status`): shards and bytes done, as a progress bar
+- repositories (`_snapshot`): type and the non-sensitive settings (location, bucket, base path, client...)
+- the newest 100 snapshots over all repositories (`_snapshot/*/*?sort=start_time&order=desc&size=100&index_names=false`): state, policy, start, duration, shards (failed ones in red)
+
+Each part is read separately: a part that can not be read (e.g. a missing privilege: `read_slm` for SLM, `monitor_snapshot` for repositories and snapshots) shows a note and the others still load. The advisor's SLM checks use the same sample. Endpoint: `/snapshots`.
 
 ### Tasks page
 

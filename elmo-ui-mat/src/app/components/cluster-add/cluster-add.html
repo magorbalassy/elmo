@@ -54,7 +54,7 @@
           <mat-icon>info</mat-icon>
           <span>
             Elmo reads the <code>elastic</code> user from the ECK secret <code>{{ k8s?.name }}-es-elastic-user</code>
-            once, creates a read-only API key (<code>elmo-monitor</code>: monitor, read_ilm, view_index_metadata)
+            once, creates a read-only API key (<code>elmo-monitor</code>: monitor, read_ilm, read_slm, monitor_snapshot, view_index_metadata)
             and stores only the key. Test connection uses the <code>elastic</code> user; the key is created on Add.
           </span>
         </div>

@@ -143,7 +143,7 @@ export interface IndexFilters {
   rates: boolean;
 }
 
-export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'settings' | 'advisor' | 'ingest';
+export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'settings' | 'advisor' | 'ingest' | 'snapshots';
 // Seconds, null = auto (by shard count: shards, indices, index_stats)
 export type PollIntervals = Record<PollDataType, number | null>;
 
@@ -356,6 +356,11 @@ export class BackendService {
   // Indexing pressure per node and tier, with the history of `metrics` after `since` (epoch seconds)
   getNodesPressure(uuid: string, refresh = false, metrics = '', since = 0): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/pressure`, { params: { refresh, metrics, since } });
+  }
+
+  // SLM status and policies, repositories, running and newest snapshots (collected)
+  getSnapshots(uuid: string, refresh = false): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/snapshots`, { params: { refresh } });
   }
 
   // Top-level tasks, longest running first (with their child tasks); counts cover all top-level tasks

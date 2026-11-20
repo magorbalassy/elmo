@@ -1,0 +1,157 @@
+<div class="page-header">
+  <h2>Snapshots</h2>
+  <app-refresh-control
+    [polled]="polling.polled()"
+    [interval]="polling.interval()"
+    [lastUpdated]="lastUpdated()"
+    [stale]="!!error() && !!data()"
+    [loading]="fetching()"
+    (refreshNow)="refreshNow()" />
+</div>
+
+@if (!data()) {
+  @if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+      <button mat-flat-button (click)="refreshNow()"><mat-icon>refresh</mat-icon> Retry</button>
+    </div>
+  } @else {
+    <div class="loading"><mat-spinner></mat-spinner></div>
+  }
+} @else {
+  @let d = data()!;
+  @if (error()) {
+    <div class="banner error-banner">
+      <mat-icon>sync_problem</mat-icon>
+      Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+    </div>
+  }
+  @for (e of partErrors(); track e.label) {
+    <div class="banner warn-banner"><mat-icon>lock</mat-icon> {{ e.label }} not available: {{ e.error }}</div>
+  }
+
+  <!-- SLM policies -->
+  <div class="section-card">
+    <div class="section-card-title">
+      SLM policies
+      @if (d.slm_mode) {
+        <span class="chip" [class.ok]="d.slm_mode === 'RUNNING'" [class.bad]="d.slm_mode !== 'RUNNING'">SLM {{ d.slm_mode }}</span>
+      }
+    </div>
+    @if (d.policies === null) {
+      <p class="muted">Not available.</p>
+    } @else if (!d.policies.length) {
+      <p class="muted">No SLM policies.</p>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Policy</th><th>Repository</th><th>Schedule</th><th>Last success</th><th>Last failure</th><th>Next run</th><th class="num">Taken</th><th class="num">Failed</th><th class="num">Deleted</th></tr>
+          </thead>
+          <tbody>
+            @for (p of d.policies; track p.name) {
+              <tr [class.failing]="p.failing">
+                <td>
+                  @if (p.failing) { <mat-icon class="row-icon bad" matTooltip="The last run failed">error</mat-icon> }
+                  {{ p.name }}
+                  @if (p.in_progress) { <span class="chip busy">running</span> }
+                </td>
+                <td>{{ p.repository }}</td>
+                <td class="mono">{{ p.schedule }}</td>
+                <td [matTooltip]="p.last_success_snapshot ?? ''">{{ ago(p.last_success_at) }}</td>
+                <td [matTooltip]="p.last_failure_details ?? ''" [class.bad]="p.failing">{{ ago(p.last_failure_at) }}</td>
+                <td [matTooltip]="p.next_run_at ? (p.next_run_at | date:'yyyy-MM-dd HH:mm') ?? '' : ''">{{ ago(p.next_run_at) }}</td>
+                <td class="num">{{ p.taken ?? '-' }}</td>
+                <td class="num" [class.bad]="(p.failed ?? 0) > 0">{{ p.failed ?? '-' }}</td>
+                <td class="num">{{ p.deleted ?? '-' }}</td>
+              </tr>
+              @if (p.failing && p.last_failure_details) {
+                <tr class="detail-row"><td colspan="9"><span class="mono">{{ p.last_failure_details }}</span></td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  <!-- Running -->
+  @if (d.running?.length) {
+    <div class="section-card">
+      <div class="section-card-title">Running snapshots</div>
+      @for (r of d.running!; track r.repository + r.snapshot) {
+        <div class="running">
+          <div class="running-head">
+            <span><b>{{ r.snapshot }}</b> <span class="muted">in {{ r.repository }} - {{ r.state }}, started {{ ago(r.started_at) }}</span></span>
+            <span class="muted">{{ r.shards_done }} / {{ r.shards_total }} shards
+              @if (r.shards_failed) { <span class="bad">({{ r.shards_failed }} failed)</span> }
+              @if (r.bytes_total) { - {{ bytes(r.bytes_done ?? 0) }} / {{ bytes(r.bytes_total) }} }
+            </span>
+          </div>
+          <mat-progress-bar mode="determinate" [value]="r.percent ?? 0"></mat-progress-bar>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- Repositories -->
+  <div class="section-card">
+    <div class="section-card-title">Repositories</div>
+    @if (d.repositories === null) {
+      <p class="muted">Not available.</p>
+    } @else if (!d.repositories.length) {
+      <p class="muted">No snapshot repositories.</p>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Type</th><th>Settings</th></tr></thead>
+          <tbody>
+            @for (r of d.repositories; track r.name) {
+              <tr><td>{{ r.name }}</td><td>{{ r.type }}</td><td class="mono">{{ settingsText(r) }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  <!-- Newest snapshots -->
+  <div class="section-card">
+    <div class="section-card-title">
+      Snapshots
+      @if (d.recent && d.recent_total !== null) {
+        <span class="muted">(newest {{ d.recent.length }} of {{ d.recent_total }})</span>
+      }
+    </div>
+    @if (d.recent === null) {
+      <p class="muted">Not available.</p>
+    } @else if (!d.recent.length) {
+      <p class="muted">No snapshots.</p>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Snapshot</th><th>Repository</th><th>State</th><th>Policy</th><th>Started</th><th class="num">Duration</th><th class="num">Shards</th></tr>
+          </thead>
+          <tbody>
+            @for (s of d.recent; track s.repository + s.snapshot) {
+              <tr>
+                <td [matTooltip]="s.reason ?? ''">{{ s.snapshot }}</td>
+                <td>{{ s.repository }}</td>
+                <td><span class="chip" [ngClass]="stateClass(s.state)">{{ s.state }}</span></td>
+                <td>{{ s.policy ?? '-' }}</td>
+                <td [matTooltip]="s.started_at ? (s.started_at | date:'yyyy-MM-dd HH:mm:ss') ?? '' : ''">{{ ago(s.started_at) }}</td>
+                <td class="num">{{ duration(s.duration_ms) }}</td>
+                <td class="num">
+                  {{ s.shards_total }}
+                  @if (s.shards_failed) { <span class="bad">({{ s.shards_failed }} failed)</span> }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+}

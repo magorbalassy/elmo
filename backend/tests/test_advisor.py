@@ -45,7 +45,8 @@ def test_all_pass():
     nodes = {"nodes": [node("a"), node("b"), node("c")]}
     r = adv.evaluate(nodes, HEALTH, {"all": []}, {"settings": {**SETTINGS, "transient": {}}, "ilm": {},
                      "voting": [], "health_report": {"status": "green", "indicators": {"disk": {"status": "green"}}},
-                     "certificates": [], "license": {"license": {"type": "basic", "status": "active"}}}, {})
+                     "certificates": [], "license": {"license": {"type": "basic", "status": "active"}}}, {},
+                     snapshots={"policies": [], "slm_mode": "RUNNING"})
     assert r["failed"] == 0 and r["unknown"] == 0 and r["health_report_status"] == "green"
     assert all(c["status"] == "pass" for c in r["checks"])
 
@@ -77,6 +78,20 @@ def test_certificates_and_license():
                      {}, now_ms=NOW)
     assert by_id(r)["cert_expiry"]["status"] == "unknown" and "forbidden" in by_id(r)["cert_expiry"]["summary"]
     assert r["certificates"] is None
+
+
+def test_snapshot_checks():
+    policies = [
+        {"name": "daily", "failing": True, "last_success_at": NOW - 2 * DAY, "last_failure_details": "repo missing"},
+        {"name": "hourly", "failing": False, "last_success_at": NOW - 3600_000, "last_failure_details": None},
+        {"name": "new", "failing": False, "last_success_at": None, "last_failure_details": None},
+    ]
+    c = by_id(adv.evaluate(None, None, None, None, {}, snapshots={"policies": policies, "slm_mode": "STOPPED"}, now_ms=NOW))
+    assert c["slm_failing"]["items"] == ["daily: repo missing"]
+    assert c["slm_stale"]["items"] == ["daily: last success 48h ago"]
+    assert c["slm_stopped"]["status"] == "fail"
+    c = by_id(adv.evaluate(None, None, None, None, {"snapshots": "Background polling of this data is off"}))
+    assert c["slm_failing"]["status"] == "unknown" and "polling" in c["slm_failing"]["summary"]
 
 
 def test_findings():

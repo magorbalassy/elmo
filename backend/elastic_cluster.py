@@ -12,6 +12,13 @@ from elasticsearch import AsyncElasticsearch
 
 logger = logging.getLogger(__name__)
 
+# Snapshots: only the fields the snapshots page uses
+RUNNING_SNAPSHOTS_FILTER = ("snapshots.snapshot,snapshots.repository,snapshots.state,snapshots.shards_stats,"
+                            "snapshots.stats.start_time_in_millis,snapshots.stats.total,snapshots.stats.processed")
+RECENT_SNAPSHOTS_FILTER = ("total,remaining,snapshots.snapshot,snapshots.repository,snapshots.state,"
+                           "snapshots.start_time_in_millis,snapshots.end_time_in_millis,snapshots.duration_in_millis,"
+                           "snapshots.shards,snapshots.metadata.policy,snapshots.reason")
+
 
 def _body(response: Any) -> Any:
     """Convert ObjectApiResponse/ListApiResponse to plain dict/list for Pydantic serialization."""
@@ -289,6 +296,28 @@ class ElasticCluster:
     async def get_license(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         """License type, status and expiry."""
         return _body(await self._quick(timeout).license.get())
+
+    async def get_slm_status(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """SLM operation mode (RUNNING / STOPPING / STOPPED)."""
+        return _body(await self._quick(timeout).slm.get_status())
+
+    async def get_slm_policies(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """SLM policies with schedule, last success / failure, next run and stats."""
+        return _body(await self._quick(timeout).slm.get_lifecycle())
+
+    async def get_repositories(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Snapshot repositories with type and settings."""
+        return _body(await self._quick(timeout).snapshot.get_repository())
+
+    async def get_running_snapshots(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Snapshots in progress with shard counts and bytes done (_snapshot/_status, no per-index details)."""
+        return _body(await self._quick(timeout).snapshot.status(filter_path=RUNNING_SNAPSHOTS_FILTER))
+
+    async def get_recent_snapshots(self, size: int, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """The `size` newest snapshots over all repositories, without index names."""
+        return _body(await self._quick(timeout).snapshot.get(
+            repository="*", snapshot="*", sort="start_time", order="desc", size=size, index_names=False,
+            filter_path=RECENT_SNAPSHOTS_FILTER))
 
     async def get_nodes_jvm(self) -> Dict[str, Any]:
         """Get nodes JVM info (flags, compressed pointers, etc)."""

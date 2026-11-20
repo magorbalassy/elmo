@@ -20,6 +20,7 @@ import ingest_stats
 import node_summary
 import perf_stats
 import pressure_summary
+import snapshot_summary
 from poll_store import auto_interval
 from elastic_cluster import ElasticCluster
 
@@ -356,6 +357,7 @@ class ClusterCollector:
             "settings": lambda: self.cluster.get_cluster_settings(timeout=FETCH_TIMEOUT),
             "advisor": self._fetch_advisor,
             "ingest": self._fetch_ingest,
+            "snapshots": self._fetch_snapshots,
         }
 
     def interval(self, data_type: str) -> int:
@@ -614,6 +616,15 @@ class ClusterCollector:
         self._ingest_counters = summary.pop("counters")
         self.ingest_history.add(time.time(), ingest_stats.history_entries(summary["pipelines"]))
         return summary
+
+    async def _fetch_snapshots(self) -> Dict[str, Any]:
+        c, t = self.cluster, FETCH_TIMEOUT
+        names = ("slm_status", "policies", "repositories", "running", "recent")
+        results = await asyncio.gather(
+            c.get_slm_status(timeout=t), c.get_slm_policies(timeout=t), c.get_repositories(timeout=t),
+            c.get_running_snapshots(timeout=t), c.get_recent_snapshots(snapshot_summary.RECENT_SNAPSHOTS, timeout=t),
+            return_exceptions=True)
+        return snapshot_summary.summarize(dict(zip(names, results)))
 
     async def _fetch_advisor(self) -> Dict[str, Any]:
         """Health report (light), cluster settings with the defaults the checks need, ILM errors, TLS certificates,

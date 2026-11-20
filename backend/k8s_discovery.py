@@ -26,7 +26,7 @@ TEMP_DIR = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "k8s-tmp")
 API_KEY_NAME = "elmo-monitor"
 API_KEY_ROLE = {
     "elmo_monitor": {
-        "cluster": ["monitor", "read_ilm"],
+        "cluster": ["monitor", "read_ilm", "read_slm", "monitor_snapshot"],
         "indices": [{"names": ["*"], "privileges": ["monitor", "view_index_metadata"], "allow_restricted_indices": True}],
     }
 }

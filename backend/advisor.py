@@ -18,6 +18,7 @@ HEAP_HIGH = 85               # %
 PENDING_TASK_MS = 30_000
 EXPIRY_WARN_DAYS = 30        # certificates / license
 EXPIRY_CRIT_DAYS = 7
+SLM_STALE_HOURS = 24         # SLM policy without a successful snapshot for longer
 DAY_MS = 86_400_000
 # Lists in a finding are cut after this many entries (the count covers all)
 MAX_ITEMS = 50
@@ -33,6 +34,7 @@ CATEGORIES = {
     "masters": "Masters & settings",
     "load": "Load",
     "security": "Certificates & license",
+    "snapshots": "Snapshots",
     "es": "Elasticsearch health report",
 }
 
@@ -409,6 +411,38 @@ def security_checks(certificates: Optional[List[Dict[str, Any]]], license_: Opti
     return checks
 
 
+def snapshot_checks(snapshots: Optional[Dict[str, Any]], errors: Dict[str, str], now_ms: int) -> List[Dict[str, Any]]:
+    c = "snapshots"
+    stale_ms = SLM_STALE_HOURS * 3_600_000
+    policies = (snapshots or {}).get("policies")
+    if policies is None:
+        why = (snapshots or {}).get("errors", {}).get("policies") or errors.get("snapshots", "not collected yet")
+        return [_unknown(id_, c, title, "warning", f"SLM policies not available: {why}")
+                for id_, title in (("slm_failing", "SLM policy failing"),
+                                   ("slm_stale", f"No successful SLM snapshot in {SLM_STALE_HOURS}h"),
+                                   ("slm_stopped", "SLM not running"))]
+    failing = [p for p in policies if p["failing"]]
+    stale = [p for p in policies if p["last_success_at"] is not None and now_ms - p["last_success_at"] > stale_ms]
+    mode = snapshots.get("slm_mode")
+    return [
+        _check("slm_failing", c, "SLM policy failing", "warning", bool(failing),
+               f"The last run of {len(failing)} SLM policy(ies) failed" if failing
+               else (f"{len(policies)} SLM policy(ies), no failed last run" if policies else "No SLM policies"),
+               "last failure newer than the last success", [],
+               [f"{p['name']}: {(p['last_failure_details'] or 'failed')[:300]}" for p in failing], link="snapshots"),
+        _check("slm_stale", c, f"No successful SLM snapshot in {SLM_STALE_HOURS}h", "warning", bool(stale),
+               f"{len(stale)} SLM policy(ies) without a successful snapshot for over {SLM_STALE_HOURS}h" if stale
+               else f"Every SLM policy had a successful snapshot in the last {SLM_STALE_HOURS}h" if policies
+               else "No SLM policies",
+               f"last success > {SLM_STALE_HOURS}h ago (policies that ran successfully at least once)", [],
+               [f"{p['name']}: last success {(now_ms - p['last_success_at']) // 3_600_000}h ago" for p in stale],
+               link="snapshots"),
+        _check("slm_stopped", c, "SLM not running", "warning", bool(policies) and mode not in (None, "RUNNING"),
+               f"SLM is {mode}: no scheduled snapshots are taken" if policies and mode not in (None, "RUNNING")
+               else f"SLM is {mode or 'unknown'}", "operation mode not RUNNING while policies exist", link="snapshots"),
+    ]
+
+
 def health_report_checks(report: Optional[Dict[str, Any]], errors: Dict[str, str]) -> List[Dict[str, Any]]:
     if report is None:
         return [_unknown("es_health_report", "es", "Elasticsearch health report", "info",
@@ -425,7 +459,7 @@ def health_report_checks(report: Optional[Dict[str, Any]], errors: Dict[str, str
 
 def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], shards: Optional[Dict[str, Any]],
              advisor: Optional[Dict[str, Any]], errors: Optional[Dict[str, str]] = None,
-             now_ms: Optional[int] = None) -> Dict[str, Any]:
+             snapshots: Optional[Dict[str, Any]] = None, now_ms: Optional[int] = None) -> Dict[str, Any]:
     """All checks (failed ones first by severity), counts of failed checks per severity, the health report
     status, the certificates and license. A sample that is missing makes its checks "unknown"."""
     advisor = advisor or {}
@@ -444,6 +478,7 @@ def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], 
     checks += master_checks(node_list, advisor.get("settings"), advisor.get("voting"), errors) if nodes is not None else []
     checks += load_checks(node_list, health) if nodes is not None else []
     checks += security_checks(certificates, license_, errors)
+    checks += snapshot_checks(snapshots, errors, now_ms)
     checks += health_report_checks(advisor.get("health_report"), errors)
     order = {"fail": 0, "unknown": 1, "pass": 2}
     checks.sort(key=lambda x: (order[x["status"]], SEVERITY_ORDER[x["severity"]], list(CATEGORIES).index(x["category"])))
