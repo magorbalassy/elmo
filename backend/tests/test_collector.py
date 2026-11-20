@@ -286,3 +286,16 @@ def test_persistent_tasks_can_be_hidden():
     assert collector.task_list(s, 100)["persistent"] == 1
     r = collector.task_list(s, 100, hide_persistent=True)
     assert [t["action"] for t in r["tasks"]] == ["indices:data/read/search"]
+
+
+def test_split_hot_threads():
+    text = ("::: {node-a}{idA}{e}{host}{10.0.0.1}{10.0.0.1:9300}{cdhm}{9.1.0}\n"
+            "   Hot threads at 2026-01-01T00:00:00Z, interval=500ms, busiestThreads=3, ignoreIdleThreads=true:\n\n"
+            "::: {node-b}{idB}{e}{host}{10.0.0.2}{10.0.0.2:9300}{cdhm}{9.1.0}\n"
+            "   Hot threads at 2026-01-01T00:00:00Z, interval=500ms, busiestThreads=3, ignoreIdleThreads=true:\n\n"
+            "   95.1% [cpu=95.1%, other=0.0%] (475ms out of 500ms) cpu usage by thread 'write'\n")
+    a, b = collector.split_hot_threads(text)
+    assert (a["name"], a["id"], a["busy"]) == ("node-a", "idA", False)
+    assert (b["name"], b["id"], b["busy"]) == ("node-b", "idB", True)
+    assert b["text"].startswith("::: {node-b}") and "write" in b["text"]
+    assert collector.split_hot_threads("") == []

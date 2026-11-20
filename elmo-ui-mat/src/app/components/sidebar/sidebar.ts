@@ -50,7 +50,8 @@ export class SidebarComponent {
     { label: 'Ingest', icon: 'input', route: 'ingest' },
     { label: 'Indices', icon: 'inventory_2', route: 'indices' },
     { label: 'Shards', icon: 'grid_view', route: 'shards' },
-    { label: 'Tasks', icon: 'pending_actions', route: 'tasks' }
+    { label: 'Tasks', icon: 'pending_actions', route: 'tasks' },
+    { label: 'Hot threads', icon: 'local_fire_department', route: 'hot-threads' }
   ];
 
   navigate(item: NavItem): void {

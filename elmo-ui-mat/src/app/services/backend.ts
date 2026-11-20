@@ -434,6 +434,11 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/${nodeId}/hot_threads`, { params: { threads } });
   }
 
+  // Hot threads of several nodes (ids, empty = all), captured on demand, split per node
+  getHotThreadsNodes(uuid: string, nodeIds: string[], threads: number): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/hot_threads`, { params: { nodes: nodeIds.join(','), threads } });
+  }
+
   getPolling(uuid: string): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/polling`);
   }

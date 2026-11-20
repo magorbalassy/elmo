@@ -171,6 +171,19 @@ def shard_list(summary: Dict[str, Any], limit: int, search: str = "", state: str
             "nodes": list(summary["per_node"].keys())}
 
 
+def split_hot_threads(text: str) -> List[Dict[str, Any]]:
+    """Hot threads text of several nodes, one entry per node: name, id, its text and whether any thread was busy
+    (anything after the "Hot threads at" line). Each node starts with `::: {name}{id}{...}`."""
+    result = []
+    for part in ("\n" + (text or "")).split("\n::: ")[1:]:
+        header, _, body = part.partition("\n")
+        fields = header.strip("{}").split("}{")
+        lines = [ln for ln in body.splitlines() if ln.strip()]
+        result.append({"name": fields[0], "id": fields[1] if len(fields) > 1 else "",
+                       "text": "::: " + part.rstrip(), "busy": len(lines) > 1})
+    return result
+
+
 def summarize_explain(raw: Dict[str, Any]) -> Dict[str, Any]:
     """Allocation explain made readable for many nodes: nodes with the same decision and the same deciders
     saying NO / THROTTLE are grouped, the biggest group first. Explanations often name node specific values

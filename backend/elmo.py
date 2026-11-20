@@ -43,7 +43,7 @@ from index_summary import index_list
 import advisor
 import ingest_stats
 import pressure_summary
-from collector import ClusterCollector, Sample, node_shards, shard_list, task_list
+from collector import ClusterCollector, Sample, node_shards, shard_list, split_hot_threads, task_list
 
 # Configure logging
 logging.basicConfig(
@@ -1084,6 +1084,22 @@ async def get_hot_threads(cluster_uuid: str, node_id: str, threads: int = Query(
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     return StandardResponse(success=True, data={"text": sample.data, "collected_at": sample.collected_at})
+
+
+@api_router.get("/clusters/{cluster_uuid}/hot_threads", response_model=StandardResponse)
+async def get_hot_threads_nodes(cluster_uuid: str, nodes: str = "", threads: int = Query(3, ge=1, le=20),
+                                current_user: User = Depends(get_current_user)):
+    """Hot threads of several nodes (`nodes`: comma separated ids, empty = all), captured on demand, split per
+    node: busy nodes first."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    ids = ",".join(sorted(n for n in nodes.split(",") if n.strip())) or "_all"
+    sample = await collector.hot_threads(ids, threads)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    per_node = sorted(split_hot_threads(sample.data), key=lambda n: (not n["busy"], n["name"]))
+    return StandardResponse(success=True, data={"nodes": per_node, "collected_at": sample.collected_at})
 
 
 @api_router.get("/clusters/{cluster_uuid}/tasks", response_model=StandardResponse)

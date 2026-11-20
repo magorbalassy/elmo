@@ -1,0 +1,58 @@
+<div class="page-header">
+  <h2>Hot threads</h2>
+</div>
+
+@if (nodesError()) {
+  <div class="error-banner"><mat-icon>error</mat-icon> {{ nodesError() }}</div>
+} @else if (!nodes().length) {
+  <div class="loading"><mat-spinner></mat-spinner></div>
+} @else {
+  <div class="toolbar compact-fields">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="node-select">
+      <mat-label>Nodes</mat-label>
+      <mat-select multiple [value]="selected()" (valueChange)="select($event)">
+        <mat-select-trigger>{{ selectionLabel() }}</mat-select-trigger>
+        <mat-option [value]="all">All nodes ({{ nodes().length }})</mat-option>
+        @for (n of nodes(); track n.id) {
+          <mat-option [value]="n.id">{{ n.name }} <span class="muted">CPU {{ pct(n.cpu_percent) }}</span></mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    <button mat-button (click)="selectBusiest()">Highest CPU</button>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="threads-select">
+      <mat-label>Threads</mat-label>
+      <mat-select [value]="threads()" (valueChange)="threads.set($event)">
+        @for (t of threadsOptions; track t) { <mat-option [value]="t">{{ t }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+
+    <button mat-flat-button (click)="capture()" [disabled]="loading() || !selected().length">
+      <mat-icon>local_fire_department</mat-icon> Capture
+    </button>
+    @if (loading()) { <mat-spinner diameter="20"></mat-spinner> }
+    @if (result(); as r) {
+      <span class="muted">Captured {{ r.at | date:'HH:mm:ss' }} - {{ busyCount() }} of {{ r.nodes.length }} nodes with busy threads</span>
+    }
+  </div>
+  <p class="muted hint">The busiest threads per node, sampled over 500 ms. Captured only when you click (not polled); opening the page captures the node with the highest CPU.</p>
+
+  @if (error()) { <div class="error-banner"><mat-icon>error</mat-icon> {{ error() }}</div> }
+
+  @if (result(); as r) {
+    @for (n of r.nodes; track n.id) {
+      <mat-expansion-panel class="node-panel" [expanded]="n.busy">
+        <mat-expansion-panel-header>
+          <mat-panel-title>
+            <mat-icon class="state" [class.busy]="n.busy">{{ n.busy ? 'local_fire_department' : 'check_circle' }}</mat-icon>
+            {{ n.name }}
+          </mat-panel-title>
+          <mat-panel-description>{{ n.busy ? 'busy threads' : 'no busy threads' }}</mat-panel-description>
+        </mat-expansion-panel-header>
+        <ng-template matExpansionPanelContent>
+          <pre class="hot-threads">{{ n.text }}</pre>
+        </ng-template>
+      </mat-expansion-panel>
+    }
+  }
+}

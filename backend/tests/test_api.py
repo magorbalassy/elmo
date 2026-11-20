@@ -333,6 +333,10 @@ def test_hot_threads(client, state):
     d = client.get(f"/api/clusters/{uuid}/nodes/{node_id}/hot_threads", headers=h).json()
     assert d["success"] and "Hot threads" in d["data"]["text"]
     assert client.get(f"/api/clusters/{uuid}/nodes/{node_id}/hot_threads", params={"threads": 0}, headers=h).status_code == 422
+    d = client.get(f"/api/clusters/{uuid}/hot_threads", headers=h).json()
+    assert d["success"] and node_id in [n["id"] for n in d["data"]["nodes"]]
+    d = client.get(f"/api/clusters/{uuid}/hot_threads", params={"nodes": node_id}, headers=h).json()
+    assert d["success"] and [n["id"] for n in d["data"]["nodes"]] == [node_id]
 
 
 def test_performance(client, state):

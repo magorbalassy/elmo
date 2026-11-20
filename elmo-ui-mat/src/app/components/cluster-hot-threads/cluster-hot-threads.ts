@@ -1,0 +1,129 @@
+import { Component, computed, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { ActivatedRoute } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { catchError, distinctUntilChanged, map, of } from 'rxjs';
+import { MatIconModule } from '@angular/material/icon';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
+import { MatExpansionModule } from '@angular/material/expansion';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { BackendService, StandardResponse } from '../../services/backend';
+import { loadSetting, saveSetting } from '../../shared/poller';
+import { NodeSummary } from '../../shared/nodes';
+
+interface NodeHotThreads { id: string; name: string; text: string; busy: boolean; }
+
+const THREADS_OPTIONS = [3, 5, 10];
+const ALL = '_all';
+
+@Component({
+  selector: 'app-cluster-hot-threads',
+  standalone: true,
+  imports: [
+    CommonModule,
+    MatIconModule,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatSelectModule,
+    MatExpansionModule,
+    MatProgressSpinnerModule
+  ],
+  templateUrl: './cluster-hot-threads.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
+  styleUrl: './cluster-hot-threads.scss'
+})
+export class ClusterHotThreadsComponent {
+  private backend = inject(BackendService);
+  private route = inject(ActivatedRoute);
+  readonly threadsOptions = THREADS_OPTIONS;
+  readonly all = ALL;
+
+  uuid = signal('');
+  threads = signal<number>(loadSetting('drawer.hotThreads', 3));
+
+  // Nodes to pick from, highest CPU first
+  nodes = signal<NodeSummary[]>([]);
+  nodesError = signal('');
+  // Selected node ids, or [ALL]
+  selected = signal<string[]>([]);
+
+  result = signal<{ nodes: NodeHotThreads[]; at: Date } | null>(null);
+  loading = signal(false);
+  error = signal('');
+
+  busyCount = computed(() => this.result()?.nodes.filter(n => n.busy).length ?? 0);
+
+  constructor() {
+    effect(() => saveSetting('drawer.hotThreads', this.threads()));
+
+    // Per cluster: node list once, default selection = the node with the highest CPU, captured right away
+    this.route.paramMap.pipe(
+      map(p => p.get('uuid') || ''),
+      distinctUntilChanged(),
+      takeUntilDestroyed()
+    ).subscribe(uuid => {
+      this.uuid.set(uuid);
+      this.nodes.set([]);
+      this.selected.set([]);
+      this.result.set(null);
+      this.error.set('');
+      this.nodesError.set('');
+      this.backend.getNodesSummary(uuid).pipe(
+        catchError(() => of({ success: false, error: 'Failed to connect to backend' } as StandardResponse))
+      ).subscribe(res => {
+        if (uuid !== this.uuid()) return;
+        if (!res.success || !res.data) {
+          this.nodesError.set(res.error || 'Failed to load nodes');
+          return;
+        }
+        const nodes = [...(res.data.nodes as NodeSummary[])]
+          .sort((a, b) => (b.cpu_percent ?? -1) - (a.cpu_percent ?? -1) || a.name.localeCompare(b.name));
+        this.nodes.set(nodes);
+        if (nodes.length) {
+          this.selected.set([nodes[0].id]);
+          this.capture();
+        }
+      });
+    });
+  }
+
+  // "All nodes" and single nodes exclude each other
+  select(ids: string[]): void {
+    const wasAll = this.selected().includes(ALL);
+    if (ids.includes(ALL) && !wasAll) this.selected.set([ALL]);
+    else this.selected.set(ids.filter(id => id !== ALL));
+  }
+
+  selectBusiest(): void {
+    if (this.nodes().length) this.selected.set([this.nodes()[0].id]);
+  }
+
+  selectionLabel(): string {
+    const sel = this.selected();
+    if (sel.includes(ALL)) return `All nodes (${this.nodes().length})`;
+    const names = this.nodes().filter(n => sel.includes(n.id)).map(n => n.name);
+    return names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
+  }
+
+  capture(): void {
+    const sel = this.selected();
+    const uuid = this.uuid();
+    if (!sel.length || this.loading()) return;
+    this.loading.set(true);
+    this.error.set('');
+    this.backend.getHotThreadsNodes(uuid, sel.includes(ALL) ? [] : sel, this.threads()).pipe(
+      catchError(() => of({ success: false, error: 'Failed to connect to backend' } as StandardResponse))
+    ).subscribe(res => {
+      this.loading.set(false);
+      if (uuid !== this.uuid()) return;
+      if (res.success && res.data) this.result.set({ nodes: res.data.nodes, at: new Date(res.data.collected_at * 1000) });
+      else this.error.set(res.error || 'Failed to capture hot threads');
+    });
+  }
+
+  pct(value?: number | null): string {
+    return value === null || value === undefined ? '-' : `${Math.round(value)}%`;
+  }
+}

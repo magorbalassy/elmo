@@ -13,6 +13,7 @@ What you can see today (read-only):
 - **Indexing pressure:** memory use against the limit per node and per tier, the bottleneck stage (coordinating, primary or replica) and rejections.
 - **Ingest:** pipelines with docs/s, time per doc and failures, plus their processors.
 - **Indices, shards and tasks:** indices and data streams with ILM, unassigned shards with the allocation explanation, recoveries, and running tasks.
+- **Hot threads:** the busiest threads of the node with the highest CPU, or of any nodes you pick, captured on demand.
 
 How it works:
 
@@ -120,7 +121,7 @@ The pages do not query Elasticsearch directly: the collector (`backend/collector
 - Rates (index/s, search/s, rejections/s, old GC) are computed from the previous node stats sample, using the timestamps reported by Elasticsearch. The first sample, a new node or a restarted node (counter went down) show "-" until the next sample.
 - One backend replica only: with several replicas each one would poll Elasticsearch on its own.
 
-Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure` (with `metrics` / `since` for the history), `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node / unassigned reason, shards not started, active recoveries; with `node` the shards of one node), `/shards/list` (largest shards matching `search` / `state` / `node`, `limit`), `/shards/explain` (allocation explain of one copy, on demand), `/indices` (counts, first `limit` indices by `sort` matching `search` / `health` / `hide_system` / `write_only`, `view=flat|streams`, `rates` for indexing / search rates), `/indices/{index}/detail` (on demand), `/nodes/{id}/hot_threads` (on demand), `/tasks` (counts per action / node, the 100 longest running), `/ingest` (pipelines, with `metrics` / `since` for the history), `/ingest/pipelines/{name}` (processors on demand, busiest nodes), `/settings`, and `GET/PUT /polling` (on / off per cluster and data type, intervals with null = auto, last fetch per data type; PUT admin only).
+Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure` (with `metrics` / `since` for the history), `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node / unassigned reason, shards not started, active recoveries; with `node` the shards of one node), `/shards/list` (largest shards matching `search` / `state` / `node`, `limit`), `/shards/explain` (allocation explain of one copy, on demand), `/indices` (counts, first `limit` indices by `sort` matching `search` / `health` / `hide_system` / `write_only`, `view=flat|streams`, `rates` for indexing / search rates), `/indices/{index}/detail` (on demand), `/nodes/{id}/hot_threads` (on demand), `/hot_threads` (several nodes, split per node, on demand), `/tasks` (counts per action / node, the 100 longest running), `/ingest` (pipelines, with `metrics` / `since` for the history), `/ingest/pipelines/{name}` (processors on demand, busiest nodes), `/settings`, and `GET/PUT /polling` (on / off per cluster and data type, intervals with null = auto, last fetch per data type; PUT admin only).
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -345,6 +346,10 @@ Running tasks of the cluster (`GET _tasks?detailed=true`, collected, default eve
 - only top-level tasks in the table; their child tasks (e.g. the shard-level parts of a bulk, also on other nodes) open with the arrow in the first column
 - columns: action, node, running time, start time, cancellable, description (the query, bulk size, reindex source, cut after 2000 characters), task ID
 - a task whose parent already finished counts as top-level; up to 100 child tasks are listed per top-level task
+
+### Hot threads page
+
+The busiest threads of the chosen nodes (`GET _nodes/{ids}/hot_threads`, idle threads ignored, 500 ms sampling), captured only on "Capture", never polled. Opening the page captures the node with the highest CPU (nodes in the picker are sorted by CPU); any nodes or "All nodes" can be picked, and "Highest CPU" goes back to the default. Threads per node: 3 / 5 / 10 (shared with the node drawer, remembered in the browser). One collapsible panel per node: nodes with busy threads first and open, idle ones collapsed. Endpoint: `GET /api/clusters/{uuid}/hot_threads?nodes=<ids>&threads=` (empty `nodes` = all), split per node by the backend. The node drawer keeps its own Hot threads tab.
 
 ### Indexing pressure page
 
