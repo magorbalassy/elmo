@@ -5,7 +5,7 @@
 
 <mat-dialog-content>
   <div class="form">
-    <mat-form-field appearance="outline">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>Name</mat-label>
       <input matInput [(ngModel)]="name" placeholder="e.g. Internal Llama, Claude" />
       <mat-icon matPrefix>label</mat-icon>
@@ -16,37 +16,28 @@
       <mat-button-toggle value="anthropic">Anthropic</mat-button-toggle>
     </mat-button-toggle-group>
 
-    <mat-form-field appearance="outline">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>URL</mat-label>
       <input matInput [(ngModel)]="baseUrl" [placeholder]="urlPlaceholder()" />
       <mat-icon matPrefix>link</mat-icon>
-      <mat-hint>
-        @if (provider === 'openai') {
-          Base URL of the chat completions API (…/v1), e.g. http://ollama:11434/v1. Empty: {{ urlPlaceholder() }}
-        } @else {
-          Empty: {{ urlPlaceholder() }}
-        }
-      </mat-hint>
+      <mat-hint>{{ provider === 'openai' ? 'Base URL of the chat completions API (…/v1), e.g. http://ollama:11434/v1. ' : '' }}Empty: {{ urlPlaceholder() }}</mat-hint>
     </mat-form-field>
 
-    <mat-form-field appearance="outline">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>Model</mat-label>
       <input matInput [(ngModel)]="model" [placeholder]="provider === 'anthropic' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5, llama3.3:70b'" />
       <mat-icon matPrefix>psychology</mat-icon>
     </mat-form-field>
 
-    <mat-form-field appearance="outline">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>API key</mat-label>
       <input matInput type="password" [(ngModel)]="apiKey" autocomplete="off"
              [placeholder]="stored?.has_key ? 'Stored - leave empty to keep' : ''" />
       <mat-icon matPrefix>vpn_key</mat-icon>
-      <mat-hint>
-        @if (stored?.has_key) { Leave empty to keep the stored key. }
-        Optional for local servers. Stored encrypted.
-      </mat-hint>
+      <mat-hint>{{ stored?.has_key ? 'Leave empty to keep the stored key. ' : '' }}Optional for local servers. Stored encrypted.</mat-hint>
     </mat-form-field>
 
-    <mat-form-field appearance="outline">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>Max tokens per answer</mat-label>
       <input matInput type="number" min="1" [(ngModel)]="maxTokens" placeholder="Provider default" />
       <mat-icon matPrefix>data_usage</mat-icon>

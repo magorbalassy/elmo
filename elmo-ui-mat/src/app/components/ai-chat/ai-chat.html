@@ -45,12 +45,23 @@
         </div>
       } @else {
         <div class="turn assistant">
+          @if (t.thinking) {
+            @let thinkingNow = streaming() && $last && !t.text;
+            <div class="thinking-box">
+              <button class="context-toggle" (click)="toggleThinking($index)">
+                <mat-icon>{{ openThinking().has($index) ? 'expand_less' : 'expand_more' }}</mat-icon>
+                {{ thinkingNow ? 'Thinking...' : 'Thought process' }} ({{ t.thinking.length | number }} characters)
+                @if (thinkingNow) { <mat-spinner diameter="14"></mat-spinner> }
+              </button>
+              @if (openThinking().has($index)) { <pre class="thinking-text">{{ t.thinking }}</pre> }
+            </div>
+          }
           @if (t.text) {
             <div class="answer" [innerHTML]="t.html"></div>
             @if (!streaming() || !$last) {
               <button mat-icon-button class="copy" (click)="copy(t)" matTooltip="Copy the answer (Markdown)"><mat-icon>content_copy</mat-icon></button>
             }
-          } @else if (streaming() && $last) {
+          } @else if (streaming() && $last && !t.thinking) {
             <div class="thinking"><mat-spinner diameter="18"></mat-spinner> Waiting for the model...</div>
           }
           @if (t.error) {

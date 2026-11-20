@@ -124,6 +124,27 @@
   background: var(--mat-sys-surface-container-low);
 }
 
+.thinking-box {
+  margin-bottom: 0.4rem;
+
+  mat-spinner {
+    margin-left: 0.3rem;
+  }
+}
+
+.thinking-text {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 0.3rem 0 0;
+  padding: 0.5rem;
+  font-size: 0.8rem;
+  font-family: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--mat-sys-on-surface-variant);
+  border-left: 3px solid var(--mat-sys-outline-variant);
+}
+
 .thinking {
   display: flex;
   align-items: center;

@@ -24,11 +24,16 @@ def test_requests():
 
 
 def test_parse_event():
-    assert llm_client.parse_event("openai", json.dumps({"choices": [{"delta": {"content": "Hel"}}]})) == "Hel"
-    assert llm_client.parse_event("openai", "[DONE]") == ""
-    assert llm_client.parse_event("anthropic", json.dumps({"type": "content_block_delta",
-                                                           "delta": {"type": "text_delta", "text": "lo"}})) == "lo"
-    assert llm_client.parse_event("anthropic", json.dumps({"type": "message_start"})) == ""
+    parse = llm_client.parse_event
+    assert parse("openai", json.dumps({"choices": [{"delta": {"content": "Hel"}}]})) == ("text", "Hel")
+    assert parse("openai", json.dumps({"choices": [{"delta": {"content": None, "reasoning_content": "hm"}}]})) == ("thinking", "hm")
+    assert parse("openai", json.dumps({"choices": [{"delta": {"reasoning": "so"}}]})) == ("thinking", "so")
+    assert parse("openai", "[DONE]")[1] == ""
+    assert parse("anthropic", json.dumps({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "lo"}})) == ("text", "lo")
+    assert parse("anthropic", json.dumps({"type": "content_block_delta",
+                                          "delta": {"type": "thinking_delta", "thinking": "x"}})) == ("thinking", "x")
+    assert parse("anthropic", json.dumps({"type": "message_delta", "delta": {"stop_reason": "end_turn"}}))[1] == ""
+    assert parse("anthropic", json.dumps({"type": "message_start"}))[1] == ""
     with pytest.raises(llm_client.LlmError, match="overloaded"):
         llm_client.parse_event("anthropic", json.dumps({"type": "error", "error": {"message": "overloaded"}}))
     assert llm_client._error_message(401, '{"error": {"message": "bad key"}}') == "HTTP 401: bad key"
@@ -62,13 +67,16 @@ async def sse(request, events):
 def test_stream_openai_and_anthropic():
     async def openai(request):
         body = await request.json()
-        assert body["model"] == "m" and body["messages"][-1]["content"] == "q"
-        return await sse(request, [json.dumps({"choices": [{"delta": {"content": t}}]}) for t in ("O", "K")] + ["[DONE]"])
+        assert body["model"] == "m" and body["messages"][0]["role"] == "system"
+        return await sse(request, [json.dumps({"choices": [{"delta": {"reasoning_content": "think"}}]})]
+                         + [json.dumps({"choices": [{"delta": {"content": t}}]}) for t in ("O", "K")] + ["[DONE]"])
 
     async def collect(url, provider):
-        return "".join([t async for t in llm_client.stream_chat(endpoint(provider, url), [{"role": "user", "content": "q"}])])
+        parts = [p async for p in llm_client.stream_chat(endpoint(provider, url), [{"role": "user", "content": "q"}])]
+        return "".join(t for k, t in parts if k == "text"), "".join(t for k, t in parts if k == "thinking")
 
-    assert run_with_server(openai, lambda url: collect(url + "/v1", "openai")) == "OK"
+    assert run_with_server(openai, lambda url: collect(url + "/v1", "openai")) == ("OK", "think")
+    assert run_with_server(openai, lambda url: llm_client.test_endpoint(endpoint("openai", url + "/v1"))) == "OK"
 
     async def anthropic(request):
         assert request.path == "/v1/messages" and request.headers["x-api-key"] == "k"
@@ -76,7 +84,7 @@ def test_stream_openai_and_anthropic():
                   {"type": "message_stop"}]
         return await sse(request, [json.dumps(e) for e in events])
 
-    assert run_with_server(anthropic, lambda url: collect(url, "anthropic")) == "Hi"
+    assert run_with_server(anthropic, lambda url: collect(url, "anthropic")) == ("Hi", "")
 
 
 def test_stream_http_error():

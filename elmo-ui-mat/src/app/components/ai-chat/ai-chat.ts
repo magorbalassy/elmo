@@ -14,15 +14,31 @@ import { AiChatService } from '../../services/ai-chat';
 import { loadSetting, saveSetting } from '../../shared/poller';
 import { renderMarkdown } from '../../shared/markdown';
 
-// Must match LLM_ERROR_MARK in backend/elmo.py
-const ERROR_MARK = '\n[[elmo-error]]';
-
 interface Turn {
   role: 'user' | 'assistant';
   text: string;        // shown (the user's question / the answer so far)
   context?: string;    // first user turn: the data sent with the question
+  thinking?: string;   // the model's reasoning (shown collapsed, not sent back)
   error?: string;
   html?: string;       // rendered answer
+}
+
+// The answer stream so far (JSON lines from POST /api/llm/chat: {text} / {thinking} / {error}); an unfinished
+// last line is left for the next update
+function parseStream(raw: string): { text: string; thinking: string; error?: string } {
+  const out: { text: string; thinking: string; error?: string } = { text: '', thinking: '' };
+  const lines = raw.split('\n');
+  if (!raw.endsWith('\n')) lines.pop();
+  for (const line of lines) {
+    if (!line) continue;
+    try {
+      const part = JSON.parse(line);
+      if (typeof part.text === 'string') out.text += part.text;
+      else if (typeof part.thinking === 'string') out.thinking += part.thinking;
+      else if (typeof part.error === 'string') out.error = part.error;
+    } catch { /* not a complete line */ }
+  }
+  return out;
 }
 
 // "Ask AI" chat in a side panel: preset question (editable) + the data, then follow-up questions.
@@ -46,6 +62,8 @@ export class AiChatComponent {
   turns = signal<Turn[]>([]);
   streaming = signal(false);
   showContext = signal(false);
+  // turns whose thinking is expanded
+  openThinking = signal<Set<number>>(new Set());
   private sub: Subscription | null = null;
 
   constructor() {
@@ -57,6 +75,7 @@ export class AiChatComponent {
         this.stop();
         this.turns.set([]);
         this.showContext.set(false);
+        this.openThinking.set(new Set());
         this.draft.set(req?.question ?? '');
       });
     });
@@ -91,8 +110,10 @@ export class AiChatComponent {
     const req = this.chat.request();
     const question = this.draft().trim();
     if (!req || !question || this.streaming() || !this.endpointId()) return;
-    const first = this.turns().length === 0;
-    const turns: Turn[] = [...this.turns(), { role: 'user', text: question, context: first ? req.context : undefined }];
+    // a question that got no answer (error) is replaced by this one
+    const kept = this.lastFailed() ? this.turns().slice(0, -2) : this.turns();
+    const first = kept.length === 0;
+    const turns: Turn[] = [...kept, { role: 'user', text: question, context: first ? req.context : undefined }];
     const messages: ChatMessage[] = turns
       .filter(t => !t.error)
       .map(t => ({ role: t.role, content: t.context ? `${t.text}\n\n${t.context}` : t.text }));
@@ -107,12 +128,25 @@ export class AiChatComponent {
       error: err => {
         this.streaming.set(false);
         this.patchLast({ error: err?.status === 404 ? 'This endpoint is not available (any more)' : 'Failed to connect to backend' });
+        this.restoreFailed();
       },
       complete: () => {
         this.streaming.set(false);
         this.sub = null;
+        this.restoreFailed();
       }
     });
+  }
+
+  // The last answer failed without any text
+  private lastFailed(): boolean {
+    const last = this.turns().at(-1);
+    return !!last && last.role === 'assistant' && !!last.error && !last.text;
+  }
+
+  // No answer: the question goes back into the box, so Send asks it again (or an edited version)
+  private restoreFailed(): void {
+    if (this.lastFailed() && !this.draft().trim()) this.draft.set(this.turns().at(-2)?.text ?? '');
   }
 
   stop(): void {
@@ -125,10 +159,20 @@ export class AiChatComponent {
     navigator.clipboard?.writeText(t.text).catch(() => {});
   }
 
+  toggleThinking(i: number): void {
+    this.openThinking.update(set => {
+      const next = new Set(set);
+      next.has(i) ? next.delete(i) : next.add(i);
+      return next;
+    });
+  }
+
   private updateAnswer(raw: string): void {
-    const i = raw.indexOf(ERROR_MARK);
-    const text = i >= 0 ? raw.slice(0, i) : raw;
-    this.patchLast({ text, html: renderMarkdown(text), error: i >= 0 ? raw.slice(i + ERROR_MARK.length) : undefined });
+    const { text, thinking, error } = parseStream(raw);
+    const last = this.turns().at(-1);
+    // re-render only when the answer grew (thinking is shown as plain text)
+    const html = last && last.text === text ? last.html : renderMarkdown(text);
+    this.patchLast({ text, html, thinking: thinking || undefined, error });
     this.scrollDown();
   }
 

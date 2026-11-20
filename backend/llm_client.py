@@ -4,7 +4,7 @@
 
 import json
 import logging
-from typing import Any, AsyncIterator, Dict, List
+from typing import Any, AsyncIterator, Dict, List, Tuple
 
 import aiohttp
 
@@ -65,29 +65,37 @@ def _error_message(status: int, text: str) -> str:
     return f"HTTP {status}: {text[:300] or 'no details'}"
 
 
-def parse_event(provider: str, data: str) -> str:
-    """Text of one server-sent event's data ("" when it carries none); raises LlmError for an error event."""
+def parse_event(provider: str, data: str) -> Tuple[str, str]:
+    """("text" | "thinking", text) of one server-sent event's data (text "" when it carries none); raises LlmError
+    for an error event. Thinking: `reasoning_content` (llama.cpp, vLLM, DeepSeek) or `reasoning` (Ollama,
+    OpenRouter) in OpenAI-compatible deltas, thinking deltas from Anthropic."""
     if data == "[DONE]":
-        return ""
+        return "text", ""
     try:
         event = json.loads(data)
     except ValueError:
-        return ""
+        return "text", ""
     if not isinstance(event, dict):
-        return ""
+        return "text", ""
     if event.get("type") == "error" or ("error" in event and provider == "openai"):
         error = event.get("error")
         raise LlmError(error.get("message") if isinstance(error, dict) else str(error))
     if provider == "anthropic":
-        delta = event.get("delta") or {}
-        return delta.get("text") or "" if event.get("type") == "content_block_delta" else ""
+        delta = (event.get("delta") or {}) if event.get("type") == "content_block_delta" else {}
+        if delta.get("thinking"):
+            return "thinking", delta["thinking"]
+        return "text", delta.get("text") or ""
     choices = event.get("choices") or []
-    return ((choices[0].get("delta") or {}).get("content") or "") if choices else ""
+    delta = (choices[0].get("delta") or {}) if choices else {}
+    if delta.get("content"):
+        return "text", delta["content"]
+    return "thinking", delta.get("reasoning_content") or delta.get("reasoning") or ""
 
 
 async def stream_chat(endpoint: LlmEndpointConfig, messages: List[Dict[str, str]],
-                      max_tokens: Any = None) -> AsyncIterator[str]:
-    """Answer text as it arrives. Raises LlmError (HTTP error, error event) or aiohttp errors."""
+                      max_tokens: Any = None) -> AsyncIterator[Tuple[str, str]]:
+    """("text" | "thinking", text) as the answer arrives. Raises LlmError (HTTP error, error event) or aiohttp
+    errors."""
     req = _request(endpoint, messages, max_tokens if max_tokens is not None else endpoint.max_tokens)
     timeout = aiohttp.ClientTimeout(total=TOTAL_TIMEOUT, sock_connect=CONNECT_TIMEOUT)
     async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -102,14 +110,17 @@ async def stream_chat(endpoint: LlmEndpointConfig, messages: List[Dict[str, str]
                     line, buffer = buffer.split("\n", 1)
                     line = line.strip()
                     if line.startswith("data:"):
-                        text = parse_event(endpoint.provider, line[5:].strip())
+                        kind, text = parse_event(endpoint.provider, line[5:].strip())
                         if text:
-                            yield text
+                            yield kind, text
 
 
 async def test_endpoint(endpoint: LlmEndpointConfig) -> str:
-    """A tiny chat to check URL, key and model; returns the start of the answer."""
-    answer = ""
-    async for text in stream_chat(endpoint, [{"role": "user", "content": "Reply with the single word: OK"}], max_tokens=16):
-        answer += text
-    return answer.strip()[:100]
+    """A tiny chat to check URL, key and model; returns the start of the answer (or of the thinking, when the few
+    tokens allowed were all spent thinking)."""
+    parts = {"text": "", "thinking": ""}
+    async for kind, text in stream_chat(endpoint, [{"role": "user", "content": "Reply with the single word: OK"}], max_tokens=16):
+        parts[kind] += text
+    if parts["text"].strip() or not parts["thinking"].strip():
+        return parts["text"].strip()[:100]
+    return f"(thinking) {parts['thinking'].strip()[:100]}"

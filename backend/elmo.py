@@ -9,6 +9,7 @@
 # )
 # logger = logging.getLogger(__name__)
 import asyncio
+import json
 import logging
 import os
 import secrets
@@ -724,8 +725,6 @@ async def k8s_in_cluster_set(update: InClusterUpdate, current_user: User = Depen
 
 
 # --- LLM endpoints ("Ask AI") ---
-# Marks an error in a streamed answer (the text before it is the answer so far)
-LLM_ERROR_MARK = "\n[[elmo-error]]"
 DEFAULT_BASE_URLS = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
 
 
@@ -823,8 +822,8 @@ async def llm_available(current_user: User = Depends(get_current_user)):
 
 @api_router.post("/llm/chat")
 async def llm_chat(req: ChatRequest, current_user: User = Depends(get_current_user)):
-    """One answer to the conversation, streamed as plain text. An error ends the stream with LLM_ERROR_MARK and the
-    message. Nothing is stored."""
+    """One answer to the conversation, streamed as JSON lines: {"text": ...} answer parts, {"thinking": ...} parts
+    of the model's reasoning, {"error": ...} ends it on failure. Nothing is stored."""
     endpoint = llm_store.get(req.endpoint_id)
     if not endpoint or not can_use(endpoint, current_user):
         raise HTTPException(status_code=404, detail="LLM endpoint not found")
@@ -834,13 +833,13 @@ async def llm_chat(req: ChatRequest, current_user: User = Depends(get_current_us
 
     async def answer():
         try:
-            async for text in llm_client.stream_chat(endpoint, messages):
-                yield text
+            async for kind, text in llm_client.stream_chat(endpoint, messages):
+                yield json.dumps({kind: text}) + "\n"
         except Exception as e:
             logger.warning(f"LLM endpoint {endpoint.name} failed: {e}")
-            yield f"{LLM_ERROR_MARK}{str(e) or type(e).__name__}"
+            yield json.dumps({"error": str(e) or type(e).__name__}) + "\n"
 
-    return StreamingResponse(answer(), media_type="text/plain; charset=utf-8",
+    return StreamingResponse(answer(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
