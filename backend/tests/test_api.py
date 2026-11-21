@@ -222,7 +222,7 @@ def test_polling_intervals(client, state):
     url = f"/api/clusters/{uuid}/polling"
     d = client.get(url, headers=h).json()["data"]
     assert d["intervals"] == {"nodes": 10, "pressure": 10, "performance": 10, "health": 30, "shards": 30,
-                              "indices": 30, "index_stats": 30, "tasks": 30, "settings": 300,
+                              "indices": 30, "index_stats": 30, "tasks": 30, "pending_tasks": 30, "settings": 300,
                               "advisor": 300, "ingest": 30, "snapshots": 1800}
     assert d["auto"] == d["auto_types"] == ["index_stats", "indices", "shards"] and d["shard_count"] < 2000
     assert d["all"] is True and all(d["enabled"].values()) and d["status"]["health"]["polled"] is True

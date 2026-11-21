@@ -223,6 +223,9 @@ class HttpCluster:
     async def get_tasks(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         return await self.get("/_tasks", {"detailed": True, "group_by": "nodes"}, timeout)
 
+    async def get_pending_tasks(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_cluster/pending_tasks", None, timeout)
+
     async def get_cluster_settings(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         return await self.get("/_cluster/settings", {"flat_settings": True}, timeout)
 

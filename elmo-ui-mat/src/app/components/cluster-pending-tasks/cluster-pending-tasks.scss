@@ -1,0 +1,137 @@
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+
+  h2 {
+    margin: 0;
+  }
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 50vh;
+}
+
+.error-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 50vh;
+  text-align: center;
+}
+
+.error-icon {
+  font-size: 3rem;
+  height: 3rem;
+  width: 3rem;
+  color: var(--mat-sys-error);
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+  border-radius: 6px;
+  font-size: 0.875rem;
+
+  &.error-banner {
+    color: var(--mat-sys-on-error-container);
+    background: var(--mat-sys-error-container);
+  }
+}
+
+.section-card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.ok-icon {
+  color: #2e7d32;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+  font-weight: normal;
+  font-size: 0.875rem;
+}
+
+.help {
+  margin: 0.5rem 0 0;
+}
+
+.mono {
+  font-family: monospace;
+  font-size: 0.8rem;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+    white-space: nowrap;
+  }
+
+  th {
+    font-weight: 500;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .num {
+    text-align: right;
+  }
+
+  // long sources wrap
+  td.source {
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  tr.executing td {
+    background: color-mix(in srgb, var(--mat-sys-primary) 8%, transparent);
+  }
+}
+
+.chip {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  border: 1px solid var(--mat-sys-outline-variant);
+
+  &.warn {
+    color: #e65100;
+    border-color: #ffb74d;
+  }
+
+  &.bad {
+    color: var(--mat-sys-error);
+    border-color: var(--mat-sys-error);
+  }
+
+  &.busy {
+    color: var(--mat-sys-primary);
+    border-color: var(--mat-sys-primary);
+  }
+}

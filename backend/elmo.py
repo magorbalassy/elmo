@@ -1252,6 +1252,13 @@ async def get_tasks(cluster_uuid: str, refresh: bool = False, limit: int = Query
     return sample_response(collector, "tasks", Sample(data=data, collected_at=sample.collected_at))
 
 
+@api_router.get("/clusters/{cluster_uuid}/pending_tasks", response_model=StandardResponse)
+async def get_pending_tasks(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
+    """Cluster state changes waiting for the master: counts per priority and kind, the longest waiting
+    (collected)."""
+    return await collected(cluster_uuid, "pending_tasks", refresh)
+
+
 @api_router.get("/clusters/{cluster_uuid}/settings", response_model=StandardResponse)
 async def get_settings(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
     """Persistent / transient cluster settings (collected)."""

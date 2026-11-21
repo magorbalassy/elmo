@@ -12,6 +12,7 @@ export const routes: Routes = [
   { path: 'clusters/:uuid/nodes', canActivate: [authGuard], loadComponent: () => import('./components/cluster-nodes/cluster-nodes').then(m => m.ClusterNodesComponent) },
   { path: 'clusters/:uuid/performance', canActivate: [authGuard], loadComponent: () => import('./components/cluster-performance/cluster-performance').then(m => m.ClusterPerformanceComponent) },
   { path: 'clusters/:uuid/tasks', canActivate: [authGuard], loadComponent: () => import('./components/cluster-tasks/cluster-tasks').then(m => m.ClusterTasksComponent) },
+  { path: 'clusters/:uuid/pending-tasks', canActivate: [authGuard], loadComponent: () => import('./components/cluster-pending-tasks/cluster-pending-tasks').then(m => m.ClusterPendingTasksComponent) },
   { path: 'clusters/:uuid/hot-threads', canActivate: [authGuard], loadComponent: () => import('./components/cluster-hot-threads/cluster-hot-threads').then(m => m.ClusterHotThreadsComponent) },
   { path: 'clusters/:uuid/indices', canActivate: [authGuard], loadComponent: () => import('./components/cluster-indices/cluster-indices').then(m => m.ClusterIndicesComponent) },
   { path: 'clusters/:uuid/shards', canActivate: [authGuard], loadComponent: () => import('./components/cluster-shards/cluster-shards').then(m => m.ClusterShardsComponent) },

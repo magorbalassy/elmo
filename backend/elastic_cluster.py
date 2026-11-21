@@ -259,6 +259,10 @@ class ElasticCluster:
         """Running tasks with descriptions, grouped by node (gives the node names too)."""
         return _body(await self._quick(timeout).tasks.list(detailed=True, group_by="nodes"))
 
+    async def get_pending_tasks(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Cluster-level changes waiting for the master (create index, mapping updates, shard started...)."""
+        return _body(await self._quick(timeout).cluster.pending_tasks())
+
     async def get_cluster_settings(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Persistent and transient cluster settings (flat)."""
         return _body(await self._quick(timeout).cluster.get_settings(flat_settings=True))

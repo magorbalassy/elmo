@@ -16,6 +16,7 @@ DEFAULT_INTERVALS: Dict[str, Optional[int]] = {
     "indices": None,
     "index_stats": None,
     "tasks": 30,
+    "pending_tasks": 30,
     "settings": 300,
     "advisor": 300,
     "ingest": 30,

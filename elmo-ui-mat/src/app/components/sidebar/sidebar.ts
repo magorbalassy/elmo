@@ -53,7 +53,8 @@ export class SidebarComponent {
     { label: 'Shards', icon: 'grid_view', route: 'shards' },
     { label: 'Snapshots', icon: 'backup', route: 'snapshots' },
     { label: 'Tasks', icon: 'pending_actions', route: 'tasks' },
-    { label: 'Hot threads', icon: 'local_fire_department', route: 'hot-threads' }
+    { label: 'Hot threads', icon: 'local_fire_department', route: 'hot-threads' },
+    { label: 'Pending tasks', icon: 'hourglass_top', route: 'pending-tasks' }
   ];
 
   navigate(item: NavItem): void {

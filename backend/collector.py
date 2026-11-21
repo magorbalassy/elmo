@@ -18,6 +18,7 @@ import advisor
 import index_summary
 import ingest_stats
 import node_summary
+import pending_summary
 import perf_stats
 import pressure_summary
 import snapshot_summary
@@ -352,6 +353,7 @@ class ClusterCollector:
             "health": lambda: self.cluster.health(timeout=FETCH_TIMEOUT),
             "shards": self._fetch_shards,
             "tasks": self._fetch_tasks,
+            "pending_tasks": self._fetch_pending_tasks,
             "indices": self._fetch_indices,
             "index_stats": self._fetch_index_stats,
             "settings": lambda: self.cluster.get_cluster_settings(timeout=FETCH_TIMEOUT),
@@ -651,3 +653,6 @@ class ClusterCollector:
 
     async def _fetch_tasks(self) -> Dict[str, Any]:
         return summarize_tasks(await self.cluster.get_tasks(timeout=FETCH_TIMEOUT))
+
+    async def _fetch_pending_tasks(self) -> Dict[str, Any]:
+        return pending_summary.summarize_pending(await self.cluster.get_pending_tasks(timeout=FETCH_TIMEOUT))

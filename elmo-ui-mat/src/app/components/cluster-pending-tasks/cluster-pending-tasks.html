@@ -1,0 +1,95 @@
+<div class="page-header">
+  <h2>Pending tasks</h2>
+  <app-refresh-control
+    [polled]="polling.polled()"
+    [interval]="polling.interval()"
+    [lastUpdated]="lastUpdated()"
+    [stale]="!!error() && !!data()"
+    [loading]="fetching()"
+    (refreshNow)="refreshNow()" />
+</div>
+
+@if (!data()) {
+  @if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+      <button mat-flat-button (click)="refreshNow()"><mat-icon>refresh</mat-icon> Retry</button>
+    </div>
+  } @else {
+    <div class="loading"><mat-spinner></mat-spinner></div>
+  }
+} @else {
+  @let d = data()!;
+  @if (error()) {
+    <div class="banner error-banner">
+      <mat-icon>sync_problem</mat-icon>
+      Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+    </div>
+  }
+
+  <!-- Summary -->
+  <div class="section-card">
+    <div class="section-card-title">
+      @if (d.total) {
+        {{ d.total }} pending
+        @if (d.executing) { <span class="chip busy">{{ d.executing }} executing</span> }
+        <span class="muted">oldest waiting {{ duration(d.oldest_ms) }}</span>
+        @for (p of priorities(); track p[0]) {
+          <span class="chip" [ngClass]="priorityClass(p[0])">{{ p[0] }} {{ p[1] }}</span>
+        }
+      } @else {
+        <mat-icon class="ok-icon">check_circle</mat-icon> No pending tasks
+      }
+    </div>
+    <p class="muted help">
+      Cluster state changes (create index, mapping updates, shard started, settings...) waiting for the elected master,
+      which applies them one at a time. A few for a moment is normal; a growing queue or long waits mean the master is
+      overloaded (often by many shards, many mapping updates or a slow node), which delays index creation and shard allocation.
+    </p>
+  </div>
+
+  @if (d.total) {
+    <!-- Per kind -->
+    <div class="section-card">
+      <div class="section-card-title">Per kind of change</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Kind</th><th class="num">Count</th><th class="num">Oldest wait</th></tr></thead>
+          <tbody>
+            @for (k of d.kinds; track k.kind) {
+              <tr><td class="mono">{{ k.kind }}</td><td class="num">{{ k.count }}</td><td class="num">{{ duration(k.oldest_ms) }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tasks -->
+    <div class="section-card">
+      <div class="section-card-title">
+        Tasks
+        <span class="muted">(longest waiting first{{ d.total > d.tasks.length ? ', ' + d.tasks.length + ' of ' + d.total : '' }})</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th class="num">Waiting</th><th>Priority</th><th>Kind</th><th>Source</th><th class="num">Order</th></tr></thead>
+          <tbody>
+            @for (t of d.tasks; track t.insert_order ?? $index) {
+              <tr [class.executing]="t.executing">
+                <td class="num">{{ duration(t.time_in_queue_ms) }}</td>
+                <td><span class="chip" [ngClass]="priorityClass(t.priority ?? '')">{{ t.priority ?? '-' }}</span></td>
+                <td class="mono">
+                  {{ t.kind }}
+                  @if (t.executing) { <span class="chip busy">executing</span> }
+                </td>
+                <td class="mono source">{{ t.source }}</td>
+                <td class="num muted">{{ t.insert_order ?? '-' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+}

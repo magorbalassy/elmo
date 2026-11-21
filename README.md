@@ -16,6 +16,7 @@ What you can see today (read-only):
 - **Snapshots:** SLM policies with their last success / failure, repositories, running and recent snapshots.
 - **Certificates & license:** expiry of the TLS certificates and the license, with advisor warnings.
 - **Ask AI:** send the open page (cluster health, performance, a node), hot threads, advisor findings or shard explanations to an LLM (OpenAI-compatible or Anthropic) and chat about them.
+- **Pending tasks:** cluster state changes waiting for the master, per priority and kind, the longest waiting.
 - **Hot threads:** the busiest threads of the node with the highest CPU, or of any nodes you pick, captured on demand.
 
 How it works:
@@ -116,7 +117,7 @@ The clusters list comes from the stored config (instant), the status of each clu
 The pages do not query Elasticsearch directly: the collector (`backend/collector.py`) polls the clusters in the background and keeps the last sample per cluster and data type; the pages only read these samples.
 - Background polling per cluster and data type, whether anyone looks or not. It can be turned off for a whole cluster (the "Polling" toggle on the cluster page) or per data type (the polling panel next to it, the tune icon); admins change it, viewers see it. A data type that is off is fetched only with the refresh button; its pages show the cached data with a "Polling off" note.
 - Several viewers of the same cluster share one sample, so the load on Elasticsearch does not grow with the number of users. Requests arriving together share one fetch.
-- Polling interval per cluster and data type (stored in the database, missing = default): node stats 10s, indexing pressure 10s, performance 10s, health 30s, tasks 30s, ingest pipelines 30s, cluster settings 5m, health advisor 5m; shards, indices and index rates on auto: by shard count (cluster health), 30s under 2,000 shards, 60s up to 10,000, 120s above ("Auto" in the polling panel; a value set by hand wins). Intervals 5s to 1h. Each data type is fetched again when its interval has passed since the previous fetch started.
+- Polling interval per cluster and data type (stored in the database, missing = default): node stats 10s, indexing pressure 10s, performance 10s, health 30s, tasks 30s, pending tasks 30s, ingest pipelines 30s, cluster settings 5m, health advisor 5m; shards, indices and index rates on auto: by shard count (cluster health), 30s under 2,000 shards, 60s up to 10,000, 120s above ("Auto" in the polling panel; a value set by hand wins). Intervals 5s to 1h. Each data type is fetched again when its interval has passed since the previous fetch started.
 - The pages read the backend just after the next sample is expected (`next_in` returned with the data), every 30s while the data type is off, and not at all while the browser tab is hidden.
 - The polling panel shows per data type when it was fetched last, how long it took and the last error.
 - The refresh button asks for a new sample (unless the current one is younger than 5s).
@@ -124,7 +125,7 @@ The pages do not query Elasticsearch directly: the collector (`backend/collector
 - Rates (index/s, search/s, rejections/s, old GC) are computed from the previous node stats sample, using the timestamps reported by Elasticsearch. The first sample, a new node or a restarted node (counter went down) show "-" until the next sample.
 - One backend replica only: with several replicas each one would poll Elasticsearch on its own.
 
-Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure` (with `metrics` / `since` for the history), `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node / unassigned reason, shards not started, active recoveries; with `node` the shards of one node), `/shards/list` (largest shards matching `search` / `state` / `node`, `limit`), `/shards/explain` (allocation explain of one copy, on demand), `/indices` (counts, first `limit` indices by `sort` matching `search` / `health` / `hide_system` / `write_only`, `view=flat|streams`, `rates` for indexing / search rates), `/indices/{index}/detail` (on demand), `/nodes/{id}/hot_threads` (on demand), `/hot_threads` (several nodes, split per node, on demand), `/snapshots` (SLM, repositories, running and newest snapshots), `/tasks` (counts per action / node, the 100 longest running), `/ingest` (pipelines, with `metrics` / `since` for the history), `/ingest/pipelines/{name}` (processors on demand, busiest nodes), `/settings`, and `GET/PUT /polling` (on / off per cluster and data type, intervals with null = auto, last fetch per data type; PUT admin only).
+Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure` (with `metrics` / `since` for the history), `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node / unassigned reason, shards not started, active recoveries; with `node` the shards of one node), `/shards/list` (largest shards matching `search` / `state` / `node`, `limit`), `/shards/explain` (allocation explain of one copy, on demand), `/indices` (counts, first `limit` indices by `sort` matching `search` / `health` / `hide_system` / `write_only`, `view=flat|streams`, `rates` for indexing / search rates), `/indices/{index}/detail` (on demand), `/nodes/{id}/hot_threads` (on demand), `/hot_threads` (several nodes, split per node, on demand), `/snapshots` (SLM, repositories, running and newest snapshots), `/tasks` (counts per action / node, the 100 longest running), `/pending_tasks` (counts per priority / kind, the 500 longest waiting), `/ingest` (pipelines, with `metrics` / `since` for the history), `/ingest/pipelines/{name}` (processors on demand, busiest nodes), `/settings`, and `GET/PUT /polling` (on / off per cluster and data type, intervals with null = auto, last fetch per data type; PUT admin only).
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -220,6 +221,7 @@ Admins add LLM endpoints on the AI page (top menu): OpenAI-compatible (`<url>/ch
 - Performance page, "Why is it slow?": fetched on click for the selected time range: current values per node, active thread pools and circuit breakers, each metric of the page as 10 averages over the range (cluster line plus the 3 highest nodes), and the node table
 - Node drawer: the same for one node over the drawer's time range, with the cluster totals and all nodes for comparison
 - Shard explanation: the summarized allocation explain
+- Pending tasks page: the counts per priority / kind and the 50 longest waiting
 
 Buttons next to single items: each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, and the shard explanation.
 
@@ -384,6 +386,10 @@ Running tasks of the cluster (`GET _tasks?detailed=true`, collected, default eve
 ### Hot threads page
 
 The busiest threads of the chosen nodes (`GET _nodes/{ids}/hot_threads`, idle threads ignored, 500 ms sampling), captured only on "Capture", never polled. Opening the page captures the node with the highest CPU (nodes in the picker are sorted by CPU); any nodes or "All nodes" can be picked, and "Highest CPU" goes back to the default. Threads per node: 3 / 5 / 10 (shared with the node drawer, remembered in the browser). One collapsible panel per node: nodes with busy threads first and open, idle ones collapsed. Endpoint: `GET /api/clusters/{uuid}/hot_threads?nodes=<ids>&threads=` (empty `nodes` = all), split per node by the backend. The node drawer keeps its own Hot threads tab.
+
+### Pending tasks page
+
+Cluster state changes waiting for the elected master (`GET _cluster/pending_tasks`, collected, default every 30s): the count, how many are executing, the oldest wait and the count per priority; a table per kind of change (the source up to the first space or bracket: `create-index`, `put-mapping`, `shard-started`...) with the count and the oldest wait; and the 500 longest waiting tasks (wait, priority, kind, source cut after 1000 characters, insert order). The toolbar Ask AI sends the counts, the kinds and the 50 longest waiting.
 
 ### Indexing pressure page
 
