@@ -217,6 +217,7 @@ Admins add LLM endpoints on the AI page (top menu): OpenAI-compatible (`<url>/ch
 
 "Ask AI" buttons (shown when the user has an endpoint):
 - Health page, "What to look at first?": cluster health, the failed / unknown advisor checks (passed ones by name), and a table of all nodes (CPU, load, heap, RAM, disk, rates, queues, rejections, indexing pressure, old GC, swap)
+- Performance page, "Why is it slow?": fetched on click for the selected time range: current values per node, active thread pools and circuit breakers, each metric of the page as 10 averages over the range (cluster line plus the 3 highest nodes), and the node table
 - each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, and the shard allocation explanation
 
 At most 200 nodes are listed (the rest is counted). A button opens a chat panel on the right with a preset question (editable) and the data sent with it (collapsed, "Data sent"); follow-up questions keep the conversation. The answer streams in, rendered as Markdown. Reasoning models' thinking (`reasoning_content` / `reasoning` from OpenAI-compatible servers such as llama.cpp, Jan, Ollama, vLLM) streams into a collapsed "Thinking..." section above the answer; it is not sent back with follow-up questions. A question that fails without an answer goes back into the question box, so Send asks it again. The whole conversation is sent with every question; nothing is stored, closing the panel (X or Esc) ends the chat. The data is cut after 60,000 characters.

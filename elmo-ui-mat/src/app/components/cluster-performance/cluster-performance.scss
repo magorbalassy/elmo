@@ -9,6 +9,22 @@
   h2 {
     margin: 0;
   }
+
+  // next to the refresh control
+  .ask-ai {
+    margin-left: auto;
+
+    mat-spinner {
+      display: inline-block;
+      margin-right: 0.4rem;
+      vertical-align: middle;
+    }
+  }
+
+  .ai-error {
+    color: var(--mat-sys-error);
+    font-size: 0.85rem;
+  }
 }
 
 .loading,
