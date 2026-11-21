@@ -21,6 +21,8 @@ import { AdvisorCardComponent, AdvisorData, CertificateInfo, LicenseInfo } from 
 const EXPIRY_WARN_DAYS = 30;
 import { ClusterPolling, formatBytes } from '../../shared/poller';
 import { ClusterTotals, NodeSummary, formatRate } from '../../shared/nodes';
+import { AiChatService, contextBlock } from '../../services/ai-chat';
+import { clusterHealthContext } from '../../shared/ai-context';
 
 interface NodesSummary {
   cluster_name: string;
@@ -58,6 +60,7 @@ interface NodesSummary {
 export class ClusterDetailComponent {
   private backend = inject(BackendService);
   private route = inject(ActivatedRoute);
+  aiChat = inject(AiChatService);
   // Reading of the node stats collected in the background
   polling = new ClusterPolling();
   uuid = signal('');
@@ -79,6 +82,7 @@ export class ClusterDetailComponent {
   readonly rate = formatRate;
 
   // From the advisor card's answers
+  private advisor = signal<AdvisorData | null>(null);
   certificates = signal<CertificateInfo[] | null>(null);
   license = signal<LicenseInfo | null>(null);
   advisorErrors = signal<Record<string, string>>({});
@@ -94,6 +98,7 @@ export class ClusterDetailComponent {
         this.data.set(null);
         this.error.set('');
         this.lastUpdated.set(null);
+        this.advisor.set(null);
         this.certificates.set(null);
         this.license.set(null);
         this.advisorErrors.set({});
@@ -140,7 +145,19 @@ export class ClusterDetailComponent {
     });
   }
 
+  askAi(): void {
+    const d = this.data();
+    if (!d) return;
+    this.aiChat.open({
+      title: `Cluster: ${d.cluster_name}`,
+      question: 'What should I look at first in this cluster? Rank the problems by urgency, explain the likely causes and what to do.',
+      context: contextBlock('Elasticsearch cluster overview (collected by Elmo)',
+        clusterHealthContext(d.cluster_name, d.health, d.totals, d.nodes, d.flags, this.advisor())),
+    });
+  }
+
   advisorLoaded(d: AdvisorData): void {
+    this.advisor.set(d);
     this.certificates.set(d.certificates);
     this.license.set(d.license);
     this.advisorErrors.set(d.errors ?? {});
