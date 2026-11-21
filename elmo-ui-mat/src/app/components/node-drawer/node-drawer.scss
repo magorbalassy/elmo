@@ -57,11 +57,6 @@
   align-items: center;
   gap: 0.25rem;
   flex-shrink: 0;
-
-  // last Ask AI attempt failed (the tooltip says why)
-  .ai-failed {
-    color: var(--mat-sys-error);
-  }
 }
 
 .updated {

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { NavigationEnd, Router } from '@angular/router';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
@@ -16,7 +16,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { NodeDrawerService } from '../../services/node-drawer';
-import { AiChatService, contextBlock } from '../../services/ai-chat';
+import { AiChatRequest, AiChatService, contextBlock } from '../../services/ai-chat';
 import { ThemeService } from '../../services/theme';
 import { LineChartComponent } from '../line-chart/line-chart';
 import { formatDuration } from '../cluster-tasks/cluster-tasks';
@@ -143,8 +143,6 @@ export class NodeDrawerComponent {
   hotThreads = signal<{ text: string; at: Date } | null>(null);
   hotThreadsLoading = signal(false);
   hotThreadsError = signal('');
-  aiLoading = signal(false);
-  aiError = signal('');
 
   // Chart history of this node
   private timestamps = signal<number[]>([]);
@@ -241,6 +239,17 @@ export class NodeDrawerComponent {
     effect(() => saveSetting('drawer.range', this.range()));
     effect(() => saveSetting('drawer.hidePersistent', this.hidePersistent()));
     effect(() => saveSetting('drawer.hotThreads', this.hotThreadsCount()));
+
+    // Open node: the toolbar Ask AI button asks about it
+    effect(onCleanup => {
+      const n = this.node();
+      if (!n) return;
+      onCleanup(untracked(() => this.aiChat.register('panel', {
+        hint: `How is ${n.name} doing? (node stats, all performance metrics with history, compared with the cluster)`,
+        ready: () => true,
+        build: () => this.aiRequest(n),
+      })));
+    });
 
     // Another cluster opened: close
     this.router.events.pipe(filter(e => e instanceof NavigationEnd), takeUntilDestroyed()).subscribe(e => {
@@ -376,46 +385,38 @@ export class NodeDrawerComponent {
     });
   }
 
-  // This node's stats, all performance metrics with their history (drawer time range) and the cluster totals
-  askAiNode(): void {
-    const n = this.node();
-    if (!n) return;
+  // Toolbar Ask AI: this node's stats, all performance metrics with their history (drawer time range) and the cluster totals
+  private aiRequest(n: { uuid: string; id: string; name: string }): Observable<AiChatRequest> {
     const minutes = this.range();
-    this.aiLoading.set(true);
-    this.aiError.set('');
-    forkJoin([
+    return forkJoin([
       this.backend.getPerformance(n.uuid, false, AI_PERF_KEYS, Date.now() / 1000 - minutes * 60 - 60, n.id),
       this.backend.getNodesSummary(n.uuid, false),
     ]).pipe(
-      catchError(() => of([{ success: false, error: 'Failed to connect to backend' }, null] as [StandardResponse, StandardResponse | null]))
-    ).subscribe(([perf, nodes]) => {
-      this.aiLoading.set(false);
-      if (this.node()?.id !== n.id) return;
-      if (!nodes?.success || !nodes.data) {
-        this.aiError.set(nodes?.error || perf.error || 'Failed to load the node stats');
-        return;
-      }
-      const all = nodes.data.nodes as NodeSummary[];
-      const s = all.find(x => x.id === n.id);
-      const parts = [
-        `Cluster: ${nodes.data.cluster_name}, health ${nodes.data.health?.status ?? '-'}`,
-        'Cluster totals: ' + totalsLine(nodes.data.totals, all.length),
-        '', `Node ${n.name}${s ? ` (roles: ${s.roles.join(', ') || 'coordinating only'})` : ' (not in the node stats)'}:`,
-        s ? nodeTable([s]) : '-',
-      ];
-      if (perf.success && perf.data) {
-        const p = perf.data as PerfSample;
-        parts.push('', 'Current performance values (since the previous sample):', perfTable(p), '', poolsAndBreakers(p), '', historySummary(p, minutes));
-      } else {
-        parts.push('', `Performance metrics not available: ${perf.error || 'unknown error'}`);
-      }
-      if (all.length > 1) parts.push('', 'All nodes for comparison (busiest CPU first):', nodeTable(all));
-      this.aiChat.open({
-        title: `Node: ${n.name}`,
-        question: 'How is this node doing compared with the rest of the cluster? Is anything wrong or limiting it, and what should I check?',
-        context: contextBlock('Elasticsearch node stats (collected by Elmo)', parts.join('\n')),
-      });
-    });
+      catchError(() => of([{ success: false, error: 'Failed to connect to backend' }, null] as [StandardResponse, StandardResponse | null])),
+      map(([perf, nodes]) => {
+        if (!nodes?.success || !nodes.data) throw new Error(nodes?.error || perf.error || 'Failed to load the node stats');
+        const all = nodes.data.nodes as NodeSummary[];
+        const s = all.find(x => x.id === n.id);
+        const parts = [
+          `Cluster: ${nodes.data.cluster_name}, health ${nodes.data.health?.status ?? '-'}`,
+          'Cluster totals: ' + totalsLine(nodes.data.totals, all.length),
+          '', `Node ${n.name}${s ? ` (roles: ${s.roles.join(', ') || 'coordinating only'})` : ' (not in the node stats)'}:`,
+          s ? nodeTable([s]) : '-',
+        ];
+        if (perf.success && perf.data) {
+          const p = perf.data as PerfSample;
+          parts.push('', 'Current performance values (since the previous sample):', perfTable(p), '', poolsAndBreakers(p), '', historySummary(p, minutes));
+        } else {
+          parts.push('', `Performance metrics not available: ${perf.error || 'unknown error'}`);
+        }
+        if (all.length > 1) parts.push('', 'All nodes for comparison (busiest CPU first):', nodeTable(all));
+        return {
+          title: `Node: ${n.name}`,
+          question: 'How is this node doing compared with the rest of the cluster? Is anything wrong or limiting it, and what should I check?',
+          context: contextBlock('Elasticsearch node stats (collected by Elmo)', parts.join('\n')),
+        };
+      })
+    );
   }
 
   pct(value?: number | null): string {
@@ -434,7 +435,6 @@ export class NodeDrawerComponent {
     this.shards.set(null);
     this.hotThreads.set(null);
     this.hotThreadsError.set('');
-    this.aiError.set('');
   }
 
   private resetHistory(): void {

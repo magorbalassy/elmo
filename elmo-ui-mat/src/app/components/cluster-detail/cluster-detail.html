@@ -1,11 +1,6 @@
 <div class="page-header">
   <h2>{{ data()?.cluster_name || 'Cluster' }}</h2>
   <span class="spacer"></span>
-  @if (aiChat.available() && data()) {
-    <button mat-stroked-button (click)="askAi()" matTooltip="Send the cluster health, the advisor findings and the node stats to an AI model">
-      <mat-icon>smart_toy</mat-icon> What to look at first?
-    </button>
-  }
   @if (pollingAll() !== null) {
     <mat-slide-toggle class="polling-toggle" [checked]="pollingAll()!" (change)="setPollingAll($event.checked)"
                       [disabled]="!isAdmin()"

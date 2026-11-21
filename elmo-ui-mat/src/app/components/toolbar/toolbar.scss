@@ -80,6 +80,26 @@ mat-toolbar {
   --toolbar-fg: var(--mat-sys-on-primary-container);
 }
 
+// The color overrides above hide Material's disabled look
+.ask-ai {
+  &:disabled,
+  &[aria-disabled='true'] {
+    opacity: 0.5;
+  }
+
+  mat-spinner {
+    display: inline-block;
+    margin-right: 0.5rem;
+    vertical-align: middle;
+    --mat-progress-spinner-active-indicator-color: currentColor;
+  }
+
+  // last attempt failed (the tooltip says why)
+  .ai-failed {
+    color: var(--mat-sys-error-container) !important;
+  }
+}
+
 .username {
   font-size: 0.875rem;
   margin-right: 0.5rem;

@@ -25,6 +25,18 @@
     </mat-form-field>
   }
 
+  <!-- Ask AI about the open page / panel (disabled on pages without cluster data) -->
+  @if (aiChat.available()) {
+    @let src = aiChat.source();
+    <button mat-button class="ask-ai" (click)="aiChat.askSource()" disabledInteractive
+            [disabled]="!src || !src.ready() || aiChat.sourceLoading()"
+            [matTooltip]="aiChat.sourceError() || (src ? 'Ask AI: ' + src.hint : 'No cluster data on this page to ask about')">
+      @if (aiChat.sourceLoading()) { <mat-spinner diameter="18"></mat-spinner> }
+      @else { <mat-icon [class.ai-failed]="!!aiChat.sourceError()">smart_toy</mat-icon> }
+      Ask AI
+    </button>
+  }
+
   <!-- Spacer -->
   <span class="spacer"></span>
 

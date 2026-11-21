@@ -15,7 +15,7 @@ What you can see today (read-only):
 - **Indices, shards and tasks:** indices and data streams with ILM, unassigned shards with the allocation explanation, recoveries, and running tasks.
 - **Snapshots:** SLM policies with their last success / failure, repositories, running and recent snapshots.
 - **Certificates & license:** expiry of the TLS certificates and the license, with advisor warnings.
-- **Ask AI:** send hot threads, advisor findings or shard explanations to an LLM (OpenAI-compatible or Anthropic) and chat about them.
+- **Ask AI:** send the open page (cluster health, performance, a node), hot threads, advisor findings or shard explanations to an LLM (OpenAI-compatible or Anthropic) and chat about them.
 - **Hot threads:** the busiest threads of the node with the highest CPU, or of any nodes you pick, captured on demand.
 
 How it works:
@@ -215,11 +215,13 @@ Add opens the cluster form prefilled with the service URL and the ECK CA; authen
 
 Admins add LLM endpoints on the AI page (top menu): OpenAI-compatible (`<url>/chat/completions`: OpenAI, Azure OpenAI, Ollama, vLLM, LM Studio, LiteLLM...) or Anthropic (`/v1/messages`), with URL (empty = the provider's default), model, API key (optional, stored encrypted, never returned), max tokens per answer (empty = provider default; Anthropic 4096), "viewers can use it" (admins always can) and TLS verification. "Test" sends a tiny chat; saving does not test. No usage limits.
 
-"Ask AI" buttons (shown when the user has an endpoint):
+"Ask AI" (shown when the user has an endpoint). The button in the top toolbar asks about the open page, or about the panel open over it (node drawer, shard explanation); its tooltip says what it sends. It is disabled on pages without cluster data to send:
 - Health page, "What to look at first?": cluster health, the failed / unknown advisor checks (passed ones by name), and a table of all nodes (CPU, load, heap, RAM, disk, rates, queues, rejections, indexing pressure, old GC, swap)
 - Performance page, "Why is it slow?": fetched on click for the selected time range: current values per node, active thread pools and circuit breakers, each metric of the page as 10 averages over the range (cluster line plus the 3 highest nodes), and the node table
-- Node drawer (robot icon in the header): the same for one node over the drawer's time range, with the cluster totals and all nodes for comparison
-- each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, and the shard allocation explanation
+- Node drawer: the same for one node over the drawer's time range, with the cluster totals and all nodes for comparison
+- Shard explanation: the summarized allocation explain
+
+Buttons next to single items: each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, and the shard explanation.
 
 At most 200 nodes are listed (the rest is counted). A button opens a chat panel on the right with a preset question (editable) and the data sent with it (collapsed, "Data sent"); follow-up questions keep the conversation. The answer streams in, rendered as Markdown. Reasoning models' thinking (`reasoning_content` / `reasoning` from OpenAI-compatible servers such as llama.cpp, Jan, Ollama, vLLM) streams into a collapsed "Thinking..." section above the answer; it is not sent back with follow-up questions. A question that fails without an answer goes back into the question box, so Send asks it again. The whole conversation is sent with every question; nothing is stored, closing the panel (X or Esc) ends the chat. The data is cut after 60,000 characters.
 

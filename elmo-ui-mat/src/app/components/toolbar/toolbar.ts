@@ -8,7 +8,9 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { BackendService } from '../../services/backend';
+import { AiChatService } from '../../services/ai-chat';
 import { ClusterService } from '../../services/cluster';
 import { ThemeService } from '../../services/theme';
 import { LayoutService } from '../../services/layout';
@@ -25,7 +27,8 @@ import { LayoutService } from '../../services/layout';
     MatIconModule,
     MatSelectModule,
     MatFormFieldModule,
-    MatTooltipModule
+    MatTooltipModule,
+    MatProgressSpinnerModule
   ],
   templateUrl: './toolbar.html',
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -36,6 +39,7 @@ export class ToolbarComponent {
   clusterService = inject(ClusterService);
   themeService = inject(ThemeService);
   layout = inject(LayoutService);
+  aiChat = inject(AiChatService);
   private router = inject(Router);
 
   onClusterChange(uuid: string): void {

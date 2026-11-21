@@ -11,12 +11,6 @@
       @if (lastUpdated()) {
         <span class="updated" [class.stale]="!!error()">{{ error() ? 'Outdated:' : 'Updated' }} {{ lastUpdated() | date:'HH:mm:ss' }}</span>
       }
-      @if (aiChat.available()) {
-        <button mat-icon-button (click)="askAiNode()" [disabled]="aiLoading()"
-                [matTooltip]="aiError() || 'Ask AI about this node: its stats, performance metrics and history (' + range() + ' min) compared with the cluster'">
-          @if (aiLoading()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon [class.ai-failed]="!!aiError()">smart_toy</mat-icon> }
-        </button>
-      }
       <button mat-icon-button (click)="refreshNow()" [disabled]="fetching() || hotThreadsLoading()" matTooltip="Refresh now">
         @if (fetching() || hotThreadsLoading()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>refresh</mat-icon> }
       </button>

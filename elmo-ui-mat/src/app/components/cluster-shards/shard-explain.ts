@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, HostListener, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, effect, inject, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { catchError, of } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,7 +7,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { UNASSIGNED_REASONS } from '../../shared/shards';
-import { AiChatService, contextBlock } from '../../services/ai-chat';
+import { AiChatRequest, AiChatService, contextBlock } from '../../services/ai-chat';
 
 // Shard copy to explain; node = the node holding an assigned copy
 export interface ExplainTarget {
@@ -78,6 +78,13 @@ export class ShardExplainComponent {
   readonly reasonHelp = UNASSIGNED_REASONS;
 
   constructor() {
+    // Open: the toolbar Ask AI button asks about this shard copy
+    this.aiChat.register('panel', {
+      hint: 'Why is this shard copy where it is (or unassigned)? (allocation explain)',
+      ready: () => !!this.data(),
+      build: () => of(this.aiRequest(this.data()!)),
+    }, inject(DestroyRef));
+
     // A new target (another row clicked): explain it
     effect(() => {
       const t = this.target();
@@ -94,10 +101,12 @@ export class ShardExplainComponent {
     if (!this.aiChat.request()) this.closed.emit();
   }
 
-  // The prepared summary (not the raw answer: very long with many nodes)
   askAi(): void {
-    const d = this.data();
-    if (!d) return;
+    if (this.data()) this.aiChat.open(this.aiRequest(this.data()!));
+  }
+
+  // The prepared summary (not the raw answer: very long with many nodes)
+  private aiRequest(d: Explain): AiChatRequest {
     const lines = [`Shard: ${d.index} [${d.shard}] ${d.primary ? 'primary' : 'replica'}`, `State: ${d.current_state}`];
     if (d.current_node) lines.push(`Node: ${d.current_node}`);
     for (const e of d.unassigned_info ? this.infoEntries(d.unassigned_info) : []) lines.push(`Unassigned ${e.key}: ${e.value}`);
@@ -117,11 +126,11 @@ export class ShardExplainComponent {
         for (const e of r.explanations) lines.push(`  ${r.decider} (${r.decision}): ${e.text}`);
       }
     }
-    this.aiChat.open({
+    return {
       title: `Shard: ${d.index} [${d.shard}]`,
       question: 'Why is this shard copy where it is (or unassigned), and how do I fix it?',
       context: contextBlock('Elasticsearch allocation explain (summarized by Elmo)', lines.join('\n')),
-    });
+    };
   }
 
   refresh(): void {

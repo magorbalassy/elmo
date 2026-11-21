@@ -1,8 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { catchError, distinctUntilChanged, forkJoin, map, merge, of, skip, switchMap, tap } from 'rxjs';
+import { Observable, catchError, distinctUntilChanged, forkJoin, map, merge, of, skip, switchMap, tap } from 'rxjs';
 import { AgGridAngular } from 'ag-grid-angular';
 import { ColDef, GetRowIdParams, RowClickedEvent } from 'ag-grid-community';
 import { MatButtonModule } from '@angular/material/button';
@@ -19,7 +19,7 @@ import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { ChartSeries, LineChartComponent } from '../line-chart/line-chart';
 import { ClusterPolling, loadSetting, saveSetting } from '../../shared/poller';
 import { gridTheme } from '../../shared/grid';
-import { AiChatService, contextBlock } from '../../services/ai-chat';
+import { AiChatRequest, AiChatService, contextBlock } from '../../services/ai-chat';
 import { AI_PERF_KEYS, PerfSample, historySummary, nodeTable, perfTable, poolsAndBreakers, totalsLine } from '../../shared/ai-context';
 import {
   MetricDef, PERF_GROUPS, PerfGroupId, aggregate, breakerMetrics, formatMetric, namesWithPrefix, threadPoolMetrics
@@ -69,7 +69,6 @@ export class ClusterPerformanceComponent {
   private route = inject(ActivatedRoute);
   private themeService = inject(ThemeService);
   private drawer = inject(NodeDrawerService);
-  aiChat = inject(AiChatService);
 
   polling = new ClusterPolling();
   uuid = signal('');
@@ -90,8 +89,6 @@ export class ClusterPerformanceComponent {
   error = signal('');
   lastUpdated = signal<Date | null>(null);
   fetching = signal(false);
-  aiLoading = signal(false);
-  aiError = signal('');
 
   // History of the shown metrics, collected in the backend (while performance polling is on)
   private timestamps = signal<number[]>([]);
@@ -201,6 +198,12 @@ export class ClusterPerformanceComponent {
   readonly getOverviewRowId = (p: GetRowIdParams<{ name: string }>) => p.data.name;
 
   constructor() {
+    inject(AiChatService).register('page', {
+      hint: 'Why is it slow? (all performance metrics of the selected time range, node stats)',
+      ready: () => !!this.latest(),
+      build: () => this.aiRequest(),
+    }, inject(DestroyRef));
+
     effect(() => saveSetting('perf.group', this.group()));
     effect(() => saveSetting('perf.pool', this.pool()));
     effect(() => saveSetting('perf.breaker', this.breaker()));
@@ -253,39 +256,33 @@ export class ClusterPerformanceComponent {
     this.polling.refreshNow();
   }
 
-  // All metrics with their history over the selected range, and the node stats, fetched for the question
-  askAi(): void {
+  // Toolbar Ask AI: all metrics with their history over the selected range, and the node stats, fetched for the question
+  private aiRequest(): Observable<AiChatRequest> {
     const uuid = this.uuid(), minutes = this.range();
-    this.aiLoading.set(true);
-    this.aiError.set('');
-    forkJoin([
+    return forkJoin([
       this.backend.getPerformance(uuid, false, AI_PERF_KEYS, Date.now() / 1000 - minutes * 60 - 60),
       this.backend.getNodesSummary(uuid, false),
     ]).pipe(
-      catchError(() => of([{ success: false, error: 'Failed to connect to backend' }, null] as [StandardResponse, StandardResponse | null]))
-    ).subscribe(([perf, nodes]) => {
-      this.aiLoading.set(false);
-      if (uuid !== this.uuid()) return;
-      if (!perf.success || !perf.data) {
-        this.aiError.set(perf.error || 'Failed to load the performance data');
-        return;
-      }
-      const p = perf.data as PerfSample;
-      const summary = nodes?.success ? nodes.data : null;
-      const parts = [
-        summary ? `Cluster: ${summary.cluster_name}, health ${summary.health?.status ?? '-'}` : '',
-        summary ? 'Totals: ' + totalsLine(summary.totals, summary.nodes.length) : '',
-        '', 'Current values per node (rates / latencies since the previous sample):', perfTable(p),
-        '', poolsAndBreakers(p),
-        '', historySummary(p, minutes),
-      ];
-      if (summary) parts.push('', 'Node stats (busiest CPU first):', nodeTable(summary.nodes));
-      this.aiChat.open({
-        title: `Performance: last ${minutes} min`,
-        question: 'Why is the cluster slow (or what limits indexing / search)? Find the bottleneck and the nodes causing it, and say what to check or change.',
-        context: contextBlock('Elasticsearch performance metrics (collected by Elmo)', parts.join('\n').trim()),
-      });
-    });
+      catchError(() => of([{ success: false, error: 'Failed to connect to backend' }, null] as [StandardResponse, StandardResponse | null])),
+      map(([perf, nodes]) => {
+        if (!perf.success || !perf.data) throw new Error(perf.error || 'Failed to load the performance data');
+        const p = perf.data as PerfSample;
+        const summary = nodes?.success ? nodes.data : null;
+        const parts = [
+          summary ? `Cluster: ${summary.cluster_name}, health ${summary.health?.status ?? '-'}` : '',
+          summary ? 'Totals: ' + totalsLine(summary.totals, summary.nodes.length) : '',
+          '', 'Current values per node (rates / latencies since the previous sample):', perfTable(p),
+          '', poolsAndBreakers(p),
+          '', historySummary(p, minutes),
+        ];
+        if (summary) parts.push('', 'Node stats (busiest CPU first):', nodeTable(summary.nodes));
+        return {
+          title: `Performance: last ${minutes} min`,
+          question: 'Why is the cluster slow (or what limits indexing / search)? Find the bottleneck and the nodes causing it, and say what to check or change.',
+          context: contextBlock('Elasticsearch performance metrics (collected by Elmo)', parts.join('\n').trim()),
+        };
+      })
+    );
   }
 
   onNodeClicked(e: RowClickedEvent<NodeRow>): void {

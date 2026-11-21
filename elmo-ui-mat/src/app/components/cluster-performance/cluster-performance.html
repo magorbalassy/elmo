@@ -1,13 +1,5 @@
 <div class="page-header">
   <h2>Performance</h2>
-  @if (aiChat.available() && latest()) {
-    <button mat-stroked-button class="ask-ai" (click)="askAi()" [disabled]="aiLoading()"
-            matTooltip="Send all performance metrics of the selected time range (every node) and the node stats to an AI model">
-      @if (aiLoading()) { <mat-spinner diameter="18"></mat-spinner> } @else { <mat-icon>smart_toy</mat-icon> }
-      Why is it slow?
-    </button>
-  }
-  @if (aiError()) { <span class="ai-error">{{ aiError() }}</span> }
   <app-refresh-control
     [polled]="polling.polled()"
     [interval]="polling.interval()"

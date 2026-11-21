@@ -1,8 +1,8 @@
-import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
+import { Observable, catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
@@ -21,7 +21,7 @@ import { AdvisorCardComponent, AdvisorData, CertificateInfo, LicenseInfo } from 
 const EXPIRY_WARN_DAYS = 30;
 import { ClusterPolling, formatBytes } from '../../shared/poller';
 import { ClusterTotals, NodeSummary, formatRate } from '../../shared/nodes';
-import { AiChatService, contextBlock } from '../../services/ai-chat';
+import { AiChatRequest, AiChatService, contextBlock } from '../../services/ai-chat';
 import { clusterHealthContext } from '../../shared/ai-context';
 
 interface NodesSummary {
@@ -60,7 +60,6 @@ interface NodesSummary {
 export class ClusterDetailComponent {
   private backend = inject(BackendService);
   private route = inject(ActivatedRoute);
-  aiChat = inject(AiChatService);
   // Reading of the node stats collected in the background
   polling = new ClusterPolling();
   uuid = signal('');
@@ -88,6 +87,12 @@ export class ClusterDetailComponent {
   advisorErrors = signal<Record<string, string>>({});
 
   constructor() {
+    inject(AiChatService).register('page', {
+      hint: 'What to look at first? (cluster health, advisor findings, node stats)',
+      ready: () => !!this.data(),
+      build: () => this.aiRequest(),
+    }, inject(DestroyRef));
+
     // Per cluster: poll; a request still running skips the next tick (slow cluster), a new cluster cancels it
     this.route.paramMap.pipe(
       map(p => p.get('uuid') || ''),
@@ -145,10 +150,10 @@ export class ClusterDetailComponent {
     });
   }
 
-  askAi(): void {
-    const d = this.data();
-    if (!d) return;
-    this.aiChat.open({
+  // Toolbar Ask AI: the cluster health, the advisor findings and the node stats
+  private aiRequest(): Observable<AiChatRequest> {
+    const d = this.data()!;
+    return of({
       title: `Cluster: ${d.cluster_name}`,
       question: 'What should I look at first in this cluster? Rank the problems by urgency, explain the likely causes and what to do.',
       context: contextBlock('Elasticsearch cluster overview (collected by Elmo)',
