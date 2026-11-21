@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } 
 import { CommonModule } from '@angular/common';
 import { NavigationEnd, Router } from '@angular/router';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { EMPTY, Observable, catchError, distinctUntilChanged, filter, map, of, switchMap, tap } from 'rxjs';
+import { EMPTY, Observable, catchError, distinctUntilChanged, filter, forkJoin, map, of, switchMap, tap } from 'rxjs';
 import { AgGridAngular } from 'ag-grid-angular';
 import { ColDef, GetRowIdParams, RowClickedEvent } from 'ag-grid-community';
 import { MatButtonModule } from '@angular/material/button';
@@ -23,6 +23,7 @@ import { formatDuration } from '../cluster-tasks/cluster-tasks';
 import { ClusterPolling, formatBytes, loadSetting, saveSetting } from '../../shared/poller';
 import { escapeHtml, gridTheme } from '../../shared/grid';
 import { NodeSummary, formatRate, formatUptime, groupInfo } from '../../shared/nodes';
+import { AI_PERF_KEYS, PerfSample, historySummary, nodeTable, perfTable, poolsAndBreakers, totalsLine } from '../../shared/ai-context';
 import {
   MetricDef, PERF_GROUPS, PerfGroupId, breakerMetrics, formatMetric, namesWithPrefix, threadPoolMetrics
 } from '../../shared/perf-metrics';
@@ -142,6 +143,8 @@ export class NodeDrawerComponent {
   hotThreads = signal<{ text: string; at: Date } | null>(null);
   hotThreadsLoading = signal(false);
   hotThreadsError = signal('');
+  aiLoading = signal(false);
+  aiError = signal('');
 
   // Chart history of this node
   private timestamps = signal<number[]>([]);
@@ -373,6 +376,48 @@ export class NodeDrawerComponent {
     });
   }
 
+  // This node's stats, all performance metrics with their history (drawer time range) and the cluster totals
+  askAiNode(): void {
+    const n = this.node();
+    if (!n) return;
+    const minutes = this.range();
+    this.aiLoading.set(true);
+    this.aiError.set('');
+    forkJoin([
+      this.backend.getPerformance(n.uuid, false, AI_PERF_KEYS, Date.now() / 1000 - minutes * 60 - 60, n.id),
+      this.backend.getNodesSummary(n.uuid, false),
+    ]).pipe(
+      catchError(() => of([{ success: false, error: 'Failed to connect to backend' }, null] as [StandardResponse, StandardResponse | null]))
+    ).subscribe(([perf, nodes]) => {
+      this.aiLoading.set(false);
+      if (this.node()?.id !== n.id) return;
+      if (!nodes?.success || !nodes.data) {
+        this.aiError.set(nodes?.error || perf.error || 'Failed to load the node stats');
+        return;
+      }
+      const all = nodes.data.nodes as NodeSummary[];
+      const s = all.find(x => x.id === n.id);
+      const parts = [
+        `Cluster: ${nodes.data.cluster_name}, health ${nodes.data.health?.status ?? '-'}`,
+        'Cluster totals: ' + totalsLine(nodes.data.totals, all.length),
+        '', `Node ${n.name}${s ? ` (roles: ${s.roles.join(', ') || 'coordinating only'})` : ' (not in the node stats)'}:`,
+        s ? nodeTable([s]) : '-',
+      ];
+      if (perf.success && perf.data) {
+        const p = perf.data as PerfSample;
+        parts.push('', 'Current performance values (since the previous sample):', perfTable(p), '', poolsAndBreakers(p), '', historySummary(p, minutes));
+      } else {
+        parts.push('', `Performance metrics not available: ${perf.error || 'unknown error'}`);
+      }
+      if (all.length > 1) parts.push('', 'All nodes for comparison (busiest CPU first):', nodeTable(all));
+      this.aiChat.open({
+        title: `Node: ${n.name}`,
+        question: 'How is this node doing compared with the rest of the cluster? Is anything wrong or limiting it, and what should I check?',
+        context: contextBlock('Elasticsearch node stats (collected by Elmo)', parts.join('\n')),
+      });
+    });
+  }
+
   pct(value?: number | null): string {
     return value === null || value === undefined ? '-' : `${Math.round(value)}%`;
   }
@@ -389,6 +434,7 @@ export class NodeDrawerComponent {
     this.shards.set(null);
     this.hotThreads.set(null);
     this.hotThreadsError.set('');
+    this.aiError.set('');
   }
 
   private resetHistory(): void {
