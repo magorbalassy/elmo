@@ -27,7 +27,7 @@ export const POLL_TYPES: { id: PollDataType; label: string; api: string }[] = [
   { id: 'tasks', label: 'Tasks', api: '_tasks: tasks page, node drawer' },
   { id: 'pending_tasks', label: 'Pending tasks', api: '_cluster/pending_tasks: pending tasks page' },
   { id: 'snapshots', label: 'Snapshots', api: '_slm/policy + status, _snapshot repositories / status / newest 100: snapshots page, advisor' },
-  { id: 'settings', label: 'Cluster settings', api: '_cluster/settings' },
+  { id: 'settings', label: 'Settings', api: '_cluster/settings (with defaults) + _nodes/settings: settings card of the health page' },
   { id: 'advisor', label: 'Health advisor', api: '_health_report (light), settings, ILM errors, certificates, license; voting exclusions every 10 min' },
 ];
 

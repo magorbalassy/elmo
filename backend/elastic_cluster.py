@@ -264,8 +264,13 @@ class ElasticCluster:
         return _body(await self._quick(timeout).cluster.pending_tasks())
 
     async def get_cluster_settings(self, timeout: Optional[float] = None) -> Dict[str, Any]:
-        """Persistent and transient cluster settings (flat)."""
-        return _body(await self._quick(timeout).cluster.get_settings(flat_settings=True))
+        """Persistent and transient cluster settings with the defaults (flat)."""
+        return _body(await self._quick(timeout).cluster.get_settings(flat_settings=True, include_defaults=True))
+
+    async def get_nodes_settings(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Settings set explicitly on each node (elasticsearch.yml, -E), flat."""
+        return _body(await self._quick(timeout).nodes.info(
+            metric="settings", flat_settings=True, filter_path="nodes.*.name,nodes.*.settings"))
 
     async def get_health_report(self, feature: Optional[str] = None, verbose: bool = False,
                                 timeout: Optional[float] = None) -> Dict[str, Any]:

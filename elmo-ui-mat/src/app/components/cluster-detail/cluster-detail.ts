@@ -16,6 +16,7 @@ import { BackendService, StandardResponse } from '../../services/backend';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { PollingPanelComponent } from '../polling-panel/polling-panel';
 import { AdvisorCardComponent, AdvisorData, CertificateInfo, LicenseInfo } from '../advisor-card/advisor-card';
+import { SettingsCardComponent, SettingsData } from '../settings-card/settings-card';
 
 // Certificates / license: highlighted when they expire within this many days (as the advisor check)
 const EXPIRY_WARN_DAYS = 30;
@@ -51,7 +52,8 @@ interface NodesSummary {
     MatSlideToggleModule,
     RefreshControlComponent,
     PollingPanelComponent,
-    AdvisorCardComponent
+    AdvisorCardComponent,
+    SettingsCardComponent
   ],
   templateUrl: './cluster-detail.html',
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -82,13 +84,15 @@ export class ClusterDetailComponent {
 
   // From the advisor card's answers
   private advisor = signal<AdvisorData | null>(null);
+  // From the settings card
+  settings = signal<SettingsData | null>(null);
   certificates = signal<CertificateInfo[] | null>(null);
   license = signal<LicenseInfo | null>(null);
   advisorErrors = signal<Record<string, string>>({});
 
   constructor() {
     inject(AiChatService).register('page', {
-      hint: 'What to look at first? (cluster health, advisor findings, node stats)',
+      hint: 'What to look at first? (cluster health, advisor findings, settings, node stats)',
       ready: () => !!this.data(),
       build: () => this.aiRequest(),
     }, inject(DestroyRef));
@@ -104,6 +108,7 @@ export class ClusterDetailComponent {
         this.error.set('');
         this.lastUpdated.set(null);
         this.advisor.set(null);
+        this.settings.set(null);
         this.certificates.set(null);
         this.license.set(null);
         this.advisorErrors.set({});
@@ -157,7 +162,7 @@ export class ClusterDetailComponent {
       title: `Cluster: ${d.cluster_name}`,
       question: 'What should I look at first in this cluster? Rank the problems by urgency, explain the likely causes and what to do.',
       context: contextBlock('Elasticsearch cluster overview (collected by Elmo)',
-        clusterHealthContext(d.cluster_name, d.health, d.totals, d.nodes, d.flags, this.advisor())),
+        clusterHealthContext(d.cluster_name, d.health, d.totals, d.nodes, d.flags, this.advisor(), this.settings())),
     });
   }
 

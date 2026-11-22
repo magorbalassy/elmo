@@ -196,6 +196,8 @@
             }
           </mat-card-content>
         </mat-card>
+
+        <app-settings-card [uuid]="uuid()" (loaded)="settings.set($event)" />
       </div>
     </mat-expansion-panel>
   }

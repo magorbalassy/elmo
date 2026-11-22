@@ -21,6 +21,7 @@ import node_summary
 import pending_summary
 import perf_stats
 import pressure_summary
+import settings_summary
 import snapshot_summary
 from poll_store import auto_interval
 from elastic_cluster import ElasticCluster
@@ -356,7 +357,7 @@ class ClusterCollector:
             "pending_tasks": self._fetch_pending_tasks,
             "indices": self._fetch_indices,
             "index_stats": self._fetch_index_stats,
-            "settings": lambda: self.cluster.get_cluster_settings(timeout=FETCH_TIMEOUT),
+            "settings": self._fetch_settings,
             "advisor": self._fetch_advisor,
             "ingest": self._fetch_ingest,
             "snapshots": self._fetch_snapshots,
@@ -653,6 +654,12 @@ class ClusterCollector:
 
     async def _fetch_tasks(self) -> Dict[str, Any]:
         return summarize_tasks(await self.cluster.get_tasks(timeout=FETCH_TIMEOUT))
+
+    async def _fetch_settings(self) -> Dict[str, Any]:
+        cluster, nodes = await asyncio.gather(
+            self.cluster.get_cluster_settings(timeout=FETCH_TIMEOUT), self.cluster.get_nodes_settings(timeout=FETCH_TIMEOUT),
+            return_exceptions=True)
+        return settings_summary.summarize_settings({"cluster": cluster, "nodes": nodes})
 
     async def _fetch_pending_tasks(self) -> Dict[str, Any]:
         return pending_summary.summarize_pending(await self.cluster.get_pending_tasks(timeout=FETCH_TIMEOUT))

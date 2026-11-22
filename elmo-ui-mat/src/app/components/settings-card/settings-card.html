@@ -1,0 +1,91 @@
+<mat-card class="settings-card">
+  <mat-card-header>
+    <mat-icon matCardAvatar>tune</mat-icon>
+    <mat-card-title>Settings</mat-card-title>
+    <mat-card-subtitle>Cluster settings set through the API, node settings set in elasticsearch.yml</mat-card-subtitle>
+  </mat-card-header>
+  <mat-card-content>
+    @if (!data()) {
+      <p class="muted">{{ error() || 'Loading...' }}</p>
+      @if (error()) { <button mat-stroked-button (click)="polling.refreshNow()"><mat-icon>refresh</mat-icon> Retry</button> }
+    } @else {
+      @let d = data()!;
+      @if (error()) { <p class="warn-text">Update failed: {{ error() }}</p> }
+      <div class="toolbar">
+        <input class="filter" type="search" placeholder="Filter settings" [value]="filter()" (input)="filter.set($any($event.target).value)">
+        @if (d.auto_settings?.length) {
+          <mat-slide-toggle [checked]="showAuto()" (change)="showAuto.set($event.checked)"
+                            matTooltip="Node settings Elasticsearch adds itself (ML node attributes, transport types, path.home...)">
+            Show {{ d.auto_settings!.length }} automatic
+          </mat-slide-toggle>
+        }
+      </div>
+
+      <h4>Set through the API</h4>
+      @if (d.api === null) {
+        <p class="muted">Not available: {{ d.errors['cluster'] }}</p>
+      } @else if (!d.api.length) {
+        <p class="muted">None: every cluster setting has its elasticsearch.yml or default value.</p>
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Setting</th><th>Persistent</th><th>Transient</th><th matTooltip="The elasticsearch.yml value of the node that answered, else the built-in default">Without it</th></tr></thead>
+            <tbody>
+              @for (s of api(); track s.key) {
+                <tr>
+                  <td class="mono">{{ s.key }}</td>
+                  <td class="mono" [class.overridden]="s.transient !== null && s.persistent !== null"
+                      [matTooltip]="s.transient !== null && s.persistent !== null ? 'The transient value wins' : ''">{{ s.persistent ?? '-' }}</td>
+                  <td class="mono">
+                    @if (s.transient !== null) {
+                      {{ s.transient }}
+                      <span class="chip warn" matTooltip="Transient settings are deprecated and lost on a full cluster restart">transient</span>
+                    } @else { - }
+                  </td>
+                  <td class="mono muted">{{ s.default ?? '-' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <h4>
+        Node settings
+        @if (d.nodes_total !== null) { <span class="muted">({{ d.nodes_total }} {{ d.nodes_total === 1 ? 'node' : 'nodes' }})</span> }
+        @if (differing()) { <span class="chip warn">{{ differing() }} differ between nodes</span> }
+      </h4>
+      @if (d.node_settings === null) {
+        <p class="muted">Not available: {{ d.errors['nodes'] }}</p>
+      } @else {
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Setting</th><th>Value</th></tr></thead>
+            <tbody>
+              @for (s of nodeRows(); track s.key) {
+                <tr [class.differs]="!s.same && !s.per_node" [class.auto]="s.auto">
+                  <td class="mono">{{ s.key }}</td>
+                  <td class="mono value">
+                    @if (s.same) {
+                      {{ s.value }}
+                    } @else if (s.per_node && s.values.length > valuesShown) {
+                      <span class="muted">different on each node ({{ s.values.length }} values)</span>
+                    } @else {
+                      @for (v of s.values.slice(0, valuesShown); track $index) {
+                        <div [matTooltip]="nodesTooltip(v)">{{ v.value ?? 'not set' }} <span class="muted">({{ v.count }} {{ v.count === 1 ? 'node' : 'nodes' }})</span></div>
+                      }
+                      @if (s.values.length > valuesShown) {
+                        <div class="muted" [matTooltip]="moreTooltip(s)" matTooltipClass="multiline-tooltip">+{{ s.values.length - valuesShown }} more values</div>
+                      }
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="muted small">Only settings set explicitly are listed: Elasticsearch reports elasticsearch.yml values, not what differs from its built-in defaults. Secure settings (keystore) are never shown.</p>
+      }
+    }
+  </mat-card-content>
+</mat-card>

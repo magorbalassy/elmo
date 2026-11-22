@@ -434,6 +434,11 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/snapshots`, { params: { refresh } });
   }
 
+  // Cluster settings set through the API, node settings set explicitly (collected)
+  getSettings(uuid: string, refresh = false): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/settings`, { params: { refresh } });
+  }
+
   // Cluster state changes waiting for the master: counts per priority / kind, the longest waiting (collected)
   getPendingTasks(uuid: string, refresh = false): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/pending_tasks`, { params: { refresh } });

@@ -1,5 +1,6 @@
 // Ask AI: cluster data as compact text tables for the model (node stats, performance history, advisor results)
 import type { AdvisorData } from '../components/advisor-card/advisor-card';
+import type { SettingsData } from '../components/settings-card/settings-card';
 import { ClusterTotals, NodeSummary } from './nodes';
 import { MetricDef, PERF_GROUPS, aggregate, namesWithPrefix } from './perf-metrics';
 
@@ -144,9 +145,28 @@ export function historySummary(perf: PerfSample, minutes: number): string {
   return `Last ${Math.round(span / 60)} minutes, ${points} averages per metric (oldest first, each ~${step} min):\n${lines.join('\n')}`;
 }
 
-// Health page triage: cluster health, failed / unknown advisor checks, nodes
+// Settings card: API settings with their fallback, node settings set explicitly (automatic ones left out)
+export function settingsContext(s: SettingsData): string {
+  const parts: string[] = [];
+  if (s.api === null) parts.push(`Cluster settings set through the API: not available (${s.errors['cluster'] ?? 'error'})`);
+  else if (!s.api.length) parts.push('Cluster settings set through the API: none');
+  else parts.push('Cluster settings set through the API:', table(['setting', 'persistent', 'transient', 'value without it'],
+    s.api.map(a => [a.key, a.persistent, a.transient, a.default])));
+  if (s.node_settings === null) {
+    parts.push(`Node settings: not available (${s.errors['nodes'] ?? 'error'})`);
+  } else {
+    parts.push(`Node settings set explicitly (elasticsearch.yml / -E) on ${s.nodes_total} nodes:`, table(['setting', 'value'],
+      s.node_settings.map(n => [n.key, n.same ? n.value
+        : n.per_node && n.values.length > 3 ? `${n.values.length} different values (one per node or so)`
+        : n.values.map(v => `${v.value ?? 'not set'} on ${v.count} node${v.count === 1 ? '' : 's'}`).join('; ')])));
+  }
+  return parts.join('\n');
+}
+
+// Health page triage: cluster health, failed / unknown advisor checks, settings, nodes
 export function clusterHealthContext(clusterName: string, health: any, totals: ClusterTotals | null, nodes: NodeSummary[],
-                                     flags: { swap_on: string[]; compressed_oops_off: string[] } | null, advisor: AdvisorData | null): string {
+                                     flags: { swap_on: string[]; compressed_oops_off: string[] } | null, advisor: AdvisorData | null,
+                                     settings: SettingsData | null = null): string {
   const h = health ?? {};
   const healthKeys = ['status', 'number_of_nodes', 'number_of_data_nodes', 'active_primary_shards', 'active_shards',
     'relocating_shards', 'initializing_shards', 'unassigned_shards', 'delayed_unassigned_shards', 'number_of_pending_tasks',
@@ -173,6 +193,7 @@ export function clusterHealthContext(clusterName: string, health: any, totals: C
   } else {
     parts.push('Elmo health advisor: not loaded');
   }
+  parts.push('', settings ? settingsContext(settings) : 'Settings: not loaded');
   parts.push('', 'Nodes (busiest CPU first; rates per second since the previous sample):', nodeTable(nodes));
   return parts.join('\n');
 }

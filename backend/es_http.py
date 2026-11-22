@@ -227,7 +227,11 @@ class HttpCluster:
         return await self.get("/_cluster/pending_tasks", None, timeout)
 
     async def get_cluster_settings(self, timeout: Optional[float] = None) -> Dict[str, Any]:
-        return await self.get("/_cluster/settings", {"flat_settings": True}, timeout)
+        return await self.get("/_cluster/settings", {"flat_settings": True, "include_defaults": True}, timeout)
+
+    async def get_nodes_settings(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_nodes/settings", {"flat_settings": True, "filter_path": "nodes.*.name,nodes.*.settings"},
+                              timeout)
 
     async def get_health_report(self, feature: Optional[str] = None, verbose: bool = False,
                                 timeout: Optional[float] = None) -> Dict[str, Any]:

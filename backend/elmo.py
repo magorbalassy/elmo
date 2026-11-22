@@ -1261,7 +1261,8 @@ async def get_pending_tasks(cluster_uuid: str, refresh: bool = False, current_us
 
 @api_router.get("/clusters/{cluster_uuid}/settings", response_model=StandardResponse)
 async def get_settings(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
-    """Persistent / transient cluster settings (collected)."""
+    """Cluster settings set through the API with their fallback values, and the node settings set explicitly,
+    grouped with the values that differ between nodes (collected)."""
     return await collected(cluster_uuid, "settings", refresh)
 
 
