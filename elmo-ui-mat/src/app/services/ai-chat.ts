@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, catchError, of } from 'rxjs';
 import { BackendService, LlmAvailable } from './backend';
+import { ClusterService } from './cluster';
 
 // What an "Ask AI" button hands to the chat panel
 export interface AiChatRequest {
@@ -21,6 +22,7 @@ export interface AiSource {
 @Injectable({ providedIn: 'root' })
 export class AiChatService {
   private backend = inject(BackendService);
+  private clusters = inject(ClusterService);
 
   readonly request = signal<AiChatRequest | null>(null);
   readonly endpoints = signal<LlmAvailable[]>([]);
@@ -49,7 +51,11 @@ export class AiChatService {
     });
   }
 
+  // Cluster the chat was opened on ("Add data" loads from it)
+  readonly clusterUuid = signal<string | null>(null);
+
   open(request: AiChatRequest): void {
+    this.clusterUuid.set(this.clusters.activeClusterUuid());
     this.request.set(request);
   }
 

@@ -73,13 +73,36 @@
   </div>
 
   <div class="composer">
+    @if (attachments().length || attaching() || attachError()) {
+      <div class="attachments">
+        @for (a of attachments(); track a.id) {
+          <span class="attachment" [matTooltip]="'Sent with the next question (' + (a.context.length | number) + ' characters)'">
+            <mat-icon>attach_file</mat-icon> {{ a.label }}
+            <button (click)="detach(a.id)" [disabled]="streaming()" aria-label="Remove"><mat-icon>close</mat-icon></button>
+          </span>
+        }
+        @if (attaching()) { <span class="attachment loading"><mat-spinner diameter="14"></mat-spinner> Loading...</span> }
+        @if (attachError()) { <span class="attach-error"><mat-icon>error</mat-icon> {{ attachError() }}</span> }
+      </div>
+    }
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>{{ turns().length ? 'Follow-up question' : 'Question' }}</mat-label>
       <textarea matInput rows="3" [ngModel]="draft()" (ngModelChange)="draft.set($event)" (keydown)="onKey($event)"
                 [disabled]="streaming()"></textarea>
     </mat-form-field>
     <div class="composer-actions">
-      <span class="muted small">AI answers can be wrong. Ctrl+Enter sends.</span>
+      @if (chat.clusterUuid()) {
+        <button mat-button [matMenuTriggerFor]="dataMenu" [disabled]="streaming() || !!attaching()"
+                matTooltip="Send data of another page of this cluster with the next question">
+          <mat-icon>add</mat-icon> Add data
+        </button>
+        <mat-menu #dataMenu="matMenu">
+          @for (s of dataSources; track s.id) {
+            <button mat-menu-item (click)="attach(s)" [disabled]="isAttached(s.id)">{{ s.label }}</button>
+          }
+        </mat-menu>
+      }
+      <span class="muted small hint">AI answers can be wrong. Ctrl+Enter sends.</span>
       @if (streaming()) {
         <button mat-stroked-button (click)="stop()"><mat-icon>stop</mat-icon> Stop</button>
       } @else {

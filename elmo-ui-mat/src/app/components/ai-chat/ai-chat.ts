@@ -6,18 +6,28 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, ChatMessage } from '../../services/backend';
 import { AiChatService } from '../../services/ai-chat';
+import { AI_DATA_SOURCES, AiDataSource } from '../../shared/ai-sources';
 import { loadSetting, saveSetting } from '../../shared/poller';
 import { renderMarkdown } from '../../shared/markdown';
+
+// Data added with "Add data", sent with the next question
+interface Attachment {
+  id: string;
+  label: string;
+  context: string;
+}
 
 interface Turn {
   role: 'user' | 'assistant';
   text: string;        // shown (the user's question / the answer so far)
-  context?: string;    // first user turn: the data sent with the question
+  context?: string;    // user turn: the data sent with the question (first turn: the page's, plus added data)
+  attached?: Attachment[];  // user turn: the added data (back into the box when the question fails)
   thinking?: string;   // the model's reasoning (shown collapsed, not sent back)
   error?: string;
   html?: string;       // rendered answer
@@ -46,7 +56,7 @@ function parseStream(raw: string): { text: string; thinking: string; error?: str
 @Component({
   selector: 'app-ai-chat',
   standalone: true,
-  imports: [CommonModule, FormsModule, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule,
+  imports: [CommonModule, FormsModule, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatMenuModule,
     MatProgressSpinnerModule, MatSelectModule, MatTooltipModule],
   templateUrl: './ai-chat.html',
   styleUrl: './ai-chat.scss',
@@ -66,6 +76,13 @@ export class AiChatComponent {
   openThinking = signal<Set<number>>(new Set());
   private sub: Subscription | null = null;
 
+  // "Add data": other pages' data of the same cluster, sent with the next question
+  readonly dataSources = AI_DATA_SOURCES;
+  attachments = signal<Attachment[]>([]);
+  attaching = signal<string | null>(null);
+  attachError = signal('');
+  private attachSub: Subscription | null = null;
+
   constructor() {
     effect(() => { if (this.endpointId()) saveSetting('ai.endpoint', this.endpointId()); });
     // A new request: new chat with the preset question
@@ -77,6 +94,10 @@ export class AiChatComponent {
         this.showContext.set(false);
         this.openThinking.set(new Set());
         this.draft.set(req?.question ?? '');
+        this.attachSub?.unsubscribe();
+        this.attachments.set([]);
+        this.attaching.set(null);
+        this.attachError.set('');
       });
     });
     // Remembered endpoint gone (or none chosen yet): the first available one
@@ -95,6 +116,7 @@ export class AiChatComponent {
 
   close(): void {
     this.stop();
+    this.attachSub?.unsubscribe();
     this.chat.close();
   }
 
@@ -113,7 +135,11 @@ export class AiChatComponent {
     // a question that got no answer (error) is replaced by this one
     const kept = this.lastFailed() ? this.turns().slice(0, -2) : this.turns();
     const first = kept.length === 0;
-    const turns: Turn[] = [...kept, { role: 'user', text: question, context: first ? req.context : undefined }];
+    const attached = this.attachments();
+    const context = [first ? req.context : '', ...attached.map(a => a.context)].filter(Boolean).join('\n\n');
+    const turns: Turn[] = [...kept, { role: 'user', text: question, context: context || undefined, attached }];
+    this.attachments.set([]);
+    this.attachError.set('');
     const messages: ChatMessage[] = turns
       .filter(t => !t.error)
       .map(t => ({ role: t.role, content: t.context ? `${t.text}\n\n${t.context}` : t.text }));
@@ -144,9 +170,38 @@ export class AiChatComponent {
     return !!last && last.role === 'assistant' && !!last.error && !last.text;
   }
 
-  // No answer: the question goes back into the box, so Send asks it again (or an edited version)
+  // No answer: the question (and its added data) goes back into the box, so Send asks it again (or an edited version)
   private restoreFailed(): void {
-    if (this.lastFailed() && !this.draft().trim()) this.draft.set(this.turns().at(-2)?.text ?? '');
+    if (!this.lastFailed()) return;
+    const asked = this.turns().at(-2);
+    if (!this.draft().trim()) this.draft.set(asked?.text ?? '');
+    if (!this.attachments().length) this.attachments.set(asked?.attached ?? []);
+  }
+
+  isAttached(id: string): boolean {
+    return this.attachments().some(a => a.id === id);
+  }
+
+  // Load a page's data of the chat's cluster and add it to the next question
+  attach(source: AiDataSource): void {
+    const uuid = this.chat.clusterUuid();
+    if (!uuid || this.attaching() || this.isAttached(source.id)) return;
+    this.attaching.set(source.id);
+    this.attachError.set('');
+    this.attachSub = source.build(this.backend, uuid).subscribe({
+      next: r => {
+        this.attaching.set(null);
+        this.attachments.update(list => [...list, { id: source.id, label: source.label.split(':')[0], context: r.context }]);
+      },
+      error: err => {
+        this.attaching.set(null);
+        this.attachError.set(`${source.label.split(':')[0]}: ${err?.message || 'failed to load'}`);
+      }
+    });
+  }
+
+  detach(id: string): void {
+    this.attachments.update(list => list.filter(a => a.id !== id));
   }
 
   stop(): void {
