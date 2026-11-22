@@ -10,6 +10,7 @@ import {
   table, totalsLine
 } from './ai-context';
 import { MetricDef } from './perf-metrics';
+import { rangeText, windowQuery } from './history';
 
 // One "Add data" entry: what it loads, as a chat request (title, preset question, context)
 export interface AiDataSource {
@@ -62,9 +63,9 @@ export function healthSource(backend: BackendService, uuid: string): Observable<
 
 // --- Performance ---
 
-export function performanceSource(backend: BackendService, uuid: string, minutes = 30): Observable<AiChatRequest> {
+export function performanceSource(backend: BackendService, uuid: string, minutes = 30, start: number | null = null): Observable<AiChatRequest> {
   return forkJoin([
-    safe(backend.getPerformance(uuid, false, AI_PERF_KEYS, Date.now() / 1000 - minutes * 60 - 60)),
+    safe(backend.getPerformance(uuid, false, AI_PERF_KEYS, windowQuery(minutes, start))),
     safe(backend.getNodesSummary(uuid, false)),
   ]).pipe(
     map(([perf, nodes]) => {
@@ -75,11 +76,11 @@ export function performanceSource(backend: BackendService, uuid: string, minutes
         summary ? 'Totals: ' + totalsLine(summary.totals, summary.nodes.length) : '',
         '', 'Current values per node (rates / latencies since the previous sample):', perfTable(p),
         '', poolsAndBreakers(p),
-        '', historySummary(p, minutes),
+        '', historySummary(p, minutes, undefined, start),
       ];
       if (summary) parts.push('', 'Node stats (busiest CPU first):', nodeTable(summary.nodes));
       return {
-        title: `Performance: last ${minutes} min`,
+        title: `Performance: ${rangeText(minutes, start)}`,
         question: 'Why is the cluster slow (or what limits indexing / search)? Find the bottleneck and the nodes causing it, and say what to check or change.',
         context: contextBlock('Elasticsearch performance metrics (collected by Elmo)', parts.join('\n').trim()),
       };
@@ -100,9 +101,9 @@ const PRESSURE_METRICS: MetricDef[] = [
 const mb = (v: number | null | undefined) => v === null || v === undefined ? '-' : `${Math.round(v / 1024 ** 2)}MB`;
 
 // Tiers, the indexing nodes (highest use first) with their write thread pool, and the history over `minutes`
-export function pressureSource(backend: BackendService, uuid: string, minutes = 30): Observable<AiChatRequest> {
+export function pressureSource(backend: BackendService, uuid: string, minutes = 30, start: number | null = null): Observable<AiChatRequest> {
   return forkJoin([
-    safe(backend.getNodesPressure(uuid, false, PRESSURE_METRICS.map(m => m.key).join(','), Date.now() / 1000 - minutes * 60 - 60)),
+    safe(backend.getNodesPressure(uuid, false, PRESSURE_METRICS.map(m => m.key).join(','), windowQuery(minutes, start))),
     safe(backend.getPerformance(uuid, false)),
   ]).pipe(
     map(([pressure, perf]) => {
@@ -137,9 +138,9 @@ export function pressureSource(backend: BackendService, uuid: string, minutes = 
         nodes: Object.fromEntries((d.nodes as any[]).map(n => [n.id, { name: n.name, metrics: {} }])),
         keys: [], history: d.history ?? null,
       };
-      parts.push('', historySummary(sample, minutes, PRESSURE_METRICS));
+      parts.push('', historySummary(sample, minutes, PRESSURE_METRICS, start));
       return {
-        title: `Indexing pressure: last ${minutes} min`,
+        title: `Indexing pressure: ${rangeText(minutes, start)}`,
         question: 'Why are writes rejected (or close to it)? Find the stage and the nodes causing it, and say what to check or change.',
         context: contextBlock('Elasticsearch indexing pressure (collected by Elmo)', parts.join('\n')),
       };

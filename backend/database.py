@@ -122,6 +122,17 @@ MIGRATIONS = [
         verify_certs INTEGER NOT NULL DEFAULT 1
     );
     """,
+    # 10: performance history on disk per cluster ("*": defaults, copied to a cluster when first used)
+    """
+    CREATE TABLE history_settings (
+        cluster_uuid TEXT PRIMARY KEY,
+        compress     INTEGER NOT NULL,
+        full_hours   INTEGER NOT NULL,
+        minute_hours INTEGER NOT NULL,
+        five_hours   INTEGER NOT NULL
+    );
+    INSERT INTO history_settings (cluster_uuid, compress, full_hours, minute_hours, five_hours) VALUES ('*', 1, 24, 24, 120);
+    """,
 ]
 
 

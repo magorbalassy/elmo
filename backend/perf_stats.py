@@ -190,16 +190,37 @@ def summarize_perf(stats: Dict[str, Any], prev_counters: Optional[Dict[str, Dict
 
 class PerfHistory:
     """Samples of the last HISTORY_SECONDS, compact: per sample one float32 array per node, values in the order of
-    `keys` (grows when new metrics appear; NaN = no value). Filled with each sample (background polling)."""
+    `keys` (grows when new metrics appear; NaN = no value). Filled with each sample (background polling).
+    With a `store` (history_store.HistoryStore) each sample is also written to disk as `cluster` / `kind`."""
 
-    def __init__(self, max_age: float = HISTORY_SECONDS):
+    def __init__(self, max_age: float = HISTORY_SECONDS, store: Any = None, cluster: str = "", kind: str = ""):
         self.max_age = max_age
+        self.store, self.cluster, self.kind = store, cluster, kind
         self.keys: List[str] = []
         self._index: Dict[str, int] = {}
         self.names: Dict[str, str] = {}
         self._samples: List[Tuple[float, Dict[str, array]]] = []  # (epoch seconds, node id -> values)
 
     def add(self, at: float, nodes: Dict[str, Dict[str, Any]]) -> None:
+        self._append(at, nodes)
+        if self.store:
+            self.store.add(self.cluster, self.kind, at, nodes)
+
+    def preload(self, samples: List[Tuple[float, Dict[str, Dict[str, Any]]]]) -> None:
+        """Samples read back from the store (after a restart), older than the ones collected since."""
+        current = self._samples
+        self._samples = []
+        first = current[0][0] if current else math.inf
+        for at, nodes in samples:
+            if at < first:
+                self._append(at, nodes)
+        self._samples.extend(current)
+        self.prune()
+
+    def oldest(self) -> Optional[float]:
+        return self._samples[0][0] if self._samples else None
+
+    def _append(self, at: float, nodes: Dict[str, Dict[str, Any]]) -> None:
         values = {}
         for node_id, node in nodes.items():
             self.names[node_id] = node.get("name") or node_id
@@ -222,11 +243,11 @@ class PerfHistory:
             self._samples.pop(0)
 
     def series(self, metrics: List[str], since: float = 0, node: Optional[str] = None,
-               only: Optional[set] = None) -> Dict[str, Any]:
-        """Timestamps after `since` and per metric, per node (or only `node`, an id, or the ids in `only`) the
-        values (None for missing)."""
+               only: Optional[set] = None, until: Optional[float] = None) -> Dict[str, Any]:
+        """Timestamps after `since` (up to `until`) and per metric, per node (or only `node`, an id, or the ids in
+        `only`) the values (None for missing)."""
         self.prune()
-        samples = [s for s in self._samples if s[0] > since]
+        samples = [s for s in self._samples if s[0] > since and (until is None or s[0] <= until)]
         node_ids = sorted({node_id for _, values in samples for node_id in values
                            if (not node or node_id == node) and (only is None or node_id in only)},
                           key=lambda i: self.names.get(i, i))
@@ -247,6 +268,8 @@ class PerfHistory:
             "timestamps": [at for at, _ in samples],
             "nodes": {node_id: self.names.get(node_id, node_id) for node_id in node_ids},
             "series": result,
+            "maximums": None,
+            "resolution": 0,
         }
 
     def __len__(self) -> int:

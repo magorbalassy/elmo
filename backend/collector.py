@@ -318,8 +318,11 @@ def task_list(summary: Dict[str, Any], limit: int, include: Optional[List[str]] 
 class ClusterCollector:
 
     def __init__(self, cluster: ElasticCluster, intervals: Callable[[], Dict[str, Optional[int]]],
-                 polled: Callable[[str], bool] = lambda _: False):
+                 polled: Callable[[str], bool] = lambda _: False, history_store: Any = None, cluster_uuid: str = ""):
         self.cluster = cluster
+        # performance history on disk (history_store.HistoryStore; None = memory only)
+        self.history_store = history_store
+        self.cluster_uuid = cluster_uuid
         self._intervals = intervals
         # data type -> polled in the background (cluster and type on)
         self.polled = polled
@@ -335,13 +338,13 @@ class ClusterCollector:
         self._prev_counters: Optional[Dict[str, Dict[str, Any]]] = None
         # performance: counters of the previous sample and the history (default 2 hours)
         self._perf_counters: Optional[Dict[str, Dict[str, Any]]] = None
-        self.perf_history = perf_stats.PerfHistory()
+        self.perf_history = perf_stats.PerfHistory(store=history_store, cluster=cluster_uuid, kind="performance")
         self._pressure_counters: Optional[Dict[str, Dict[str, Any]]] = None
-        self.pressure_history = perf_stats.PerfHistory()
+        self.pressure_history = perf_stats.PerfHistory(store=history_store, cluster=cluster_uuid, kind="pressure")
         self._index_counters: Optional[Dict[str, Any]] = None
         # ingest: counters of the previous sample and the history per pipeline (default 2 hours)
         self._ingest_counters: Optional[Dict[str, Dict[str, Any]]] = None
-        self.ingest_history = perf_stats.PerfHistory()
+        self.ingest_history = perf_stats.PerfHistory(store=history_store, cluster=cluster_uuid, kind="ingest")
         # advisor: last voting exclusions (monotonic time, list or error)
         self._voting: Optional[Tuple[float, Any]] = None
         # on demand (hot threads, allocation explain): last result per kind, requests in flight
@@ -375,6 +378,18 @@ class ClusterCollector:
         """Start the background polling loop (once)."""
         if not self._loop:
             self._loop = asyncio.create_task(self._run())
+            if self.history_store:
+                self._preload = asyncio.create_task(self._preload_history())
+
+    async def _preload_history(self) -> None:
+        """Last 2 hours from the history store into the memory histories (restart, cluster edited)."""
+        since = time.time() - perf_stats.HISTORY_SECONDS
+        for history in (self.perf_history, self.pressure_history, self.ingest_history):
+            try:
+                samples = await asyncio.to_thread(self.history_store.recent, self.cluster_uuid, history.kind, since)
+                history.preload(samples)
+            except Exception as e:
+                logger.warning(f"Could not read the {history.kind} history of {self.cluster_uuid}: {e}")
 
     def stop(self) -> None:
         if self._loop:

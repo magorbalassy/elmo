@@ -9,7 +9,7 @@ What you can see today (read-only):
 
 - **Health:** cluster status and a health advisor that explains what is wrong and what to check.
 - **Nodes:** node tiles per tier, all in one grid, or a nodes table.
-- **Performance:** indexing, search, thread pools, JVM and GC, merges, caches, circuit breakers, disk and network per node, with charts of the last 2 hours.
+- **Performance:** indexing, search, thread pools, JVM and GC, merges, caches, circuit breakers, disk and network per node, with charts stored on disk (7 days by default), live or from a start time.
 - **Indexing pressure:** memory use against the limit per node and per tier, the bottleneck stage (coordinating, primary or replica) and rejections.
 - **Ingest:** pipelines with docs/s, time per doc and failures, plus their processors.
 - **Indices, shards and tasks:** indices and data streams with ILM, unassigned shards with the allocation explanation, recoveries, and running tasks.
@@ -28,7 +28,7 @@ How it works:
 - Supports Elasticsearch 9 and 8 (tested on 8.19), several versions side by side.
 - Discovers the clusters run by Elastic Cloud on Kubernetes (ECK) through Kubernetes connections added in the UI; an admin adds them with one click.
 
-Next on the list: a Helm chart, actions for admins (cancelling tasks, for example) and stored history.
+Next on the list: a Helm chart and actions for admins (cancelling tasks, for example).
 Planned items below are marked with *(planned)*; [ROADMAP.md](ROADMAP.md) has the plan and the order.
 
 # Description
@@ -125,7 +125,7 @@ The pages do not query Elasticsearch directly: the collector (`backend/collector
 - Rates (index/s, search/s, rejections/s, old GC) are computed from the previous node stats sample, using the timestamps reported by Elasticsearch. The first sample, a new node or a restarted node (counter went down) show "-" until the next sample.
 - One backend replica only: with several replicas each one would poll Elasticsearch on its own.
 
-Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure` (with `metrics` / `since` for the history), `/performance` (with `metrics` / `since` for the history, `node` for one node), `/health`, `/shards` (counts per state / node / unassigned reason, shards not started, active recoveries; with `node` the shards of one node), `/shards/list` (largest shards matching `search` / `state` / `node`, `limit`), `/shards/explain` (allocation explain of one copy, on demand), `/indices` (counts, first `limit` indices by `sort` matching `search` / `health` / `hide_system` / `write_only`, `view=flat|streams`, `rates` for indexing / search rates), `/indices/{index}/detail` (on demand), `/nodes/{id}/hot_threads` (on demand), `/hot_threads` (several nodes, split per node, on demand), `/snapshots` (SLM, repositories, running and newest snapshots), `/tasks` (counts per action / node, the 100 longest running), `/pending_tasks` (counts per priority / kind, the 500 longest waiting), `/ingest` (pipelines, with `metrics` / `since` for the history), `/ingest/pipelines/{name}` (processors on demand, busiest nodes), `/settings` (API settings with their fallback, explicitly set node settings), and `GET/PUT /polling` (on / off per cluster and data type, intervals with null = auto, last fetch per data type; PUT admin only).
+Endpoints (all `?refresh=true` for a new sample): `/nodes/summary` (node stats + health), `/nodes/pressure` (with `metrics` and `since` / `start` / `end` / `resolution` for the history, see "History"), `/performance` (the same, `node` for one node), `/health`, `/shards` (counts per state / node / unassigned reason, shards not started, active recoveries; with `node` the shards of one node), `/shards/list` (largest shards matching `search` / `state` / `node`, `limit`), `/shards/explain` (allocation explain of one copy, on demand), `/indices` (counts, first `limit` indices by `sort` matching `search` / `health` / `hide_system` / `write_only`, `view=flat|streams`, `rates` for indexing / search rates), `/indices/{index}/detail` (on demand), `/nodes/{id}/hot_threads` (on demand), `/hot_threads` (several nodes, split per node, on demand), `/snapshots` (SLM, repositories, running and newest snapshots), `/tasks` (counts per action / node, the 100 longest running), `/pending_tasks` (counts per priority / kind, the 500 longest waiting), `/ingest` (pipelines, with `metrics` and the history parameters), `/history` (how far back each resolution goes), `/ingest/pipelines/{name}` (processors on demand, busiest nodes), `/settings` (API settings with their fallback, explicitly set node settings), and `GET/PUT /polling` (on / off per cluster and data type, intervals with null = auto, last fetch per data type; PUT admin only).
 
 Users, clusters and sessions are stored in a SQLite database. Old `users.json` / `cluster_configs.json` files are imported once at the first start.
 
@@ -136,6 +136,7 @@ Users, clusters and sessions are stored in a SQLite database. Old `users.json` /
 | `ELMO_SECRET_KEY` | Required (unless `ELMO_DEV=1`). Encrypts the stored cluster credentials, e.g. `openssl rand -base64 32`. Keep it stable: if it changes, stored credentials cannot be decrypted anymore. |
 | `ELMO_DEV` | `1` for development: allows starting without `ELMO_SECRET_KEY` (insecure dev key). |
 | `ELMO_DB_PATH` | SQLite database file, default `elmo.db` (Docker: `/data/elmo.db`, mount a volume on `/data`). |
+| `ELMO_HISTORY_DB_PATH` | SQLite file of the chart history, default `elmo-history.db` next to `ELMO_DB_PATH` (Docker: `/data/elmo-history.db`). |
 | `ELMO_CORS_ORIGINS` | Comma separated origins allowed for cross-origin calls. Default none - not needed, the UI is served by the backend or through the dev server proxy. |
 | `ELMO_BACKEND_URL` | UI dev server only: backend URL for the `/api` proxy, default `http://localhost:8000`. |
 
@@ -158,7 +159,7 @@ LDAP (enabled when `ELMO_LDAP_URL` is set):
 
 Roles of LDAP users are resolved at login and kept for the session (24h).
 
-Kubernetes (ECK) discovery: Kubernetes connections are added by admins on the Kubernetes page (no configuration needed).
+Kubernetes (ECK) discovery: Kubernetes connections are added by admins in Settings > Kubernetes (no configuration needed).
 Optionally, a kubeconfig file can be given as an extra, non-editable connection:
 
 | Variable | Description |
@@ -202,9 +203,42 @@ Users who must change their password (e.g. default admin/admin) are sent to the 
 
 The home page when opening the app and authenticated, contains cards with the added clusters. The cards show up immediately, the status/health/version of each card is loaded separately.
 
-### Kubernetes page
+### Settings page
 
-Admins only (sidebar "Kubernetes"). The connections table lists the Kubernetes connections with their status; admins add, edit,
+Admins only (sidebar "Settings"), one tab each, in the URL (`/settings/ai`, `/settings/kubernetes`, `/settings/history`;
+the old `/ai` and `/kubernetes` links lead there).
+
+### History (Settings > History)
+
+The charts of the Performance, Indexing pressure and Ingest pages and the node drawer are stored on disk
+(`ELMO_HISTORY_DB_PATH`, SQLite, its own file), per cluster, in three resolutions:
+- full detail: every sample (each poll, 10s by default)
+- 1-minute points: average and maximum of each value
+- 5-minute points: average and maximum, rolled up from the 1-minute points
+
+The rollups run once a minute (a minute is rolled up 20s after it ended). Per cluster, admins set how many days each is kept
+(default 1 day full detail, then 1 day of 1-minute points, then 5 days of 5-minute points: 7 days in all) and whether rows
+are compressed (zlib, default on; applies to rows written from then on). The 1-minute points cover the full detail time too
+(kept full detail + 1-minute days), the 5-minute points all three. Older rows are deleted within a minute, also right after
+the days are shortened, and the freed space is given back to the file system. Removing a cluster deletes its history.
+New clusters get the "Defaults for new clusters" row when first polled. The table shows the rows and bytes stored per cluster
+(hover: per resolution) and the size of the file.
+
+Size: one row per node (pipeline) and point, 4 bytes per value (~170 values per node for performance; averages and maximums
+double that). About 13 MB per node with the defaults uncompressed (full detail 6 MB, 1-minute 4 MB, 5-minute 3 MB);
+compressed 2-3x smaller on a busy cluster, ~8x on an idle one.
+
+The last 2 hours of full detail are also kept in memory (filled from the file after a restart). The range picker of the charts:
+presets up to now (15 min to 7 days, live), or "Start time..." with a start and a length (1 to 24 hours; "Live" goes back).
+The resolution follows the range: full detail up to 4 hours (while kept), 1-minute points up to 36 hours, 5-minute points
+beyond, or the finer one is no longer kept for the start of the range. With 1-minute / 5-minute points the charts show the
+average, or the maximum of each point ("Max", for short spikes). Live ranges over 2 hours add a point each minute (5 minutes).
+API: `since` (after this time, appending), or `start` / `end` (a window, end 0 = now), `resolution` (-1 = by the range, 0, 60, 300);
+`GET /api/history/settings` and `PUT /api/history/settings/{uuid|*}` (admin).
+
+### Kubernetes (Settings > Kubernetes)
+
+Admins only. The connections table lists the Kubernetes connections with their status; admins add, edit,
 test and delete them: API server URL + ServiceAccount token (+ cluster CA), or an uploaded kubeconfig with a context picker.
 The in-cluster connection has an on/off switch; the kubeconfig file from the configuration is shown read-only.
 Below, the ECK `Elasticsearch` resources found (namespace, name, version, health, phase, nodes). Each resource is listed once,
@@ -212,11 +246,11 @@ recognised by its Kubernetes uid, with all the connections that reach it; when t
 Add opens the cluster form prefilled with the service URL and the ECK CA; authentication defaults to the read-only API key
 (created on Add), or credentials can be entered as for any cluster. Clusters already added are marked "Added" and open on click.
 
-### AI page and Ask AI
+### AI (Settings > AI) and Ask AI
 
-Admins add LLM endpoints on the AI page (top menu): OpenAI-compatible (`<url>/chat/completions`: OpenAI, Azure OpenAI, Ollama, vLLM, LM Studio, LiteLLM...) or Anthropic (`/v1/messages`), with URL (empty = the provider's default), model, API key (optional, stored encrypted, never returned), max tokens per answer (empty = provider default; Anthropic 4096), "viewers can use it" (admins always can) and TLS verification. "Test" sends a tiny chat; saving does not test. No usage limits.
+Admins add LLM endpoints in Settings > AI: OpenAI-compatible (`<url>/chat/completions`: OpenAI, Azure OpenAI, Ollama, vLLM, LM Studio, LiteLLM...) or Anthropic (`/v1/messages`), with URL (empty = the provider's default), model, API key (optional, stored encrypted, never returned), max tokens per answer (empty = provider default; Anthropic 4096), "viewers can use it" (admins always can) and TLS verification. "Test" sends a tiny chat; saving does not test. No usage limits.
 
-"Ask AI" (shown when the user has an endpoint). The button in the top toolbar asks about the open page, or about the panel open over it (node drawer, shard explanation, pipeline, index); its tooltip says what it sends. It is disabled on pages without data to send (clusters, Kubernetes, AI, and for now Nodes, Indices, Shards, Ingest and Hot threads without a panel open):
+"Ask AI" (shown when the user has an endpoint). The button in the top toolbar asks about the open page, or about the panel open over it (node drawer, shard explanation, pipeline, index); its tooltip says what it sends. It is disabled on pages without data to send (clusters, Settings, and for now Nodes, Indices, Shards, Ingest and Hot threads without a panel open):
 - Health page, "What to look at first?": cluster health, the failed / unknown advisor checks (passed ones by name), the settings card, and a table of all nodes (CPU, load, heap, RAM, disk, rates, queues, rejections, indexing pressure, old GC, swap)
 - Performance page, "Why is it slow?": fetched on click for the selected time range: current values per node, active thread pools and circuit breakers, each metric of the page as 10 averages over the range (cluster line plus the 3 highest nodes), and the node table
 - Indexing pressure page, "Why are writes rejected?": fetched on click: tiers, the indexing nodes (use of the limit per stage, bottleneck, rejections per stage, heap, write thread pool), and the history of the selected range as 10 averages
@@ -342,16 +376,16 @@ Groups:
 - Disk & network: disk read / write MB/s and operations (Linux), transport traffic, open HTTP connections
 
 Rates, latencies and hit ratios are computed in the backend from the previous sample (ES timestamps). The charts show the top 5 / 10 / 20 nodes (highest value in the shown time range) or all nodes,
-or one cluster line (sum, average or max depending on the metric), for the last 15 min to 2 hours. Below the charts, a sortable table with the current values per node.
+or one cluster line (sum, average or max depending on the metric), for the range of the range picker (see "History"). Below the charts, a sortable table with the current values per node.
 
-History: kept in the backend memory for 2 hours, compact (float32), filled while performance polling is on, lost on a backend restart. About 4 bytes per metric, node and sample:
-a 150-node cluster with ~180 metrics per node (most of them thread pools) takes ~80 MB for 2 hours at 10s.
+History: filled while performance polling is on, stored on disk (see "History"); the last 2 hours also in the backend memory, compact (float32):
+about 4 bytes per metric, node and sample, a 150-node cluster with ~180 metrics per node (most of them thread pools) takes ~80 MB for 2 hours at 10s.
 
 ### Ingest page
 
 Ingest pipelines summed over all nodes, from `_nodes/stats/ingest` (collected, default every 30s; processors are left out of the polled answer with `filter_path`):
 - cards: docs ingested per second, time per doc, failures per second, docs in flight (from the nodes' ingest totals: each document counted once), pipelines used / all, nodes that ran a pipeline / all nodes
-- charts (last 15 min to 2 hours): docs/s, time per doc and failures/s of the top 5 / 10 / 20 pipelines (highest value in the time range) or all used ones; the backend keeps 2 hours of history per pipeline in memory while ingest polling is on
+- charts (range picker, see "History"): docs/s, time per doc and failures/s of the top 5 / 10 / 20 pipelines (highest value in the time range) or all used ones (a window with a start time: all pipelines with data then); history per pipeline while ingest polling is on
 - table: one row per pipeline, busiest first: docs/s, ms per doc, failures/s, in flight (since the previous sample), docs, failed and ms per doc since the nodes started, bytes in / out per second (when it is the first pipeline of a document), nodes that ran it; search, "Used only" (on by default, remembered) hides the pipelines that have not run since their nodes started
 - pipeline counts include pipelines called from other pipelines (pipeline processor), so the pipelines add up to more than the docs ingested
 - click a pipeline: side panel with its numbers, its processors in order (asked on click: `_nodes/stats/ingest` with `filter_path` on that pipeline; docs, failures, ms per doc and share of the time, summed over the nodes since they started) and its busiest nodes (up to 50, from the polled data; click one for the node drawer). A processor's failures include those handled by `ignore_failure` / `on_failure`
@@ -414,7 +448,7 @@ One row per node (table, sorted by use of the limit), prepared in the backend fr
 - rejections per second (since the previous sample) and since the node started, heap
 - "Only nodes that index data" (on by default, remembered): hot, content and generic data nodes (they receive new writes), plus any other node that did indexing work in the last 5 minutes (e.g. coordinating nodes receiving bulks); hides idle warm, cold, frozen, master, ML and coordinating-only nodes
 - tier table (following the toggle, so usually hot, content and coordinating): nodes, highest use of the limit (and the node), average use, memory split and bottleneck of the tier, rejections/s (and rejecting nodes), highest heap. Click a tier to show only its nodes in the node table and the charts, again to show all
-- history charts (last 15 min to 2 hours): use of the limit, rejections/s, coordinating / primary / replica memory; the busiest 5 / 10 / 20 nodes or all, or one line per tier (highest use of the limit, sums for the others). The backend keeps 2 hours while indexing pressure polling is on (5 metrics per node)
+- history charts (range picker, see "History"): use of the limit, rejections/s, coordinating / primary / replica memory; the busiest 5 / 10 / 20 nodes or all, or one line per tier (highest use of the limit, sums for the others), of the nodes in the cluster now. Collected while indexing pressure polling is on (5 metrics per node)
 - a collapsible explanation of what indexing pressure is and what to look at
 
 The background below is the original analysis the page is based on.

@@ -3,6 +3,7 @@ import type { AdvisorData } from '../components/advisor-card/advisor-card';
 import type { SettingsData } from '../components/settings-card/settings-card';
 import { ClusterTotals, NodeSummary } from './nodes';
 import { MetricDef, PERF_GROUPS, aggregate, namesWithPrefix } from './perf-metrics';
+import { rangeText, resolutionLabel } from './history';
 
 type Cell = string | number | boolean | null | undefined;
 type NodeMetrics = Record<string, number | null>;
@@ -10,7 +11,9 @@ type NodeMetrics = Record<string, number | null>;
 export interface PerfSample {
   nodes: Record<string, { name: string; metrics: NodeMetrics }>;
   keys: string[];
-  history: { timestamps: number[]; nodes?: Record<string, string>; series: Record<string, Record<string, (number | null)[]>> } | null;
+  history: {
+    timestamps: number[]; nodes?: Record<string, string>; series: Record<string, Record<string, (number | null)[]>>; resolution?: number;
+  } | null;
 }
 
 // Nodes listed at most (the rest is counted)
@@ -114,11 +117,14 @@ export function poolsAndBreakers(perf: PerfSample): string {
 
 // History over the last `minutes`: per metric HISTORY_POINTS averages (oldest first), for several nodes the
 // cluster line (sum / average / max as on the performance page) and the 3 busiest nodes
-export function historySummary(perf: PerfSample, minutes: number, metrics: MetricDef[] = AI_PERF_METRICS): string {
+export function historySummary(perf: PerfSample, minutes: number, metrics: MetricDef[] = AI_PERF_METRICS,
+                               from: number | null = null): string {
   const h = perf.history;
-  if (!h || h.timestamps.length < 2) return 'No history yet (performance polling collects it while on).';
+  if (!h || h.timestamps.length < 2) {
+    return from !== null ? `No history for ${rangeText(minutes, from)}.` : 'No history yet (performance polling collects it while on).';
+  }
   const last = h.timestamps[h.timestamps.length - 1];
-  const start = Math.max(0, h.timestamps.findIndex(t => t >= last - minutes * 60));
+  const start = Math.max(0, h.timestamps.findIndex(t => t >= (from ?? last - minutes * 60)));
   const ts = h.timestamps.slice(start);
   const span = ts[ts.length - 1] - ts[0];
   const points = Math.min(HISTORY_POINTS, ts.length);
@@ -142,7 +148,11 @@ export function historySummary(perf: PerfSample, minutes: number, metrics: Metri
     lines.push(text);
   }
   const step = Math.round(span / points / 60 * 10) / 10;
-  return `Last ${Math.round(span / 60)} minutes, ${points} averages per metric (oldest first, each ~${step} min):\n${lines.join('\n')}`;
+  const when = from !== null
+    ? `${Math.round(span / 60)} minutes from ${new Date(ts[0] * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+    : `Last ${Math.round(span / 60)} minutes`;
+  const stored = h.resolution ? ` (stored as ${resolutionLabel(h.resolution)})` : '';
+  return `${when}, ${points} averages per metric${stored} (oldest first, each ~${step} min):\n${lines.join('\n')}`;
 }
 
 // Settings card: API settings with their fallback, node settings set explicitly (automatic ones left out)

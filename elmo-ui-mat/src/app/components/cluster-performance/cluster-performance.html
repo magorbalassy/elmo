@@ -51,12 +51,7 @@
       </mat-form-field>
     }
 
-    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
-      <mat-label>Time range</mat-label>
-      <mat-select [value]="range()" (valueChange)="range.set($event)">
-        @for (r of ranges; track r.value) { <mat-option [value]="r.value">{{ r.label }}</mat-option> }
-      </mat-select>
-    </mat-form-field>
+    <app-history-range [(minutes)]="range" [(start)]="start" [(peak)]="peak" [resolution]="history.resolution()" />
 
     <mat-button-toggle-group [value]="mode()" (change)="mode.set($event.value)" hideSingleSelectionIndicator>
       <mat-button-toggle value="nodes" matTooltip="One line per node">Nodes</mat-button-toggle>
@@ -71,10 +66,6 @@
         </mat-select>
       </mat-form-field>
     }
-
-    <span class="hint" matTooltip="The backend keeps 2 hours of history while performance polling is on (lost on a backend restart)">
-      <mat-icon>info</mat-icon> history: last 2 hours
-    </span>
   </div>
 
   @if (group() === 'threadpools' || group() === 'breakers') {
@@ -95,7 +86,7 @@
       <div class="chart-card">
         <div class="chart-title" [matTooltip]="c.def.help ?? ''">{{ c.def.label }}</div>
         @if (c.ts.length < 2) {
-          <div class="chart-empty">Collecting... (a rate needs two samples)</div>
+          <div class="chart-empty">{{ start() !== null ? 'No history for this time' : 'Collecting... (a rate needs two samples)' }}</div>
         } @else {
           <app-line-chart [timestamps]="c.ts" [series]="c.series" [unit]="c.def.unit" [format]="c.format" />
         }

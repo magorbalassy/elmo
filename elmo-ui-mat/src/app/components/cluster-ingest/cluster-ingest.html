@@ -50,21 +50,14 @@
   </div>
 
   <div class="toolbar compact-fields">
-    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
-      <mat-label>Time range</mat-label>
-      <mat-select [value]="range()" (valueChange)="range.set($event)">
-        @for (r of ranges; track r.value) { <mat-option [value]="r.value">{{ r.label }}</mat-option> }
-      </mat-select>
-    </mat-form-field>
+    <app-history-range [(minutes)]="range" [(start)]="start" [(peak)]="peak" [resolution]="history.resolution()" />
     <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
       <mat-label>Lines</mat-label>
       <mat-select [value]="top()" (valueChange)="top.set($event)">
         @for (t of topOptions; track t.value) { <mat-option [value]="t.value">{{ t.label }}</mat-option> }
       </mat-select>
     </mat-form-field>
-    <span class="hint" matTooltip="The backend keeps 2 hours of history while ingest polling is on (lost on a backend restart)">
-      <mat-icon>info</mat-icon> busiest pipelines in the time range
-    </span>
+    <span class="hint"><mat-icon>info</mat-icon> busiest pipelines in the time range</span>
   </div>
 
   <div class="charts">
@@ -72,7 +65,7 @@
       <div class="chart-card">
         <div class="chart-title" [matTooltip]="c.def.help">{{ c.def.label }}</div>
         @if (c.ts.length < 2) {
-          <div class="chart-empty">Collecting... (a rate needs two samples)</div>
+          <div class="chart-empty">{{ start() !== null ? 'No history for this time' : 'Collecting... (a rate needs two samples)' }}</div>
         } @else if (!c.series.length) {
           <div class="chart-empty">{{ c.def.key === 'failed_rate' ? 'No failures' : 'No documents' }} in this time range</div>
         } @else {

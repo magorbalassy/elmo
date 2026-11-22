@@ -2,8 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } 
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, distinctUntilChanged, map, of, switchMap, tap } from 'rxjs';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { catchError, distinctUntilChanged, map, merge, of, skip, switchMap, tap } from 'rxjs';
 import { AgGridAngular } from 'ag-grid-angular';
 import { ColDef, GetRowIdParams, RowClickedEvent } from 'ag-grid-community';
 import { MatButtonModule } from '@angular/material/button';
@@ -22,6 +22,8 @@ import { ClusterPolling, PollingState, formatBytes, loadSetting, saveSetting } f
 import { formatRate } from '../../shared/nodes';
 import { gridTheme } from '../../shared/grid';
 import { PipelineDetailComponent } from './pipeline-detail';
+import { HistoryBuffer, HistoryData } from '../../shared/history';
+import { HistoryRangeComponent } from '../history-range/history-range';
 
 // One pipeline summed over the nodes (backend/ingest_stats.py summarize_ingest); rates are null on the first sample
 export interface Pipeline {
@@ -45,11 +47,10 @@ interface IngestData extends PollingState {
   pipelines: Pipeline[];
   total: Omit<Pipeline, 'name'>;
   node_count: number;
-  history: { timestamps: number[]; nodes: Record<string, string>; series: Record<string, Record<string, (number | null)[]>> } | null;
+  history: HistoryData | null;
   collected_at: number;
 }
 
-const HISTORY_SECONDS = 2 * 3600;
 const CHARTS = [
   { key: 'docs_rate', label: 'Docs per second', unit: 'docs/s', help: 'Documents processed by the pipeline per second (all nodes)' },
   { key: 'latency_ms', label: 'Time per doc', unit: 'ms', help: 'Average time per document in the pipeline' },
@@ -65,7 +66,7 @@ const METRIC_KEYS = CHARTS.map(c => c.key).join(',');
   imports: [
     CommonModule, FormsModule, AgGridAngular, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule,
     MatProgressSpinnerModule, MatSelectModule, MatSlideToggleModule, MatTooltipModule, RefreshControlComponent,
-    LineChartComponent, PipelineDetailComponent
+    LineChartComponent, PipelineDetailComponent, HistoryRangeComponent
   ],
   templateUrl: './cluster-ingest.html',
   styleUrl: './cluster-ingest.scss'
@@ -78,7 +79,6 @@ export class ClusterIngestComponent {
   polling = new ClusterPolling();
   uuid = signal('');
 
-  readonly ranges = [{ label: '15 min', value: 15 }, { label: '30 min', value: 30 }, { label: '1 hour', value: 60 }, { label: '2 hours', value: 120 }];
   readonly topOptions = [{ label: 'Top 5', value: 5 }, { label: 'Top 10', value: 10 }, { label: 'Top 20', value: 20 }, { label: 'All used', value: 0 }];
   readonly rate = formatRate;
   readonly bytes = formatBytes;
@@ -95,8 +95,10 @@ export class ClusterIngestComponent {
   fetching = signal(false);
   detail = signal<string | null>(null);
 
-  private timestamps = signal<number[]>([]);
-  private values = signal<Record<string, Record<string, (number | null)[]>>>({});
+  // Start of a window (epoch seconds; null = live up to now), maximum per point instead of the average
+  start = signal<number | null>(null);
+  peak = signal(false);
+  readonly history = new HistoryBuffer();
 
   theme = computed(() => gridTheme(this.themeService.isDark()));
   usedCount = computed(() => (this.latest()?.pipelines ?? []).filter(p => p.count || p.current).length);
@@ -109,16 +111,10 @@ export class ClusterIngestComponent {
 
   // Pipelines with the highest values in the shown time range, per chart
   charts = computed(() => {
-    const all = this.timestamps();
-    const from = all.length ? all[all.length - 1] - this.range() * 60 : 0;
-    const start = all.findIndex(t => t >= from);
-    const ts = start < 0 ? [] : all.slice(start);
+    const { ts, values } = this.history.window(this.range(), this.start(), this.peak());
     return CHARTS.map(def => {
-      const ranked = Object.entries(this.values()[def.key] ?? {})
-        .map(([name, data]) => {
-          const shown = data.slice(start < 0 ? all.length : start);
-          return { name, data: shown, peak: Math.max(-1, ...shown.filter((v): v is number => v !== null)) };
-        })
+      const ranked = Object.entries(values[def.key] ?? {})
+        .map(([name, data]) => ({ name, data, peak: Math.max(-1, ...data.filter((v): v is number => v !== null)) }))
         .filter(p => p.peak > 0)
         .sort((a, b) => b.peak - a.peak);
       const series: ChartSeries[] = (this.top() ? ranked.slice(0, this.top()) : ranked).map(p => ({ name: p.name, data: p.data }));
@@ -156,6 +152,9 @@ export class ClusterIngestComponent {
     effect(() => saveSetting('ingest.range', this.range()));
     effect(() => saveSetting('ingest.top', this.top()));
     effect(() => saveSetting('ingest.usedOnly', this.usedOnly()));
+    // Window moved / live range beyond the memory: load the history again
+    const rangeKey = computed(() => HistoryBuffer.key(this.range(), this.start()));
+    const rangeChanges$ = toObservable(rangeKey).pipe(skip(1), distinctUntilChanged(), map(() => false));
 
     this.route.paramMap.pipe(
       map(p => p.get('uuid') || ''),
@@ -167,26 +166,26 @@ export class ClusterIngestComponent {
         this.error.set('');
         this.lastUpdated.set(null);
         this.detail.set(null);
-        this.timestamps.set([]);
-        this.values.set({});
+        this.history.reset();
       }),
-      switchMap(uuid => this.polling.ticks$.pipe(
+      switchMap(uuid => merge(this.polling.ticks$, rangeChanges$).pipe(
         switchMap(manual => {
           this.fetching.set(true);
-          const ts = this.timestamps();
-          return this.backend.getIngest(uuid, manual, METRIC_KEYS, ts.length ? ts[ts.length - 1] : 0).pipe(
-            catchError(() => of({ success: false, error: 'Failed to connect to backend' } as StandardResponse))
+          const range = { minutes: this.range(), start: this.start() };
+          return this.backend.getIngest(uuid, manual, METRIC_KEYS, this.history.query(range.minutes, range.start)).pipe(
+            catchError(() => of({ success: false, error: 'Failed to connect to backend' } as StandardResponse)),
+            map(res => ({ res, range }))
           );
         })
       )),
       takeUntilDestroyed()
-    ).subscribe(res => {
+    ).subscribe(({ res, range }) => {
       this.fetching.set(false);
       if (res.success && res.data) {
         const data = res.data as IngestData;
         this.polling.sync(data);
         this.latest.set(data);
-        if (data.history) this.appendHistory(data.history);
+        if (data.history) this.history.append(data.history, range.minutes, range.start);
         this.lastUpdated.set(new Date(data.collected_at * 1000));
         this.error.set('');
       } else {
@@ -201,35 +200,5 @@ export class ClusterIngestComponent {
 
   onRowClicked(e: RowClickedEvent<Pipeline>): void {
     if (e.data) this.detail.set(e.data.name);
-  }
-
-  // Add the new samples; pipelines appearing later get nulls for the earlier samples
-  private appendHistory(h: NonNullable<IngestData['history']>): void {
-    if (!h.timestamps.length) return;
-    const oldLength = this.timestamps().length;
-    let ts = [...this.timestamps(), ...h.timestamps];
-    const values: Record<string, Record<string, (number | null)[]>> = {};
-    for (const key of new Set([...Object.keys(this.values()), ...Object.keys(h.series)])) {
-      const old = this.values()[key] ?? {};
-      const added = h.series[key] ?? {};
-      const perPipeline: Record<string, (number | null)[]> = {};
-      for (const name of new Set([...Object.keys(old), ...Object.keys(added)])) {
-        perPipeline[name] = [
-          ...(old[name] ?? new Array(oldLength).fill(null)),
-          ...(added[name] ?? new Array(h.timestamps.length).fill(null)),
-        ];
-      }
-      values[key] = perPipeline;
-    }
-    // Keep at most 2 hours, like the backend
-    const drop = ts.findIndex(t => t >= ts[ts.length - 1] - HISTORY_SECONDS);
-    if (drop > 0) {
-      ts = ts.slice(drop);
-      for (const perPipeline of Object.values(values)) {
-        for (const name of Object.keys(perPipeline)) perPipeline[name] = perPipeline[name].slice(drop);
-      }
-    }
-    this.timestamps.set(ts);
-    this.values.set(values);
   }
 }

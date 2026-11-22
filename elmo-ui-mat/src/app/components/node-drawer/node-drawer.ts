@@ -27,6 +27,8 @@ import { AI_PERF_KEYS, PerfSample, historySummary, nodeTable, perfTable, poolsAn
 import {
   MetricDef, PERF_GROUPS, PerfGroupId, breakerMetrics, formatMetric, namesWithPrefix, threadPoolMetrics
 } from '../../shared/perf-metrics';
+import { HistoryBuffer, HistoryData, windowQuery } from '../../shared/history';
+import { HistoryRangeComponent } from '../history-range/history-range';
 
 type Tab = 'overview' | 'performance' | 'pools' | 'tasks' | 'shards' | 'hot';
 const TABS: Tab[] = ['overview', 'performance', 'pools', 'tasks', 'shards', 'hot'];
@@ -36,7 +38,7 @@ type NodeMetrics = Record<string, number | null>;
 interface PerfData {
   nodes: Record<string, { name: string; metrics: NodeMetrics }>;
   keys: string[];
-  history: { timestamps: number[]; series: Record<string, Record<string, (number | null)[]>> } | null;
+  history: HistoryData | null;
 }
 
 interface DrawerTask {
@@ -66,7 +68,6 @@ interface NodeShards {
   shards: Shard[];
 }
 
-const RANGES = [{ label: '15 min', value: 15 }, { label: '30 min', value: 30 }, { label: '1 hour', value: 60 }, { label: '2 hours', value: 120 }];
 const HOT_THREADS_OPTIONS = [3, 5, 10];
 // Groups shown on the Performance tab; thread pools and breakers have their own tab
 const CHART_GROUPS = PERF_GROUPS.filter(g => g.metrics.length);
@@ -88,7 +89,8 @@ const CHART_GROUPS = PERF_GROUPS.filter(g => g.metrics.length);
     MatSlideToggleModule,
     MatTabsModule,
     MatTooltipModule,
-    LineChartComponent
+    LineChartComponent,
+    HistoryRangeComponent
   ],
   templateUrl: './node-drawer.html',
   styleUrl: './node-drawer.scss',
@@ -103,7 +105,6 @@ export class NodeDrawerComponent {
 
   readonly tabs = TABS;
   readonly chartGroups = CHART_GROUPS;
-  readonly ranges = RANGES;
   readonly hotThreadsOptions = HOT_THREADS_OPTIONS;
   readonly bytes = formatBytes;
   readonly rate = formatRate;
@@ -144,9 +145,10 @@ export class NodeDrawerComponent {
   hotThreadsLoading = signal(false);
   hotThreadsError = signal('');
 
-  // Chart history of this node
-  private timestamps = signal<number[]>([]);
-  private values = signal<Record<string, (number | null)[]>>({});
+  // Chart history of this node; start of a window (epoch seconds; null = live up to now), maximum per point
+  readonly history = new HistoryBuffer();
+  start = signal<number | null>(null);
+  peak = signal(false);
 
   group$ = computed(() => groupInfo(this.summary()?.group ?? 'coordinating'));
 
@@ -160,14 +162,11 @@ export class NodeDrawerComponent {
   });
 
   charts = computed(() => {
-    const all = this.timestamps();
-    const from = all.length ? all[all.length - 1] - this.range() * 60 : 0;
-    const start = Math.max(0, all.findIndex(t => t >= from));
-    const ts = all.slice(start);
-    const name = this.node()?.name ?? '';
+    const { ts, values } = this.history.window(this.range(), this.start(), this.peak());
+    const node = this.node();
     return this.chartMetrics().map(def => ({
       def, ts,
-      series: [{ name, data: (this.values()[def.key] ?? []).slice(start) }],
+      series: [{ name: node?.name ?? '', data: values[def.key]?.[node?.id ?? ''] ?? new Array(ts.length).fill(null) }],
       format: (v: number) => formatMetric(def, v),
     }));
   });
@@ -260,7 +259,10 @@ export class NodeDrawerComponent {
     // What to poll: node, tab, and for the charts the metric keys; any change restarts polling
     const source = computed(() => {
       const n = this.node();
-      return n ? { ...n, tab: this.tab(), keys: this.chartMetrics().map(d => d.key).join(','), hidePersistent: this.hidePersistent() } : null;
+      return n ? {
+        ...n, tab: this.tab(), keys: this.chartMetrics().map(d => d.key).join(','), hidePersistent: this.hidePersistent(),
+        minutes: this.range(), start: this.start(),
+      } : null;
     });
     let lastNode = '';
     toObservable(source).pipe(
@@ -268,7 +270,7 @@ export class NodeDrawerComponent {
       tap(s => {
         this.error.set('');
         this.lastUpdated.set(null);
-        this.resetHistory();
+        this.history.reset();
         const nodeKey = s ? `${s.uuid}/${s.id}` : '';
         if (nodeKey !== lastNode) {
           lastNode = nodeKey;
@@ -296,11 +298,12 @@ export class NodeDrawerComponent {
       poller.sync(res.data);
       this.lastUpdated.set(new Date(res.data.collected_at * 1000));
       this.error.set('');
-      this.handle(s.tab, s.id, res.data);
+      this.handle(s.tab, s.id, res.data, { minutes: s.minutes, start: s.start });
     });
   }
 
-  private request(s: { uuid: string; id: string; name: string; tab: Tab; keys: string; hidePersistent: boolean }, manual: boolean): Observable<StandardResponse> {
+  private request(s: { uuid: string; id: string; name: string; tab: Tab; keys: string; hidePersistent: boolean; minutes: number; start: number | null },
+                  manual: boolean): Observable<StandardResponse> {
     switch (s.tab) {
       case 'overview':
         return this.backend.getNodesSummary(s.uuid, manual);
@@ -308,14 +311,12 @@ export class NodeDrawerComponent {
         return this.backend.getTasks(s.uuid, manual, { limit: 100, include: [], exclude: [], node: s.name, hidePersistent: s.hidePersistent });
       case 'shards':
         return this.backend.getNodeShards(s.uuid, s.name, manual);
-      default: {
-        const ts = this.timestamps();
-        return this.backend.getPerformance(s.uuid, manual, s.keys, ts.length ? ts[ts.length - 1] : 0, s.id);
-      }
+      default:
+        return this.backend.getPerformance(s.uuid, manual, s.keys, this.history.query(s.minutes, s.start), s.id);
     }
   }
 
-  private handle(tab: Tab, id: string, data: any): void {
+  private handle(tab: Tab, id: string, data: any, range: { minutes: number; start: number | null }): void {
     switch (tab) {
       case 'overview': {
         const n = (data.nodes as NodeSummary[]).find(x => x.id === id) ?? null;
@@ -332,7 +333,7 @@ export class NodeDrawerComponent {
         break;
       default:
         this.perf.set(data);
-        if (data.history) this.appendHistory(id, data.history);
+        if (data.history) this.history.append(data.history, range.minutes, range.start);
     }
   }
 
@@ -387,9 +388,9 @@ export class NodeDrawerComponent {
 
   // Toolbar Ask AI: this node's stats, all performance metrics with their history (drawer time range) and the cluster totals
   private aiRequest(n: { uuid: string; id: string; name: string }): Observable<AiChatRequest> {
-    const minutes = this.range();
+    const minutes = this.range(), start = this.start();
     return forkJoin([
-      this.backend.getPerformance(n.uuid, false, AI_PERF_KEYS, Date.now() / 1000 - minutes * 60 - 60, n.id),
+      this.backend.getPerformance(n.uuid, false, AI_PERF_KEYS, windowQuery(minutes, start), n.id),
       this.backend.getNodesSummary(n.uuid, false),
     ]).pipe(
       catchError(() => of([{ success: false, error: 'Failed to connect to backend' }, null] as [StandardResponse, StandardResponse | null])),
@@ -405,7 +406,7 @@ export class NodeDrawerComponent {
         ];
         if (perf.success && perf.data) {
           const p = perf.data as PerfSample;
-          parts.push('', 'Current performance values (since the previous sample):', perfTable(p), '', poolsAndBreakers(p), '', historySummary(p, minutes));
+          parts.push('', 'Current performance values (since the previous sample):', perfTable(p), '', poolsAndBreakers(p), '', historySummary(p, minutes, undefined, start));
         } else {
           parts.push('', `Performance metrics not available: ${perf.error || 'unknown error'}`);
         }
@@ -437,29 +438,4 @@ export class NodeDrawerComponent {
     this.hotThreadsError.set('');
   }
 
-  private resetHistory(): void {
-    this.timestamps.set([]);
-    this.values.set({});
-  }
-
-  private appendHistory(id: string, h: NonNullable<PerfData['history']>): void {
-    if (!h.timestamps.length) return;
-    const oldLength = this.timestamps().length;
-    const values: Record<string, (number | null)[]> = {};
-    for (const key of new Set([...Object.keys(this.values()), ...Object.keys(h.series)])) {
-      values[key] = [
-        ...(this.values()[key] ?? new Array(oldLength).fill(null)),
-        ...(h.series[key]?.[id] ?? new Array(h.timestamps.length).fill(null)),
-      ];
-    }
-    let ts = [...this.timestamps(), ...h.timestamps];
-    // Keep at most 2 hours, like the backend
-    const drop = ts.findIndex(t => t >= ts[ts.length - 1] - 2 * 3600);
-    if (drop > 0) {
-      ts = ts.slice(drop);
-      for (const key of Object.keys(values)) values[key] = values[key].slice(drop);
-    }
-    this.timestamps.set(ts);
-    this.values.set(values);
-  }
 }

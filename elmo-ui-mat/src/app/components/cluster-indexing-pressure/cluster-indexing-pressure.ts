@@ -1,6 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { catchError, distinctUntilChanged, map, merge, of, skip, switchMap, tap } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { AgGridAngular } from 'ag-grid-angular';
@@ -25,6 +25,8 @@ import { ClusterPolling, formatBytes, loadSetting, saveSetting } from '../../sha
 import { escapeHtml, gridTheme } from '../../shared/grid';
 import { HEAP_THRESHOLDS, NodeGroup, formatRate, groupInfo, levelColor } from '../../shared/nodes';
 import { Aggregate, aggregate } from '../../shared/perf-metrics';
+import { HistoryBuffer } from '../../shared/history';
+import { HistoryRangeComponent } from '../history-range/history-range';
 
 type Stage = 'coordinating' | 'primary' | 'replica';
 
@@ -75,9 +77,6 @@ interface PressureTier {
   max_heap_percent: number | null;
 }
 
-type History = { timestamps: number[]; nodes: Record<string, string>; series: Record<string, Record<string, (number | null)[]>> };
-
-const HISTORY_SECONDS = 2 * 3600;
 // History charts; tier lines: highest use of the limit of the tier's nodes, sums for the others
 const CHARTS: { key: string; label: string; unit: string; agg: Aggregate; bytes?: boolean; help: string }[] = [
   { key: 'percent', label: 'Use of the limit', unit: '%', agg: 'max', help: 'All indexing memory in use / limit' },
@@ -114,7 +113,8 @@ function bar(value: number | null | undefined, thresholds: { warn: number; dange
     MatProgressSpinnerModule,
     MatSlideToggleModule,
     MatTooltipModule,
-    RefreshControlComponent
+    RefreshControlComponent,
+    HistoryRangeComponent
   ],
   templateUrl: './cluster-indexing-pressure.html',
   styleUrl: './cluster-indexing-pressure.scss'
@@ -139,13 +139,14 @@ export class ClusterIndexingPressureComponent {
   // Tier clicked in the tier table: only its nodes in the node table and charts
   tier = signal<NodeGroup | null>(null);
 
-  readonly ranges = [{ label: '15 min', value: 15 }, { label: '30 min', value: 30 }, { label: '1 hour', value: 60 }, { label: '2 hours', value: 120 }];
   readonly topOptions = [{ label: 'Top 5', value: 5 }, { label: 'Top 10', value: 10 }, { label: 'Top 20', value: 20 }, { label: 'All nodes', value: 0 }];
   range = signal<number>(loadSetting('pressure.range', 30));
+  // Start of a window (epoch seconds; null = live up to now), maximum per point instead of the average
+  start = signal<number | null>(null);
+  peak = signal(false);
   top = signal<number>(loadSetting('pressure.top', 10));
   mode = signal<'nodes' | 'tiers'>(loadSetting('pressure.mode', 'nodes'));
-  private timestamps = signal<number[]>([]);
-  private values = signal<Record<string, Record<string, (number | null)[]>>>({});
+  readonly history = new HistoryBuffer();
 
   theme = computed(() => gridTheme(this.themeService.isDark()));
   // Nodes of the toggle (before the tier filter)
@@ -155,15 +156,12 @@ export class ClusterIndexingPressureComponent {
   hiddenCount = computed(() => this.nodes().length - this.indexing().length);
 
   charts = computed(() => {
-    const all = this.timestamps();
-    const from = all.length ? all[all.length - 1] - this.range() * 60 : 0;
-    const start = all.findIndex(t => t >= from);
-    const ts = start < 0 ? [] : all.slice(start);
+    const { ts, values } = this.history.window(this.range(), this.start(), this.peak());
     const shown = new Map(this.shown().map(n => [n.id, n]));
     return CHARTS.map(def => {
-      const perNode = Object.entries(this.values()[def.key] ?? {})
+      const perNode = Object.entries(values[def.key] ?? {})
         .filter(([id]) => shown.has(id))
-        .map(([id, data]) => ({ id, data: data.slice(start < 0 ? all.length : start) }));
+        .map(([id, data]) => ({ id, data }));
       let series: ChartSeries[];
       if (this.mode() === 'tiers') {
         const groups = [...new Set(perNode.map(n => shown.get(n.id)!.group))];
@@ -266,8 +264,11 @@ export class ClusterIndexingPressureComponent {
     inject(AiChatService).register('page', {
       hint: 'Why are writes rejected? (indexing pressure per tier and node, write thread pool, history of the selected range)',
       ready: () => this.nodes().length > 0,
-      build: () => pressureSource(this.backend, this.uuid(), this.range()),
+      build: () => pressureSource(this.backend, this.uuid(), this.range(), this.start()),
     }, inject(DestroyRef));
+    // Window moved / live range beyond the memory: load the history again
+    const rangeKey = computed(() => HistoryBuffer.key(this.range(), this.start()));
+    const rangeChanges$ = toObservable(rangeKey).pipe(skip(1), distinctUntilChanged(), map(() => false));
 
     effect(() => saveSetting('pressure.indexingOnly', this.indexingOnly()));
     effect(() => saveSetting('pressure.range', this.range()));
@@ -283,22 +284,22 @@ export class ClusterIndexingPressureComponent {
         this.loading.set(true);
         this.nodes.set([]);
         this.tier.set(null);
-        this.timestamps.set([]);
-        this.values.set({});
+        this.history.reset();
         this.error.set('');
         this.lastUpdated.set(null);
       }),
-      switchMap(uuid => this.polling.ticks$.pipe(
-        exhaustMap(manual => {
+      switchMap(uuid => merge(this.polling.ticks$, rangeChanges$).pipe(
+        switchMap(manual => {
           this.fetching.set(true);
-          const ts = this.timestamps();
-          return this.backend.getNodesPressure(uuid, manual, METRIC_KEYS, ts.length ? ts[ts.length - 1] : 0).pipe(
-            catchError(() => of({ success: false, error: 'Failed to load indexing pressure stats' } as StandardResponse))
+          const range = { minutes: this.range(), start: this.start() };
+          return this.backend.getNodesPressure(uuid, manual, METRIC_KEYS, this.history.query(range.minutes, range.start)).pipe(
+            catchError(() => of({ success: false, error: 'Failed to load indexing pressure stats' } as StandardResponse)),
+            map(response => ({ response, range }))
           );
         })
       )),
       takeUntilDestroyed()
-    ).subscribe(response => {
+    ).subscribe(({ response, range }) => {
       this.loading.set(false);
       this.fetching.set(false);
       if (response.success && response.data?.nodes) {
@@ -306,7 +307,7 @@ export class ClusterIndexingPressureComponent {
         this.nodes.set(response.data.nodes);
         this.tiersIndexing.set(response.data.tiers ?? []);
         this.tiersAll.set(response.data.tiers_all ?? []);
-        if (response.data.history) this.appendHistory(response.data.history);
+        if (response.data.history) this.history.append(response.data.history, range.minutes, range.start);
         this.lastUpdated.set(new Date(response.data.collected_at * 1000));
         this.error.set('');
       } else {
@@ -329,36 +330,6 @@ export class ClusterIndexingPressureComponent {
 
   pct(value?: number | null): string {
     return value === null || value === undefined ? '-' : `${Math.round(value)}%`;
-  }
-
-  // Add the new samples; nodes appearing later get nulls for the earlier samples
-  private appendHistory(h: History): void {
-    if (!h.timestamps.length) return;
-    const oldLength = this.timestamps().length;
-    let ts = [...this.timestamps(), ...h.timestamps];
-    const values: Record<string, Record<string, (number | null)[]>> = {};
-    for (const key of new Set([...Object.keys(this.values()), ...Object.keys(h.series)])) {
-      const old = this.values()[key] ?? {};
-      const added = h.series[key] ?? {};
-      const perNode: Record<string, (number | null)[]> = {};
-      for (const id of new Set([...Object.keys(old), ...Object.keys(added)])) {
-        perNode[id] = [
-          ...(old[id] ?? new Array(oldLength).fill(null)),
-          ...(added[id] ?? new Array(h.timestamps.length).fill(null)),
-        ];
-      }
-      values[key] = perNode;
-    }
-    // Keep at most 2 hours, like the backend
-    const drop = ts.findIndex(t => t >= ts[ts.length - 1] - HISTORY_SECONDS);
-    if (drop > 0) {
-      ts = ts.slice(drop);
-      for (const perNode of Object.values(values)) {
-        for (const id of Object.keys(perNode)) perNode[id] = perNode[id].slice(drop);
-      }
-    }
-    this.timestamps.set(ts);
-    this.values.set(values);
   }
 
   private splitBar(n?: PressureNode): string {

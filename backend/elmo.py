@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import secrets
+import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 from contextlib import asynccontextmanager, suppress
 
@@ -42,6 +43,9 @@ from local_auth import LocalAuth
 from session_store import SessionStore
 from cluster_store import ClusterStore
 from poll_store import AUTO_TYPES, DEFAULT_INTERVALS, MAX_INTERVAL, MIN_INTERVAL, PollStore, auto_interval
+import history_settings
+from history_settings import HistorySettingsStore
+from history_store import HistoryStore, choose_resolution, retention
 from index_summary import index_list
 import advisor
 import ingest_stats
@@ -69,6 +73,8 @@ local_auth = LocalAuth()
 session_store = SessionStore()
 cluster_store = ClusterStore()
 poll_store = PollStore()
+history_settings_store = HistorySettingsStore()
+history_store = HistoryStore(history_settings_store.get)
 collectors: Dict[str, ClusterCollector] = {}
 ldap_auth = LDAPAuthenticator(LDAP) if LDAP else None
 if ldap_auth:
@@ -273,6 +279,33 @@ async def connect_pending(every: float = 60) -> None:
         await asyncio.sleep(every)
 
 
+async def maintain_history(every: float = 60) -> None:
+    """History rollups and cleanup (on the store's thread), once a minute."""
+    while True:
+        await asyncio.sleep(every)
+        history_store.maintain()
+
+
+async def history_series(collector: ClusterCollector, history, keys: List[str], since: float, start: float,
+                         end: float, resolution: int, node: Optional[str] = None,
+                         only: Optional[set] = None) -> Optional[Dict[str, Any]]:
+    """History of `keys`: after `since` (live charts, appending), or the window [start, end] (0 = now). Resolution:
+    -1 = by the window (history_store.choose_resolution), 0 = each sample, 60 / 300 = 1 / 5 minute points.
+    Full detail comes from memory while it holds the window (last 2 hours), else from the store."""
+    if not keys:
+        return None
+    now = time.time()
+    lower = since or start
+    upper = end or now
+    if resolution not in (0, 60, 300):
+        resolution = choose_resolution(lower, upper, now, history_settings_store.get(collector.cluster_uuid)) if lower else 0
+    oldest = history.oldest()
+    if resolution == 0 and (lower == 0 or (oldest is not None and lower >= oldest)):
+        return history.series(keys, lower, node, only, end or None)
+    return await asyncio.to_thread(history_store.series, collector.cluster_uuid, history.kind, keys, resolution,
+                                   lower, upper, node, only, bool(since))
+
+
 def get_collector(cluster_uuid: str) -> Optional[ClusterCollector]:
     """Collector of an active cluster; a new one when the cluster client was replaced (edit)."""
     cluster = active_clusters.get(cluster_uuid)
@@ -283,7 +316,8 @@ def get_collector(cluster_uuid: str) -> Optional[ClusterCollector]:
     if not collector or collector.cluster is not cluster:
         stop_collector(cluster_uuid)
         collector = ClusterCollector(cluster, lambda: poll_store.get(cluster_uuid),
-                                     lambda data_type: poll_store.is_polled(cluster_uuid, data_type))
+                                     lambda data_type: poll_store.is_polled(cluster_uuid, data_type),
+                                     history_store=history_store, cluster_uuid=cluster_uuid)
         collectors[cluster_uuid] = collector
         collector.start()
     return collector
@@ -340,12 +374,15 @@ async def lifespan(app: FastAPI):
     for cluster_uuid in list(active_clusters):
         get_collector(cluster_uuid)
     connecting = asyncio.create_task(connect_pending())
+    maintaining = asyncio.create_task(maintain_history())
 
     yield
 
     connecting.cancel()
+    maintaining.cancel()
     for cluster_uuid in list(collectors):
         stop_collector(cluster_uuid)
+    await asyncio.to_thread(history_store.flush, 10)  # queued history writes
     await asyncio.gather(*(cl.close() for cl in active_clusters.values()), return_exceptions=True)
     active_clusters.clear()
 
@@ -1046,10 +1083,11 @@ async def get_nodes_summary(cluster_uuid: str, refresh: bool = False, current_us
 
 @api_router.get("/clusters/{cluster_uuid}/nodes/pressure", response_model=StandardResponse)
 async def get_nodes_pressure(cluster_uuid: str, refresh: bool = False, metrics: str = "", since: float = 0,
+                             start: float = 0, end: float = 0, resolution: int = -1,
                              current_user: User = Depends(get_current_user)):
     """Indexing pressure + heap per node, totals per tier (`tiers`: nodes that index, `tiers_all`: all nodes)
     (collected), with the history of the requested `metrics` (comma separated: percent, rejections_rate,
-    coordinating, primary, replica) after `since` (epoch seconds; 0 = all, up to 2 hours)."""
+    coordinating, primary, replica): see history_series."""
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
@@ -1057,17 +1095,17 @@ async def get_nodes_pressure(cluster_uuid: str, refresh: bool = False, metrics: 
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     keys = [k for k in metrics.split(",") if k in pressure_summary.HISTORY_METRICS]
-    history = collector.pressure_history.series(keys, since) if keys else None
+    history = await history_series(collector, collector.pressure_history, keys, since, start, end, resolution)
     return sample_response(collector, "pressure", Sample(data={**sample.data, "history": history},
                                                          collected_at=sample.collected_at))
 
 
 @api_router.get("/clusters/{cluster_uuid}/performance", response_model=StandardResponse)
 async def get_performance(cluster_uuid: str, refresh: bool = False, metrics: str = "", since: float = 0,
+                          start: float = 0, end: float = 0, resolution: int = -1,
                           node: Optional[str] = None, current_user: User = Depends(get_current_user)):
     """Performance metrics per node (collected; rates / latencies from the previous sample) and the history of the
-    requested `metrics` (comma separated keys) after `since` (epoch seconds; 0 = all, up to 2 hours).
-    With `node` (id): only that node (node drawer)."""
+    requested `metrics` (comma separated keys): see history_series. With `node` (id): only that node (node drawer)."""
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
@@ -1075,7 +1113,7 @@ async def get_performance(cluster_uuid: str, refresh: bool = False, metrics: str
     if sample.error:
         return StandardResponse(success=False, error=sample.error)
     keys = [k for k in metrics.split(",") if k]
-    history = collector.perf_history.series(keys, since, node) if keys else None
+    history = await history_series(collector, collector.perf_history, keys, since, start, end, resolution, node)
     nodes = sample.data["nodes"]
     if node:
         nodes = {node: nodes[node]} if node in nodes else {}
@@ -1268,10 +1306,11 @@ async def get_settings(cluster_uuid: str, refresh: bool = False, current_user: U
 
 @api_router.get("/clusters/{cluster_uuid}/ingest", response_model=StandardResponse)
 async def get_ingest(cluster_uuid: str, refresh: bool = False, metrics: str = "", since: float = 0,
+                     start: float = 0, end: float = 0, resolution: int = -1,
                      current_user: User = Depends(get_current_user)):
     """Ingest pipelines summed over the nodes, busiest first, and all docs ingested (collected), with the history of
-    the requested `metrics` (comma separated: docs_rate, latency_ms, failed_rate) after `since` (epoch seconds;
-    0 = all, up to 2 hours) of the pipelines that have run since their nodes started."""
+    the requested `metrics` (comma separated: docs_rate, latency_ms, failed_rate; see history_series) of the
+    pipelines that have run since their nodes started."""
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
@@ -1280,7 +1319,8 @@ async def get_ingest(cluster_uuid: str, refresh: bool = False, metrics: str = ""
         return StandardResponse(success=False, error=sample.error)
     keys = [k for k in metrics.split(",") if k in ingest_stats.HISTORY_METRICS]
     used = {p["name"] for p in sample.data["pipelines"] if p["count"] or p["current"]}
-    history = collector.ingest_history.series(keys, since, only=used) if keys else None
+    history = await history_series(collector, collector.ingest_history, keys, since, start, end, resolution,
+                                   only=None if end else used)
     data = {k: v for k, v in sample.data.items() if k != "by_pipeline"}
     return sample_response(collector, "ingest", Sample(data={**data, "history": history}, collected_at=sample.collected_at))
 
@@ -1355,6 +1395,44 @@ def polling_data(cluster_uuid: str) -> Dict[str, Any]:
     }
 
 
+@api_router.get("/history/settings", response_model=StandardResponse)
+async def get_history_settings(current_user: User = Depends(require_admin)):
+    """History settings (admin): the defaults for new clusters, per cluster the settings and the rows / bytes
+    stored per resolution, the size of the history file and the limits (hours)."""
+    usage = await asyncio.to_thread(history_store.usage)
+    clusters = [{
+        "cluster_uuid": cfg.cluster_uuid, "name": cfg.name, "settings": history_settings_store.get(cfg.cluster_uuid),
+        "usage": usage["clusters"].get(cfg.cluster_uuid, {}),
+    } for cfg in cluster_store.list() if cfg.cluster_uuid]
+    return StandardResponse(success=True, data={
+        "defaults": history_settings_store.get(history_settings.DEFAULTS), "clusters": clusters,
+        "file_bytes": usage["file_bytes"], "limits": history_settings.LIMITS,
+    })
+
+
+@api_router.put("/history/settings/{cluster_uuid}", response_model=StandardResponse)
+async def set_history_settings(cluster_uuid: str, values: Dict[str, Any], current_user: User = Depends(require_admin)):
+    """Change the history settings of a cluster, or the defaults for new clusters ("*") (admin). Compression applies
+    to the rows written from now on; shorter hours delete the older rows within a minute."""
+    if cluster_uuid != history_settings.DEFAULTS and not cluster_store.get(cluster_uuid):
+        return StandardResponse(success=False, error="Cluster not found")
+    try:
+        settings = history_settings_store.set(cluster_uuid, values)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    logger.info(f"User {current_user.username} changed the history settings of {cluster_uuid}: {values}")
+    return StandardResponse(success=True, data=settings)
+
+
+@api_router.get("/clusters/{cluster_uuid}/history", response_model=StandardResponse)
+async def get_history_range(cluster_uuid: str, current_user: User = Depends(get_current_user)):
+    """How far back each resolution of the cluster's history goes (seconds), for the charts' range picker."""
+    if not cluster_store.get(cluster_uuid):
+        return StandardResponse(success=False, error="Cluster not found")
+    settings = history_settings_store.get(cluster_uuid)
+    return StandardResponse(success=True, data={"retention": retention(settings), "settings": settings})
+
+
 @api_router.get("/clusters/{cluster_uuid}/nodes/jvm", response_model=StandardResponse)
 async def get_nodes_jvm(cluster_uuid: str, current_user: User = Depends(get_current_user)):
     """Get nodes JVM info for static details like compressed pointers."""
@@ -1390,6 +1468,8 @@ async def delete_cluster_enpoint(cluster_uuid: str, current_user: User = Depends
 
     cluster_store.delete(cluster_uuid)
     poll_store.delete(cluster_uuid)
+    history_settings_store.delete(cluster_uuid)
+    history_store.delete_cluster(cluster_uuid)
 
     logger.info(f"User {current_user.username} deleted cluster {cluster_uuid}")
     warning = await revoke_eck_api_key(config) if config else None

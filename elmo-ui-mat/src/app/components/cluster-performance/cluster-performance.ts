@@ -21,6 +21,8 @@ import { ClusterPolling, loadSetting, saveSetting } from '../../shared/poller';
 import { gridTheme } from '../../shared/grid';
 import { AiChatService } from '../../services/ai-chat';
 import { performanceSource } from '../../shared/ai-sources';
+import { HistoryBuffer, HistoryData } from '../../shared/history';
+import { HistoryRangeComponent } from '../history-range/history-range';
 import {
   MetricDef, PERF_GROUPS, PerfGroupId, aggregate, breakerMetrics, formatMetric, namesWithPrefix, threadPoolMetrics
 } from '../../shared/perf-metrics';
@@ -30,7 +32,7 @@ type NodeMetrics = Record<string, number | null>;
 interface PerfData {
   nodes: Record<string, { name: string; metrics: NodeMetrics }>;
   keys: string[];
-  history: { timestamps: number[]; nodes: Record<string, string>; series: Record<string, Record<string, (number | null)[]>> } | null;
+  history: HistoryData | null;
   poll_interval: number;
   collected_at: number;
 }
@@ -41,8 +43,6 @@ interface NodeRow {
   name: string;
   metrics: NodeMetrics;
 }
-
-const HISTORY_SECONDS = 2 * 3600;
 
 @Component({
   selector: 'app-cluster-performance',
@@ -59,7 +59,8 @@ const HISTORY_SECONDS = 2 * 3600;
     MatSelectModule,
     MatTooltipModule,
     RefreshControlComponent,
-    LineChartComponent
+    LineChartComponent,
+    HistoryRangeComponent
   ],
   templateUrl: './cluster-performance.html',
   styleUrl: './cluster-performance.scss'
@@ -74,7 +75,6 @@ export class ClusterPerformanceComponent {
   uuid = signal('');
 
   readonly groups = PERF_GROUPS;
-  readonly ranges = [{ label: '15 min', value: 15 }, { label: '30 min', value: 30 }, { label: '1 hour', value: 60 }, { label: '2 hours', value: 120 }];
   readonly topOptions = [{ label: 'Top 5', value: 5 }, { label: 'Top 10', value: 10 }, { label: 'Top 20', value: 20 }, { label: 'All nodes', value: 0 }];
 
   // Per-browser settings
@@ -90,10 +90,12 @@ export class ClusterPerformanceComponent {
   lastUpdated = signal<Date | null>(null);
   fetching = signal(false);
 
+  // Start of a window (epoch seconds; null = live up to now), maximum per point instead of the average
+  start = signal<number | null>(null);
+  peak = signal(false);
+
   // History of the shown metrics, collected in the backend (while performance polling is on)
-  private timestamps = signal<number[]>([]);
-  private values = signal<Record<string, Record<string, (number | null)[]>>>({});
-  private names = signal<Record<string, string>>({});
+  readonly history = new HistoryBuffer();
 
   theme = computed(() => gridTheme(this.themeService.isDark()));
   pools = computed(() => namesWithPrefix(this.latest()?.keys ?? [], 'tp'));
@@ -107,14 +109,10 @@ export class ClusterPerformanceComponent {
   });
 
   charts = computed(() => {
-    const all = this.timestamps();
-    const from = all.length ? all[all.length - 1] - this.range() * 60 : 0;
-    const start = all.findIndex(t => t >= from);
-    const ts = start < 0 ? [] : all.slice(start);
-    const values = this.values();
-    const names = this.names();
+    const { ts, values } = this.history.window(this.range(), this.start(), this.peak());
+    const names = this.history.names();
     return this.metrics().map(def => {
-      const perNode = Object.entries(values[def.key] ?? {}).map(([id, data]) => ({ id, data: data.slice(start < 0 ? all.length : start) }));
+      const perNode = Object.entries(values[def.key] ?? {}).map(([id, data]) => ({ id, data }));
       let series: ChartSeries[];
       if (this.mode() === 'cluster') {
         series = [{ name: 'Cluster', data: ts.map((_, i) => aggregate(perNode.map(n => n.data[i]), def.agg)) }];
@@ -201,7 +199,7 @@ export class ClusterPerformanceComponent {
     inject(AiChatService).register('page', {
       hint: 'Why is it slow? (all performance metrics of the selected time range, node stats)',
       ready: () => !!this.latest(),
-      build: () => performanceSource(this.backend, this.uuid(), this.range()),
+      build: () => performanceSource(this.backend, this.uuid(), this.range(), this.start()),
     }, inject(DestroyRef));
 
     effect(() => saveSetting('perf.group', this.group()));
@@ -213,7 +211,10 @@ export class ClusterPerformanceComponent {
 
     // Other metrics shown: reload their whole history from the backend
     const metricKeys = computed(() => this.metrics().map(d => d.key).join(','));
-    const metricChanges$ = toObservable(metricKeys).pipe(skip(1), distinctUntilChanged(), tap(() => this.resetHistory()), map(() => false));
+    const metricChanges$ = toObservable(metricKeys).pipe(skip(1), distinctUntilChanged(), tap(() => this.history.reset()), map(() => false));
+    // Window moved / live range beyond the memory: load the history again
+    const rangeKey = computed(() => HistoryBuffer.key(this.range(), this.start()));
+    const rangeChanges$ = toObservable(rangeKey).pipe(skip(1), distinctUntilChanged(), map(() => false));
 
     this.route.paramMap.pipe(
       map(p => p.get('uuid') || ''),
@@ -224,26 +225,26 @@ export class ClusterPerformanceComponent {
         this.latest.set(null);
         this.error.set('');
         this.lastUpdated.set(null);
-        this.resetHistory();
+        this.history.reset();
       }),
-      switchMap(uuid => merge(this.polling.ticks$, metricChanges$).pipe(
+      switchMap(uuid => merge(this.polling.ticks$, metricChanges$, rangeChanges$).pipe(
         switchMap(manual => {
           this.fetching.set(true);
-          const ts = this.timestamps();
-          const since = ts.length ? ts[ts.length - 1] : 0;
-          return this.backend.getPerformance(uuid, manual, metricKeys(), since).pipe(
-            catchError(() => of({ success: false, error: 'Failed to connect to backend' } as StandardResponse))
+          const range = { minutes: this.range(), start: this.start() };
+          return this.backend.getPerformance(uuid, manual, metricKeys(), this.history.query(range.minutes, range.start)).pipe(
+            catchError(() => of({ success: false, error: 'Failed to connect to backend' } as StandardResponse)),
+            map(res => ({ res, range }))
           );
         })
       )),
       takeUntilDestroyed()
-    ).subscribe(res => {
+    ).subscribe(({ res, range }) => {
       this.fetching.set(false);
       if (res.success && res.data) {
         const data = res.data as PerfData;
         this.polling.sync(data);
         this.latest.set(data);
-        if (data.history) this.appendHistory(data.history);
+        if (data.history) this.history.append(data.history, range.minutes, range.start);
         this.lastUpdated.set(new Date(data.collected_at * 1000));
         this.error.set('');
       } else {
@@ -265,43 +266,5 @@ export class ClusterPerformanceComponent {
     if (!e.data) return;
     if (this.group() === 'threadpools') this.pool.set(e.data.name);
     if (this.group() === 'breakers') this.breaker.set(e.data.name);
-  }
-
-  private resetHistory(): void {
-    this.timestamps.set([]);
-    this.values.set({});
-  }
-
-  // Add the new samples; nodes appearing later get nulls for the earlier samples
-  private appendHistory(h: NonNullable<PerfData['history']>): void {
-    if (!h.timestamps.length) return;
-    const oldLength = this.timestamps().length;
-    let ts = [...this.timestamps(), ...h.timestamps];
-    const values: Record<string, Record<string, (number | null)[]>> = {};
-    const keys = new Set([...Object.keys(this.values()), ...Object.keys(h.series)]);
-    for (const key of keys) {
-      const old = this.values()[key] ?? {};
-      const added = h.series[key] ?? {};
-      const perNode: Record<string, (number | null)[]> = {};
-      for (const id of new Set([...Object.keys(old), ...Object.keys(added)])) {
-        perNode[id] = [
-          ...(old[id] ?? new Array(oldLength).fill(null)),
-          ...(added[id] ?? new Array(h.timestamps.length).fill(null)),
-        ];
-      }
-      values[key] = perNode;
-    }
-    // Keep at most 2 hours, like the backend
-    const cutoff = ts[ts.length - 1] - HISTORY_SECONDS;
-    const drop = ts.findIndex(t => t >= cutoff);
-    if (drop > 0) {
-      ts = ts.slice(drop);
-      for (const perNode of Object.values(values)) {
-        for (const id of Object.keys(perNode)) perNode[id] = perNode[id].slice(drop);
-      }
-    }
-    this.names.set({ ...this.names(), ...h.nodes });
-    this.timestamps.set(ts);
-    this.values.set(values);
   }
 }

@@ -393,6 +393,81 @@ def test_delete_cluster_removes_polling(client, state):
     assert not db("SELECT 1 FROM poll_enabled WHERE cluster_uuid = 'dead-uuid'")
 
 
+def test_history_settings_admin_only(client, state):
+    h_admin = state["h"]
+
+    # Admin can get history settings
+    r = client.get("/api/history/settings", headers=h_admin)
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert "defaults" in data and "clusters" in data and "limits" in data
+    assert data["defaults"]["full_hours"] == 24
+
+    # Non-admin cannot
+    viewer_token = client.post("/api/login", json={"username": "bob", "password": "bobpw"}).json()["token"]
+    r = client.get("/api/history/settings", headers={"Authorization": f"Bearer {viewer_token}"})
+    assert r.status_code == 403
+
+
+def test_history_settings_put_admin_only(client, state):
+    h = state["h"]
+    uuid = state["uuid"]
+
+    # Admin can set
+    r = client.put(f"/api/history/settings/{uuid}", json={"compress": False}, headers=h)
+    assert r.status_code == 200
+    assert r.json()["data"]["compress"] is False
+
+    # Non-admin cannot
+    viewer_token = client.post("/api/login", json={"username": "bob", "password": "bobpw"}).json()["token"]
+    r = client.put(f"/api/history/settings/{uuid}", json={"compress": True},
+                   headers={"Authorization": f"Bearer {viewer_token}"})
+    assert r.status_code == 403
+
+
+def test_history_settings_validates_values(client, state):
+    h = state["h"]
+    uuid = state["uuid"]
+
+    # Valid values
+    r = client.put(f"/api/history/settings/{uuid}",
+                   json={"full_hours": 2, "minute_hours": 10}, headers=h)
+    assert r.json()["success"]
+
+    # Invalid: full_hours too low
+    r = client.put(f"/api/history/settings/{uuid}", json={"full_hours": 0}, headers=h)
+    assert r.json()["success"] is False and "full_hours" in r.json()["error"]
+
+    # Invalid: compress not boolean
+    r = client.put(f"/api/history/settings/{uuid}", json={"compress": "yes"}, headers=h)
+    assert r.json()["success"] is False and "compress" in r.json()["error"]
+
+    # Invalid: minute_hours too high
+    r = client.put(f"/api/history/settings/{uuid}", json={"minute_hours": 999999}, headers=h)
+    assert r.json()["success"] is False and "minute_hours" in r.json()["error"]
+
+
+def test_history_settings_nonexistent_cluster(client, state):
+    h = state["h"]
+
+    # Cluster not found
+    r = client.put("/api/history/settings/nonexistent-uuid", json={"compress": False}, headers=h)
+    assert r.json()["success"] is False and "not found" in r.json()["error"].lower()
+
+
+def test_history_range_includes_retention(client, state):
+    h = state["h"]
+    uuid = state["uuid"]
+
+    r = client.get(f"/api/clusters/{uuid}/history", headers=h)
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert "retention" in data and "settings" in data
+    assert isinstance(data["retention"][0], int)  # resolution 0: seconds
+    assert isinstance(data["retention"][60], int)  # resolution 60: seconds
+    assert isinstance(data["retention"][300], int)  # resolution 300: seconds
+
+
 def test_no_cors_headers_by_default(client):
     r = client.get("/api/health", headers={"Origin": "http://evil.example"})
     assert "access-control-allow-origin" not in r.headers

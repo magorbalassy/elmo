@@ -116,12 +116,7 @@
   <div class="section-card">
     <div class="chart-toolbar compact-fields">
       <h3>History @if (tier(); as t) { <span class="muted">({{ groupInfo(t).label }} only)</span> }</h3>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="small-select">
-        <mat-label>Time range</mat-label>
-        <mat-select [value]="range()" (valueChange)="range.set($event)">
-          @for (r of ranges; track r.value) { <mat-option [value]="r.value">{{ r.label }}</mat-option> }
-        </mat-select>
-      </mat-form-field>
+      <app-history-range [(minutes)]="range" [(start)]="start" [(peak)]="peak" [resolution]="history.resolution()" />
       <mat-button-toggle-group [value]="mode()" (change)="mode.set($event.value)" hideSingleSelectionIndicator>
         <mat-button-toggle value="nodes" matTooltip="One line per node (the busiest in the time range)">Nodes</mat-button-toggle>
         <mat-button-toggle value="tiers" matTooltip="One line per tier: highest use of the limit, sums of rejections and memory">Tiers</mat-button-toggle>
@@ -134,16 +129,13 @@
           </mat-select>
         </mat-form-field>
       }
-      <span class="hint" matTooltip="The backend keeps 2 hours of history while indexing pressure polling is on (lost on a backend restart)">
-        <mat-icon>info</mat-icon> history: last 2 hours
-      </span>
     </div>
     <div class="charts">
       @for (c of charts(); track c.def.key) {
         <div class="chart-card">
           <div class="chart-title" [matTooltip]="c.def.help">{{ c.def.label }}</div>
           @if (c.ts.length < 2) {
-            <div class="chart-empty">Collecting... (needs two samples)</div>
+            <div class="chart-empty">{{ start() !== null ? 'No history for this time' : 'Collecting... (needs two samples)' }}</div>
           } @else {
             <app-line-chart [timestamps]="c.ts" [series]="c.series" [unit]="c.def.unit" [format]="c.format" />
           }

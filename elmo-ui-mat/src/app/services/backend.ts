@@ -1,6 +1,7 @@
 import { Injectable, signal, computed } from '@angular/core';
 import { HttpClient, HttpDownloadProgressEvent, HttpEventType } from '@angular/common/http';
 import { Observable, filter, tap, map } from 'rxjs';
+import { HistoryQuery } from '../shared/history';
 
 export interface User {
   username: string;
@@ -175,6 +176,33 @@ export interface PollingUpdate {
   intervals?: Partial<PollIntervals>;
   enabled?: Partial<Record<PollDataType, boolean>>;
   all?: boolean;
+}
+
+// History settings of a cluster (backend/history_settings.py): compression, hours kept per resolution
+export interface HistorySettings {
+  compress: boolean;
+  full_hours: number;
+  minute_hours: number;
+  five_hours: number;
+}
+// GET /api/history/settings: rows / bytes stored per resolution ('0', '60', '300')
+export interface HistoryUsage { rows: number; bytes: number }
+export interface HistoryClusterSettings {
+  cluster_uuid: string;
+  name: string;
+  settings: HistorySettings;
+  usage: Partial<Record<'0' | '60' | '300', HistoryUsage>>;
+}
+export interface HistorySettingsInfo {
+  defaults: HistorySettings;
+  clusters: HistoryClusterSettings[];
+  file_bytes: number;
+  limits: Record<'full_hours' | 'minute_hours' | 'five_hours', [number, number]>;
+}
+
+// Query params of the history part (a number: only `since`)
+function historyParams(q: number | HistoryQuery): Record<string, number> {
+  return typeof q === 'number' ? { since: q } : { since: q.since, start: q.start, end: q.end, resolution: q.resolution };
 }
 
 export interface TaskFilters {
@@ -424,9 +452,24 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/summary`, { params: { refresh } });
   }
 
-  // Indexing pressure per node and tier, with the history of `metrics` after `since` (epoch seconds)
-  getNodesPressure(uuid: string, refresh = false, metrics = '', since = 0): Observable<StandardResponse> {
-    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/pressure`, { params: { refresh, metrics, since } });
+  // Indexing pressure per node and tier, with the history of `metrics` after `since` (epoch seconds) or of a window
+  getNodesPressure(uuid: string, refresh = false, metrics = '', since: number | HistoryQuery = 0): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/nodes/pressure`, { params: { refresh, metrics, ...historyParams(since) } });
+  }
+
+  // How far back each resolution of a cluster's history goes, and its history settings
+  getHistoryRange(uuid: string): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/history`);
+  }
+
+  // History settings of all clusters, their disk use, the defaults for new clusters (admin)
+  getHistorySettings(): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/history/settings`);
+  }
+
+  // Change the history settings of a cluster, or of the defaults ('*') (admin)
+  setHistorySettings(uuid: string, values: Partial<HistorySettings>): Observable<StandardResponse> {
+    return this.http.put<StandardResponse>(`${this.baseUrl}/history/settings/${encodeURIComponent(uuid)}`, values);
   }
 
   // SLM status and policies, repositories, running and newest snapshots (collected)
@@ -453,10 +496,10 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/tasks`, { params });
   }
 
-  // Performance metrics per node + history of `metrics` (comma separated keys) after `since` (epoch seconds);
-  // with `node` (id) only that node
-  getPerformance(uuid: string, refresh = false, metrics = '', since = 0, node = ''): Observable<StandardResponse> {
-    const params: Record<string, string | number | boolean> = { refresh, metrics, since };
+  // Performance metrics per node + history of `metrics` (comma separated keys) after `since` (epoch seconds) or of a
+  // window; with `node` (id) only that node
+  getPerformance(uuid: string, refresh = false, metrics = '', since: number | HistoryQuery = 0, node = ''): Observable<StandardResponse> {
+    const params: Record<string, string | number | boolean> = { refresh, metrics, ...historyParams(since) };
     if (node) params['node'] = node;
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/performance`, { params });
   }
@@ -505,9 +548,9 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/advisor/health_details`);
   }
 
-  // Ingest pipelines (collected) and the history of `metrics` after `since` (epoch seconds)
-  getIngest(uuid: string, refresh = false, metrics = '', since = 0): Observable<StandardResponse> {
-    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/ingest`, { params: { refresh, metrics, since } });
+  // Ingest pipelines (collected) and the history of `metrics` after `since` (epoch seconds) or of a window
+  getIngest(uuid: string, refresh = false, metrics = '', since: number | HistoryQuery = 0): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/ingest`, { params: { refresh, metrics, ...historyParams(since) } });
   }
 
   // One ingest pipeline: processors (asked on demand) and busiest nodes
