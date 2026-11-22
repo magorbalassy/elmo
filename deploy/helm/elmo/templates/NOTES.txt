@@ -1,0 +1,19 @@
+Elmo {{ .Values.image.tag | default .Chart.AppVersion }} is starting.
+
+{{- if .Values.ingress.enabled }}
+Open: {{ if .Values.ingress.tls }}https{{ else }}http{{ end }}://{{ (index .Values.ingress.hosts 0).host }}
+{{- else }}
+Open it with a port forward:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "elmo.fullname" . }} 8000:{{ .Values.service.port }}
+{{- end }}
+
+First login: admin / admin (local user), the password has to be changed at the first login.
+{{- if not .Values.secretKey.existingSecret }}
+
+The key encrypting the stored cluster credentials is in the Secret {{ include "elmo.secretKeySecret" . }}.
+It is kept on uninstall; back it up, without it the stored credentials cannot be read.
+{{- end }}
+{{- if .Values.discovery.enabled }}
+
+ECK discovery: Settings > Kubernetes, "In-cluster (service account)".
+{{- end }}

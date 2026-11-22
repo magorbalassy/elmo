@@ -1,0 +1,28 @@
+name: Publish Helm Chart
+
+# Version tag (v0.2.16) -> chart 0.2.16 (appVersion 0.2.16) at oci://ghcr.io/<owner>/charts/elmo
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Lint
+        run: helm lint deploy/helm/elmo --strict
+      - name: Package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          helm package deploy/helm/elmo --version "$VERSION" --app-version "$VERSION" -d dist
+      - name: Push to GHCR
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push dist/elmo-*.tgz "oci://ghcr.io/${OWNER,,}/charts"

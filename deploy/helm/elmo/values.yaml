@@ -1,0 +1,99 @@
+image:
+  repository: magorbalassy/elmo
+  # default: the chart's appVersion
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Encrypts the stored cluster credentials; keep it stable, changing it makes them unreadable.
+# Neither set: a random key is created once in the <release>-elmo-secret-key Secret, kept on upgrades and uninstall.
+secretKey:
+  value: ""
+  # existing Secret with the key under secretKey.existingSecretKey
+  existingSecret: ""
+  existingSecretKey: secret-key
+
+# Volume on /data: elmo.db (users, clusters, settings) and elmo-history.db (chart history, ~13 MB per node)
+persistence:
+  size: 5Gi
+  # empty: the cluster's default storage class
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  # use this existing claim instead of creating one
+  existingClaim: ""
+
+# Read-only discovery of ECK Elasticsearch clusters in this Kubernetes cluster (Settings > Kubernetes, "In-cluster")
+discovery:
+  enabled: false
+  # also read the ECK CA and elastic user Secrets (cluster-wide `get` on secrets)
+  readSecrets: true
+
+# LDAP login (local users always work); see the README for the filters and group names
+ldap:
+  url: ""                 # ldaps://ldap.example.com:636
+  bindDn: ""
+  bindPassword: ""
+  # existing Secret with the bind password under ldap.existingSecretKey
+  existingSecret: ""
+  existingSecretKey: bind-password
+  userBase: ""
+  userFilter: ""          # default (uid={username})
+  groupBase: ""
+  groupFilter: ""
+  groupNameAttr: ""       # default cn
+  adminGroups: ""         # semicolon separated names or DNs
+  viewerGroups: ""
+  verify: true
+  timeout: ""
+  # CA bundle for the LDAP server certificate, from a Secret or ConfigMap (key ca.crt by default)
+  caCert:
+    secretName: ""
+    configMapName: ""
+    key: ca.crt
+
+# Extra environment variables (list of name/value or valueFrom)
+extraEnv: []
+
+service:
+  type: ClusterIP
+  port: 8000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: elmo.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: elmo-tls
+  #    hosts: [elmo.example.com]
+
+serviceAccount:
+  # empty: <release>-elmo
+  name: ""
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+resources: {}
+#  requests: {cpu: 100m, memory: 256Mi}
+#  limits: {memory: 1Gi}
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

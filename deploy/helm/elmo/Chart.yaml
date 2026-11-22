@@ -1,0 +1,8 @@
+apiVersion: v2
+name: elmo
+description: Web UI to monitor Elasticsearch clusters
+type: application
+# version and appVersion are set from the git tag by the release workflow (v0.2.16 -> 0.2.16)
+version: 0.0.0
+appVersion: "0.0.0"
+keywords: [elasticsearch, monitoring]

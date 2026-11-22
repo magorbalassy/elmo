@@ -1,0 +1,137 @@
+{{- $ldap := .Values.ldap }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "elmo.fullname" . }}
+  labels:
+    {{- include "elmo.labels" . | nindent 4 }}
+spec:
+  # SQLite and the cluster pollers: exactly one pod, the old one stops before the new one starts
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "elmo.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "elmo.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "elmo.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: elmo
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: ELMO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "elmo.secretKeySecret" . }}
+                  key: {{ ternary .Values.secretKey.existingSecretKey "secret-key" (not (empty .Values.secretKey.existingSecret)) }}
+            - name: ELMO_DB_PATH
+              value: /data/elmo.db
+            {{- if $ldap.url }}
+            - name: ELMO_LDAP_URL
+              value: {{ $ldap.url | quote }}
+            - name: ELMO_LDAP_USER_BASE
+              value: {{ $ldap.userBase | quote }}
+            {{- range $name, $value := dict "ELMO_LDAP_BIND_DN" $ldap.bindDn "ELMO_LDAP_USER_FILTER" $ldap.userFilter "ELMO_LDAP_GROUP_BASE" $ldap.groupBase "ELMO_LDAP_GROUP_FILTER" $ldap.groupFilter "ELMO_LDAP_GROUP_NAME_ATTR" $ldap.groupNameAttr "ELMO_LDAP_ADMIN_GROUPS" $ldap.adminGroups "ELMO_LDAP_VIEWER_GROUPS" $ldap.viewerGroups "ELMO_LDAP_TIMEOUT" (toString $ldap.timeout) }}
+            {{- if $value }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if not $ldap.verify }}
+            - name: ELMO_LDAP_VERIFY
+              value: "false"
+            {{- end }}
+            {{- if or $ldap.bindPassword $ldap.existingSecret }}
+            - name: ELMO_LDAP_BIND_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $ldap.existingSecret | default (printf "%s-ldap" (include "elmo.fullname" .)) }}
+                  key: {{ ternary $ldap.existingSecretKey "bind-password" (not (empty $ldap.existingSecret)) }}
+            {{- end }}
+            {{- if or $ldap.caCert.secretName $ldap.caCert.configMapName }}
+            - name: ELMO_LDAP_CA_CERT
+              value: /etc/elmo/ldap/{{ $ldap.caCert.key }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            {{- if and $ldap.url (or $ldap.caCert.secretName $ldap.caCert.configMapName) }}
+            - name: ldap-ca
+              mountPath: /etc/elmo/ldap
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "elmo.claimName" . }}
+        {{- if and $ldap.url $ldap.caCert.secretName }}
+        - name: ldap-ca
+          secret:
+            secretName: {{ $ldap.caCert.secretName }}
+        {{- else if and $ldap.url $ldap.caCert.configMapName }}
+        - name: ldap-ca
+          configMap:
+            name: {{ $ldap.caCert.configMapName }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

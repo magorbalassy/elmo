@@ -24,11 +24,11 @@ How it works:
 - A FastAPI backend polls each cluster in the background, each data type at its own interval. All users share the same samples, so opening a page does not add load on the cluster.
 - The Angular Material UI reads from the backend. It has a light and a dark theme.
 - Login uses LDAP groups mapped to `viewer` and `admin` roles, with a local admin account as fallback. Cluster credentials are stored encrypted.
-- Runs as a Docker image (standalone or on Kubernetes) or from the release zip.
+- Runs as a Docker image (standalone or on Kubernetes with the Helm chart) or from the release zip.
 - Supports Elasticsearch 9 and 8 (tested on 8.19), several versions side by side.
 - Discovers the clusters run by Elastic Cloud on Kubernetes (ECK) through Kubernetes connections added in the UI; an admin adds them with one click.
 
-Next on the list: a Helm chart and actions for admins (cancelling tasks, for example).
+Next on the list: actions for admins (cancelling tasks, for example).
 Planned items below are marked with *(planned)*; [ROADMAP.md](ROADMAP.md) has the plan and the order.
 
 # Description
@@ -76,6 +76,24 @@ The same zip can be built locally with `dev/package.sh <version>` after `npm run
 
 The "Build and Push Docker Image" workflow (`.github/workflows/docker-publish.yml`) runs on a version tag and pushes the image to Docker Hub as `0.2.9`, `0.2` and `latest`;
 started by hand on main it pushes `edge`. It also updates the Docker Hub page from [DOCKERHUB.md](DOCKERHUB.md) (how to run it, volumes, environment variables). The `DOCKER_TOKEN` secret needs the Read, Write, Delete scope for the page update.
+
+### Helm chart
+
+The chart is in `deploy/helm/elmo`. The "Publish Helm Chart" workflow (`.github/workflows/helm-publish.yml`) runs on a version tag and pushes it to GHCR with the same version (`v0.2.16` → chart `0.2.16`, image tag `0.2.16`).
+The package is private while the repository is: `helm registry login ghcr.io` with a token that can read packages first.
+
+```bash
+helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.16 -n elmo --create-namespace
+kubectl -n elmo port-forward svc/elmo 8000:8000
+```
+
+Values (see `values.yaml`):
+- `secretKey.value` / `secretKey.existingSecret`: the `ELMO_SECRET_KEY`. Neither set: a random key is created once in the `<release>-elmo-secret-key` Secret (named `elmo-secret-key` for the release `elmo`); it is kept on upgrades and on uninstall. Back it up.
+- `persistence`: the volume on `/data` with both databases, 5 GiB by default (`storageClass`, `existingClaim`).
+- `discovery.enabled`: read-only ECK discovery in this Kubernetes cluster (the same access as `deploy/k8s-discovery-rbac.yaml`, for the chart's service account), off by default; `discovery.readSecrets` also reads the ECK CA and `elastic` user Secrets.
+- `ldap.*`: the `ELMO_LDAP_*` variables; the bind password from `ldap.bindPassword` or `ldap.existingSecret`, the CA from `ldap.caCert.secretName` / `configMapName`.
+- `ingress.*`: optional Ingress, off by default.
+- Always one replica (SQLite and the pollers); the old pod stops before the new one starts. Runs as uid 10001 (non-root).
 
 ### Elastic cluster class
 
