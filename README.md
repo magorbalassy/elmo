@@ -216,7 +216,7 @@ Add opens the cluster form prefilled with the service URL and the ECK CA; authen
 
 Admins add LLM endpoints on the AI page (top menu): OpenAI-compatible (`<url>/chat/completions`: OpenAI, Azure OpenAI, Ollama, vLLM, LM Studio, LiteLLM...) or Anthropic (`/v1/messages`), with URL (empty = the provider's default), model, API key (optional, stored encrypted, never returned), max tokens per answer (empty = provider default; Anthropic 4096), "viewers can use it" (admins always can) and TLS verification. "Test" sends a tiny chat; saving does not test. No usage limits.
 
-"Ask AI" (shown when the user has an endpoint). The button in the top toolbar asks about the open page, or about the panel open over it (node drawer, shard explanation); its tooltip says what it sends. It is disabled on pages without data to send (clusters, Kubernetes, AI, and for now Nodes, Indices, Shards, Ingest and Hot threads):
+"Ask AI" (shown when the user has an endpoint). The button in the top toolbar asks about the open page, or about the panel open over it (node drawer, shard explanation, pipeline, index); its tooltip says what it sends. It is disabled on pages without data to send (clusters, Kubernetes, AI, and for now Nodes, Indices, Shards, Ingest and Hot threads without a panel open):
 - Health page, "What to look at first?": cluster health, the failed / unknown advisor checks (passed ones by name), the settings card, and a table of all nodes (CPU, load, heap, RAM, disk, rates, queues, rejections, indexing pressure, old GC, swap)
 - Performance page, "Why is it slow?": fetched on click for the selected time range: current values per node, active thread pools and circuit breakers, each metric of the page as 10 averages over the range (cluster line plus the 3 highest nodes), and the node table
 - Indexing pressure page, "Why are writes rejected?": fetched on click: tiers, the indexing nodes (use of the limit per stage, bottleneck, rejections per stage, heap, write thread pool), and the history of the selected range as 10 averages
@@ -225,8 +225,10 @@ Admins add LLM endpoints on the AI page (top menu): OpenAI-compatible (`<url>/ch
 - Pending tasks page: the counts per priority / kind and the 50 longest waiting
 - Node drawer: the same as the performance page for one node over the drawer's time range, with the cluster totals and all nodes for comparison
 - Shard explanation: the summarized allocation explain
+- Pipeline panel (Ingest page): the pipeline's rates, its processors (docs, failures, time per doc, share of the time) and busiest nodes
+- Index panel (Indices page): health, size, data stream, ILM explain, aliases, all index settings and the shards
 
-Buttons next to single items: each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, and the shard explanation.
+Buttons next to single items: each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, the shard explanation, the pipeline panel and the index panel.
 
 At most 200 nodes are listed (the rest is counted). A button opens a chat panel on the right with a preset question (editable) and the data sent with it (collapsed, "Data sent"); follow-up questions keep the conversation. The answer streams in, rendered as Markdown. Reasoning models' thinking (`reasoning_content` / `reasoning` from OpenAI-compatible servers such as llama.cpp, Jan, Ollama, vLLM) streams into a collapsed "Thinking..." section above the answer; it is not sent back with follow-up questions. A question that fails without an answer goes back into the question box, so Send asks it again. The whole conversation is sent with every question; nothing is stored, closing the panel (X or Esc) ends the chat. The data is cut after 60,000 characters.
 

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, computed, effect, inject, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { catchError, of } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,6 +7,8 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { formatBytes } from '../../shared/poller';
+import { AiChatRequest, AiChatService, contextBlock } from '../../services/ai-chat';
+import { table } from '../../shared/ai-context';
 import { formatDuration } from '../cluster-tasks/cluster-tasks';
 import { UNASSIGNED_REASONS } from '../../shared/shards';
 import type { IndexRow } from './cluster-indices';
@@ -36,6 +38,7 @@ interface IndexDetail {
 })
 export class IndexDetailComponent {
   private backend = inject(BackendService);
+  aiChat = inject(AiChatService);
 
   uuid = input.required<string>();
   index = input.required<string>();
@@ -57,6 +60,13 @@ export class IndexDetailComponent {
   ilmFailed = computed(() => !!this.data()?.ilm['failed_step']);
 
   constructor() {
+    // Open: the toolbar Ask AI button asks about this index
+    this.aiChat.register('panel', {
+      hint: 'Is anything wrong with this index? (health, shards, ILM, settings, aliases)',
+      ready: () => !!this.data(),
+      build: () => of(this.aiRequest(this.data()!)),
+    }, inject(DestroyRef));
+
     // Another index clicked: load it
     effect(() => {
       const name = this.index();
@@ -69,7 +79,44 @@ export class IndexDetailComponent {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    this.closed.emit();
+    // the AI chat on top closes first
+    if (!this.aiChat.request()) this.closed.emit();
+  }
+
+  askAi(): void {
+    if (this.data()) this.aiChat.open(this.aiRequest(this.data()!));
+  }
+
+  // Everything the panel shows: numbers, data stream, ILM, settings, aliases, shards
+  private aiRequest(d: IndexDetail): AiChatRequest {
+    const r = d.row;
+    const ds = d.data_stream;
+    const json = (v: unknown) => typeof v === 'object' ? JSON.stringify(v) : String(v);
+    const parts = [`Index: ${d.index}`];
+    if (r) {
+      parts.push(`Health ${r.health ?? '-'}, status ${r.status ?? '-'}, ${r.pri ?? '-'} primaries / ${r.rep ?? '-'} replicas, ` +
+        `${r.docs ?? '-'} docs (${r.docs_deleted ?? 0} deleted), size ${formatBytes(r.store)} (${formatBytes(r.pri_store)} primaries), ` +
+        `created ${r.created ? new Date(r.created).toISOString() : '-'}`);
+    }
+    if (ds) parts.push(`Data stream ${ds.name}: write index ${ds.write_index ?? '-'}, template ${ds.template ?? '-'}, ILM policy ${ds.ilm_policy ?? '-'}, generation ${ds.generation ?? '-'}`);
+    for (const [part, error] of Object.entries(d.errors)) parts.push(`${part}: not available (${error})`);
+    if (!d.errors['ilm']) {
+      parts.push('', 'ILM explain:', d.ilm['managed'] === false ? 'not managed by ILM'
+        : Object.entries(d.ilm).map(([k, v]) => `${k}: ${json(v).slice(0, 1000)}`).join('\n'));
+    }
+    if (!d.errors['aliases']) {
+      parts.push('', 'Aliases:', d.aliases.length ? d.aliases.map(a => `${a.name}${a.is_write_index ? ' (write index)' : ''}` +
+        `${a.is_hidden ? ' hidden' : ''}${a.filter ? ' filter ' + json(a.filter) : ''}${a.routing ? ' routing ' + json(a.routing) : ''}`).join('\n') : 'none');
+    }
+    if (this.allSettings().length) parts.push('', 'Index settings:', this.allSettings().map(s => `${s.key}: ${s.value}`).join('\n'));
+    parts.push('', `Shards (${d.shards.length}):`, d.shards.length ? table(['shard', 'copy', 'state', 'unassigned reason', 'node', 'docs', 'size'],
+      d.shards.slice(0, 200).map(s => [s.shard, s.prirep === 'p' ? 'primary' : 'replica', s.state, s.unassigned_reason,
+        s.relocating_to ? `${s.node} -> ${s.relocating_to}` : s.node, s.docs, formatBytes(s.store)])) : 'none found');
+    return {
+      title: `Index: ${d.index}`,
+      question: 'Is anything wrong with this index (health, shards, ILM, settings, size)? Explain what you see and what I should do.',
+      context: contextBlock('Elasticsearch index details (collected by Elmo)', parts.join('\n')),
+    };
   }
 
   refresh(): void {
