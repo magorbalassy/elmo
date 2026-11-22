@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, distinctUntilChanged, exhaustMap, map, of, switchMap, tap } from 'rxjs';
 import { CommonModule } from '@angular/common';
@@ -17,6 +17,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { ThemeService } from '../../services/theme';
 import { NodeDrawerService } from '../../services/node-drawer';
+import { AiChatService } from '../../services/ai-chat';
+import { pressureSource } from '../../shared/ai-sources';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { ChartSeries, LineChartComponent } from '../line-chart/line-chart';
 import { ClusterPolling, formatBytes, loadSetting, saveSetting } from '../../shared/poller';
@@ -261,6 +263,12 @@ export class ClusterIndexingPressureComponent {
   ];
 
   constructor() {
+    inject(AiChatService).register('page', {
+      hint: 'Why are writes rejected? (indexing pressure per tier and node, write thread pool, history of the selected range)',
+      ready: () => this.nodes().length > 0,
+      build: () => pressureSource(this.backend, this.uuid(), this.range()),
+    }, inject(DestroyRef));
+
     effect(() => saveSetting('pressure.indexingOnly', this.indexingOnly()));
     effect(() => saveSetting('pressure.range', this.range()));
     effect(() => saveSetting('pressure.top', this.top()));

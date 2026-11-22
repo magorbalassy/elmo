@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -16,6 +16,8 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { ThemeService } from '../../services/theme';
+import { AiChatService } from '../../services/ai-chat';
+import { tasksRequest } from '../../shared/ai-sources';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { ClusterPolling, loadSetting, saveSetting } from '../../shared/poller';
 import { escapeHtml, gridTheme } from '../../shared/grid';
@@ -169,7 +171,25 @@ export class ClusterTasksComponent {
     { field: 'id', headerName: 'Task ID', width: 200, cellClass: 'mono' },
   ];
 
+  // The page filters in words, for Ask AI (empty: none)
+  private filterText(): string {
+    const states = this.actionStates();
+    const pick = (state: string) => Object.keys(states).filter(a => states[a] === state);
+    return [
+      pick('include').length ? `only actions ${pick('include').join(', ')}` : '',
+      pick('exclude').length ? `without actions ${pick('exclude').join(', ')}` : '',
+      this.nodeFilter() ? `node ${this.nodeFilter()}` : '',
+      this.hidePersistent() ? 'persistent tasks hidden' : '',
+    ].filter(Boolean).join(', ');
+  }
+
   constructor() {
+    inject(AiChatService).register('page', {
+      hint: 'What is the cluster busy with? (task counts per action / node, the longest running with the page filters)',
+      ready: () => !!this.data(),
+      build: () => of(tasksRequest(this.data(), this.filterText())),
+    }, inject(DestroyRef));
+
     effect(() => saveSetting('tasks.limit', this.limit()));
     effect(() => saveSetting('tasks.hidePersistent', this.hidePersistent()));
 

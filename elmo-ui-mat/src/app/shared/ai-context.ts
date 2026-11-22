@@ -114,7 +114,7 @@ export function poolsAndBreakers(perf: PerfSample): string {
 
 // History over the last `minutes`: per metric HISTORY_POINTS averages (oldest first), for several nodes the
 // cluster line (sum / average / max as on the performance page) and the 3 busiest nodes
-export function historySummary(perf: PerfSample, minutes: number): string {
+export function historySummary(perf: PerfSample, minutes: number, metrics: MetricDef[] = AI_PERF_METRICS): string {
   const h = perf.history;
   if (!h || h.timestamps.length < 2) return 'No history yet (performance polling collects it while on).';
   const last = h.timestamps[h.timestamps.length - 1];
@@ -126,7 +126,7 @@ export function historySummary(perf: PerfSample, minutes: number): string {
   const names = { ...(h.nodes ?? {}) };
   for (const [id, n] of Object.entries(perf.nodes)) names[id] ??= n.name;
   const lines: string[] = [];
-  for (const def of AI_PERF_METRICS) {
+  for (const def of metrics) {
     const perNode = Object.entries(h.series[def.key] ?? {}).map(([id, data]) => ({ id, data: data.slice(start) }));
     if (!perNode.some(n => n.data.some(v => v !== null))) continue;
     const line = ts.map((_, i) => perNode.length === 1 ? perNode[0].data[i] : aggregate(perNode.map(n => n.data[i]), def.agg));

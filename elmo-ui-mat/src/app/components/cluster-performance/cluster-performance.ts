@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { Observable, catchError, distinctUntilChanged, forkJoin, map, merge, of, skip, switchMap, tap } from 'rxjs';
+import { catchError, distinctUntilChanged, map, merge, of, skip, switchMap, tap } from 'rxjs';
 import { AgGridAngular } from 'ag-grid-angular';
 import { ColDef, GetRowIdParams, RowClickedEvent } from 'ag-grid-community';
 import { MatButtonModule } from '@angular/material/button';
@@ -19,8 +19,8 @@ import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { ChartSeries, LineChartComponent } from '../line-chart/line-chart';
 import { ClusterPolling, loadSetting, saveSetting } from '../../shared/poller';
 import { gridTheme } from '../../shared/grid';
-import { AiChatRequest, AiChatService, contextBlock } from '../../services/ai-chat';
-import { AI_PERF_KEYS, PerfSample, historySummary, nodeTable, perfTable, poolsAndBreakers, totalsLine } from '../../shared/ai-context';
+import { AiChatService } from '../../services/ai-chat';
+import { performanceSource } from '../../shared/ai-sources';
 import {
   MetricDef, PERF_GROUPS, PerfGroupId, aggregate, breakerMetrics, formatMetric, namesWithPrefix, threadPoolMetrics
 } from '../../shared/perf-metrics';
@@ -201,7 +201,7 @@ export class ClusterPerformanceComponent {
     inject(AiChatService).register('page', {
       hint: 'Why is it slow? (all performance metrics of the selected time range, node stats)',
       ready: () => !!this.latest(),
-      build: () => this.aiRequest(),
+      build: () => performanceSource(this.backend, this.uuid(), this.range()),
     }, inject(DestroyRef));
 
     effect(() => saveSetting('perf.group', this.group()));
@@ -256,34 +256,6 @@ export class ClusterPerformanceComponent {
     this.polling.refreshNow();
   }
 
-  // Toolbar Ask AI: all metrics with their history over the selected range, and the node stats, fetched for the question
-  private aiRequest(): Observable<AiChatRequest> {
-    const uuid = this.uuid(), minutes = this.range();
-    return forkJoin([
-      this.backend.getPerformance(uuid, false, AI_PERF_KEYS, Date.now() / 1000 - minutes * 60 - 60),
-      this.backend.getNodesSummary(uuid, false),
-    ]).pipe(
-      catchError(() => of([{ success: false, error: 'Failed to connect to backend' }, null] as [StandardResponse, StandardResponse | null])),
-      map(([perf, nodes]) => {
-        if (!perf.success || !perf.data) throw new Error(perf.error || 'Failed to load the performance data');
-        const p = perf.data as PerfSample;
-        const summary = nodes?.success ? nodes.data : null;
-        const parts = [
-          summary ? `Cluster: ${summary.cluster_name}, health ${summary.health?.status ?? '-'}` : '',
-          summary ? 'Totals: ' + totalsLine(summary.totals, summary.nodes.length) : '',
-          '', 'Current values per node (rates / latencies since the previous sample):', perfTable(p),
-          '', poolsAndBreakers(p),
-          '', historySummary(p, minutes),
-        ];
-        if (summary) parts.push('', 'Node stats (busiest CPU first):', nodeTable(summary.nodes));
-        return {
-          title: `Performance: last ${minutes} min`,
-          question: 'Why is the cluster slow (or what limits indexing / search)? Find the bottleneck and the nodes causing it, and say what to check or change.',
-          context: contextBlock('Elasticsearch performance metrics (collected by Elmo)', parts.join('\n').trim()),
-        };
-      })
-    );
-  }
 
   onNodeClicked(e: RowClickedEvent<NodeRow>): void {
     if (e.data) this.drawer.open(this.uuid(), e.data.id, e.data.name);

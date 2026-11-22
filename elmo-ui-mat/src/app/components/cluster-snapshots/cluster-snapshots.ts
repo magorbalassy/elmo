@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -9,6 +9,8 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
+import { AiChatService } from '../../services/ai-chat';
+import { snapshotsRequest } from '../../shared/ai-sources';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
 import { ClusterPolling, formatBytes } from '../../shared/poller';
 import { formatDuration } from '../cluster-tasks/cluster-tasks';
@@ -92,6 +94,12 @@ export class ClusterSnapshotsComponent {
   partErrors = computed(() => Object.entries(this.data()?.errors ?? {}).map(([k, v]) => ({ label: PART_LABELS[k] ?? k, error: v })));
 
   constructor() {
+    inject(AiChatService).register('page', {
+      hint: 'Are the backups healthy? (SLM policies, repositories, running and newest snapshots)',
+      ready: () => !!this.data(),
+      build: () => of(snapshotsRequest(this.data())),
+    }, inject(DestroyRef));
+
     this.route.paramMap.pipe(
       map(p => p.get('uuid') || ''),
       distinctUntilChanged(),
