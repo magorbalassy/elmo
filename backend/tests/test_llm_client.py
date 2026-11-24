@@ -96,3 +96,36 @@ def test_stream_http_error():
 
     with pytest.raises(llm_client.LlmError, match="HTTP 401: invalid api key"):
         run_with_server(denied, go)
+
+
+def test_token_limit_fallback():
+    seen = []
+
+    def server(accepted):
+        async def handler(request):
+            body = await request.json()
+            param = next((p for p in llm_client.TOKEN_LIMIT_PARAMS if p in body), None)
+            seen.append(param)
+            if param and param not in accepted:
+                return web.json_response({"error": {"message": f"Unsupported parameter: '{param}' is not supported"}},
+                                         status=400)
+            return await sse(request, [json.dumps({"choices": [{"delta": {"content": "OK"}}]})])
+        return handler
+
+    async def go(url, **kw):
+        parts = [p async for p in llm_client.stream_chat(endpoint("openai", url, **kw), [{"role": "user", "content": "q"}])]
+        return "".join(t for _, t in parts)
+
+    # Azure / OpenAI reasoning models: max_tokens refused, asked again with max_completion_tokens
+    assert run_with_server(server({"max_completion_tokens"}), lambda url: go(url, max_tokens=100)) == "OK"
+    assert seen == ["max_tokens", "max_completion_tokens"]
+    # neither accepted: TokenLimitRejected (the UI offers to remove Max tokens)
+    seen.clear()
+    with pytest.raises(llm_client.TokenLimitRejected):
+        run_with_server(server(set()), lambda url: go(url, max_tokens=100))
+    assert seen == ["max_tokens", "max_completion_tokens"]
+    # no Max tokens: no limit field, one request; the OpenAI-compatible test sends none either
+    seen.clear()
+    assert run_with_server(server(set()), lambda url: go(url)) == "OK"
+    assert run_with_server(server(set()), lambda url: llm_client.test_endpoint(endpoint("openai", url))) == "OK"
+    assert seen == [None, None]

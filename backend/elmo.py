@@ -789,6 +789,8 @@ def build_endpoint(req: LlmEndpointRequest, existing: Optional[LlmEndpointConfig
 async def test_llm(endpoint: LlmEndpointConfig) -> StandardResponse:
     try:
         answer = await llm_client.test_endpoint(endpoint)
+    except llm_client.TokenLimitRejected as e:
+        return StandardResponse(success=False, error=f"Test failed: {e}", data={"token_limit": True})
     except Exception as e:
         return StandardResponse(success=False, error=f"Test failed: {str(e) or type(e).__name__}")
     return StandardResponse(success=True, message=f"Model answered: {answer or '(empty answer)'}")
@@ -841,6 +843,17 @@ async def llm_endpoint_update(endpoint_id: str, req: LlmEndpointRequest, current
     return StandardResponse(success=True, message=f"Endpoint {endpoint.name} updated", data=public_endpoint(endpoint))
 
 
+@api_router.post("/llm/endpoints/{endpoint_id}/clear_max_tokens", response_model=StandardResponse)
+async def llm_endpoint_clear_max_tokens(endpoint_id: str, current_user: User = Depends(require_admin)):
+    """Remove the endpoint's Max tokens (offered when the model accepts neither max tokens field)."""
+    existing = llm_store.get(endpoint_id)
+    if not existing:
+        return StandardResponse(success=False, error="LLM endpoint not found")
+    llm_store.save(existing.model_copy(update={"max_tokens": None}))
+    logger.info(f"User {current_user.username} cleared Max tokens of LLM endpoint {existing.name}")
+    return StandardResponse(success=True, message=f"Max tokens of {existing.name} removed")
+
+
 @api_router.delete("/llm/endpoints/{endpoint_id}", response_model=StandardResponse)
 async def llm_endpoint_delete(endpoint_id: str, current_user: User = Depends(require_admin)):
     if not llm_store.delete(endpoint_id):
@@ -860,7 +873,8 @@ async def llm_available(current_user: User = Depends(get_current_user)):
 @api_router.post("/llm/chat")
 async def llm_chat(req: ChatRequest, current_user: User = Depends(get_current_user)):
     """One answer to the conversation, streamed as JSON lines: {"text": ...} answer parts, {"thinking": ...} parts
-    of the model's reasoning, {"error": ...} ends it on failure. Nothing is stored."""
+    of the model's reasoning, {"error": ...} ends it on failure ("token_limit": true when the endpoint's Max tokens
+    has to be removed). Nothing is stored."""
     endpoint = llm_store.get(req.endpoint_id)
     if not endpoint or not can_use(endpoint, current_user):
         raise HTTPException(status_code=404, detail="LLM endpoint not found")
@@ -872,6 +886,9 @@ async def llm_chat(req: ChatRequest, current_user: User = Depends(get_current_us
         try:
             async for kind, text in llm_client.stream_chat(endpoint, messages):
                 yield json.dumps({kind: text}) + "\n"
+        except llm_client.TokenLimitRejected as e:
+            logger.warning(f"LLM endpoint {endpoint.name} failed: {e}")
+            yield json.dumps({"error": str(e), "token_limit": True}) + "\n"
         except Exception as e:
             logger.warning(f"LLM endpoint {endpoint.name} failed: {e}")
             yield json.dumps({"error": str(e) or type(e).__name__}) + "\n"

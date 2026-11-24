@@ -66,6 +66,15 @@
           }
           @if (t.error) {
             <div class="error"><mat-icon>error</mat-icon> {{ t.error }}</div>
+            @if (t.tokenLimit && $last) {
+              @if (isAdmin()) {
+                <button mat-stroked-button class="limit-fix" (click)="removeMaxTokens()" [disabled]="removingLimit() || streaming()">
+                  <mat-icon>backspace</mat-icon> Remove Max tokens from this endpoint and ask again
+                </button>
+              } @else {
+                <p class="muted small">An admin can remove Max tokens of this endpoint in Settings &gt; AI.</p>
+              }
+            }
           }
         </div>
       }

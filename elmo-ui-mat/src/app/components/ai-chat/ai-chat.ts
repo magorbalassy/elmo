@@ -30,13 +30,21 @@ interface Turn {
   attached?: Attachment[];  // user turn: the added data (back into the box when the question fails)
   thinking?: string;   // the model's reasoning (shown collapsed, not sent back)
   error?: string;
+  tokenLimit?: boolean;  // the error: the model accepts neither max tokens field (offer to remove Max tokens)
   html?: string;       // rendered answer
 }
 
-// The answer stream so far (JSON lines from POST /api/llm/chat: {text} / {thinking} / {error}); an unfinished
-// last line is left for the next update
-function parseStream(raw: string): { text: string; thinking: string; error?: string } {
-  const out: { text: string; thinking: string; error?: string } = { text: '', thinking: '' };
+interface StreamParts {
+  text: string;
+  thinking: string;
+  error?: string;
+  tokenLimit?: boolean;
+}
+
+// The answer stream so far (JSON lines from POST /api/llm/chat: {text} / {thinking} / {error, token_limit?}); an
+// unfinished last line is left for the next update
+function parseStream(raw: string): StreamParts {
+  const out: StreamParts = { text: '', thinking: '' };
   const lines = raw.split('\n');
   if (!raw.endsWith('\n')) lines.pop();
   for (const line of lines) {
@@ -45,7 +53,10 @@ function parseStream(raw: string): { text: string; thinking: string; error?: str
       const part = JSON.parse(line);
       if (typeof part.text === 'string') out.text += part.text;
       else if (typeof part.thinking === 'string') out.thinking += part.thinking;
-      else if (typeof part.error === 'string') out.error = part.error;
+      else if (typeof part.error === 'string') {
+        out.error = part.error;
+        out.tokenLimit = part.token_limit === true;
+      }
     } catch { /* not a complete line */ }
   }
   return out;
@@ -74,6 +85,7 @@ export class AiChatComponent {
   showContext = signal(false);
   // turns whose thinking is expanded
   openThinking = signal<Set<number>>(new Set());
+  removingLimit = signal(false);
   private sub: Subscription | null = null;
 
   // "Add data": other pages' data of the same cluster, sent with the next question
@@ -178,6 +190,26 @@ export class AiChatComponent {
     if (!this.attachments().length) this.attachments.set(asked?.attached ?? []);
   }
 
+  isAdmin(): boolean {
+    return this.backend.isAdmin();
+  }
+
+  // The model accepts neither max tokens field: remove the endpoint's Max tokens (admins) and ask the question again
+  removeMaxTokens(): void {
+    this.removingLimit.set(true);
+    this.backend.clearLlmMaxTokens(this.endpointId()).subscribe({
+      next: res => {
+        this.removingLimit.set(false);
+        if (res.success) this.send();
+        else this.patchLast({ error: res.error || 'Failed to remove Max tokens', tokenLimit: false });
+      },
+      error: () => {
+        this.removingLimit.set(false);
+        this.patchLast({ error: 'Failed to connect to backend', tokenLimit: false });
+      }
+    });
+  }
+
   isAttached(id: string): boolean {
     return this.attachments().some(a => a.id === id);
   }
@@ -223,11 +255,11 @@ export class AiChatComponent {
   }
 
   private updateAnswer(raw: string): void {
-    const { text, thinking, error } = parseStream(raw);
+    const { text, thinking, error, tokenLimit } = parseStream(raw);
     const last = this.turns().at(-1);
     // re-render only when the answer grew (thinking is shown as plain text)
     const html = last && last.text === text ? last.html : renderMarkdown(text);
-    this.patchLast({ text, html, thinking: thinking || undefined, error });
+    this.patchLast({ text, html, thinking: thinking || undefined, error, tokenLimit });
     this.scrollDown();
   }
 

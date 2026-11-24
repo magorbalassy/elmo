@@ -60,6 +60,11 @@
     }
     @if (error()) {
       <div class="error">{{ error() }}</div>
+      @if (tokenLimit()) {
+        <button mat-stroked-button (click)="removeMaxTokens()" [disabled]="testing()">
+          <mat-icon>backspace</mat-icon> Remove Max tokens and test again
+        </button>
+      }
     }
   </div>
 </mat-dialog-content>

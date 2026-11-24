@@ -84,7 +84,7 @@ started by hand on main it pushes `edge`. It also updates the Docker Hub page fr
 The chart is in `deploy/helm/elmo`. The "Publish Helm Chart" workflow (`.github/workflows/helm-publish.yml`) runs on a version tag and pushes it to GHCR with the same version (`v0.2.16` → chart `0.2.16`, image tag `0.2.16`).
 
 ```bash
-helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.17 -n elmo --create-namespace
+helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.18 -n elmo --create-namespace
 kubectl -n elmo port-forward svc/elmo 8000:8000
 ```
 
@@ -267,7 +267,9 @@ Add opens the cluster form prefilled with the service URL and the ECK CA; authen
 
 ### AI (Settings > AI) and Ask AI
 
-Admins add LLM endpoints in Settings > AI: OpenAI-compatible (`<url>/chat/completions`: OpenAI, Azure OpenAI, Ollama, vLLM, LM Studio, LiteLLM...) or Anthropic (`/v1/messages`), with URL (empty = the provider's default), model, API key (optional, stored encrypted, never returned), max tokens per answer (empty = provider default; Anthropic 4096), "viewers can use it" (admins always can) and TLS verification. "Test" sends a tiny chat; saving does not test. No usage limits.
+Admins add LLM endpoints in Settings > AI: OpenAI-compatible (`<url>/chat/completions`: OpenAI, Azure OpenAI, Ollama, vLLM, LM Studio, LiteLLM...) or Anthropic (`/v1/messages`), with URL (empty = the provider's default), model, API key (optional, stored encrypted, never returned), max tokens per answer (empty = provider default; Anthropic 4096), "viewers can use it" (admins always can) and TLS verification. "Test" sends a tiny chat as a question would be sent; saving does not test. No usage limits.
+Azure OpenAI / Foundry: URL `https://<resource>.openai.azure.com/openai/v1` (or `.services.ai.azure.com/openai/v1`), the deployment name as model.
+Max tokens on OpenAI-compatible endpoints is sent as `max_tokens`; when the model refuses it (OpenAI reasoning models, Azure), the question is sent again with `max_completion_tokens`, and when that is refused too, the chat and the Test offer to remove Max tokens from the endpoint (admins).
 
 "Ask AI" (shown when the user has an endpoint). The button in the top toolbar asks about the open page, or about the panel open over it (node drawer, shard explanation, pipeline, index); its tooltip says what it sends. It is disabled on pages without data to send (clusters, Settings, and for now Nodes, Indices, Shards, Ingest and Hot threads without a panel open):
 - Health page, "What to look at first?": cluster health, the failed / unknown advisor checks (passed ones by name), the settings card, and a table of all nodes (CPU, load, heap, RAM, disk, rates, queues, rejections, indexing pressure, old GC, swap)

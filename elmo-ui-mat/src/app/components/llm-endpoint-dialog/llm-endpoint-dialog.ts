@@ -57,6 +57,8 @@ export class LlmEndpointDialogComponent {
   testing = signal(false);
   error = signal('');
   testResult = signal('');
+  // the model accepts neither max tokens field: offer to empty Max tokens
+  tokenLimit = signal(false);
 
   canSubmit(): boolean {
     return !!this.name.trim() && !!this.model.trim();
@@ -78,17 +80,26 @@ export class LlmEndpointDialogComponent {
     this.testing.set(true);
     this.error.set('');
     this.testResult.set('');
+    this.tokenLimit.set(false);
     this.backend.testLlmEndpoint({ ...this.request(), id: this.stored?.id }).subscribe({
       next: res => {
         this.testing.set(false);
         if (res.success) this.testResult.set(res.message || 'OK');
-        else this.error.set(res.error || 'Test failed');
+        else {
+          this.error.set(res.error || 'Test failed');
+          this.tokenLimit.set(res.data?.token_limit === true);
+        }
       },
       error: () => {
         this.testing.set(false);
         this.error.set('Failed to connect to backend');
       }
     });
+  }
+
+  removeMaxTokens(): void {
+    this.maxTokens = null;
+    this.test();
   }
 
   cancel(): void {

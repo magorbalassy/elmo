@@ -21,6 +21,9 @@ SYSTEM_PROMPT = (
 # Anthropic requires max_tokens
 ANTHROPIC_DEFAULT_MAX_TOKENS = 4096
 ANTHROPIC_VERSION = "2023-06-01"
+# Max tokens field of OpenAI-compatible servers: the classic name first, then the newer one (OpenAI reasoning models
+# and Azure accept only max_completion_tokens, some local servers only max_tokens)
+TOKEN_LIMIT_PARAMS = ("max_tokens", "max_completion_tokens")
 # Seconds: connecting, and the whole answer (long answers from slow local models)
 CONNECT_TIMEOUT = 15
 TOTAL_TIMEOUT = 600
@@ -30,8 +33,13 @@ class LlmError(Exception):
     pass
 
 
-def _request(endpoint: LlmEndpointConfig, messages: List[Dict[str, str]], max_tokens: Any) -> Dict[str, Any]:
-    """URL, headers and body of a streamed chat request."""
+class TokenLimitRejected(LlmError):
+    """The endpoint takes neither max tokens field: the endpoint's Max tokens setting has to be cleared."""
+
+
+def _request(endpoint: LlmEndpointConfig, messages: List[Dict[str, str]], max_tokens: Any,
+             limit_param: str = "max_tokens") -> Dict[str, Any]:
+    """URL, headers and body of a streamed chat request (limit_param: the max tokens field, OpenAI-compatible)."""
     base = endpoint.base_url.rstrip("/")
     if endpoint.provider == "anthropic":
         headers = {"anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
@@ -48,7 +56,7 @@ def _request(endpoint: LlmEndpointConfig, messages: List[Dict[str, str]], max_to
         body = {"model": endpoint.model, "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages],
                 "stream": True}
         if max_tokens:
-            body["max_tokens"] = max_tokens
+            body[limit_param] = max_tokens
     return {"url": url, "headers": headers, "json": body}
 
 
@@ -94,32 +102,46 @@ def parse_event(provider: str, data: str) -> Tuple[str, str]:
 
 async def stream_chat(endpoint: LlmEndpointConfig, messages: List[Dict[str, str]],
                       max_tokens: Any = None) -> AsyncIterator[Tuple[str, str]]:
-    """("text" | "thinking", text) as the answer arrives. Raises LlmError (HTTP error, error event) or aiohttp
-    errors."""
-    req = _request(endpoint, messages, max_tokens if max_tokens is not None else endpoint.max_tokens)
+    """("text" | "thinking", text) as the answer arrives. Raises LlmError (HTTP error, error event),
+    TokenLimitRejected or aiohttp errors. OpenAI-compatible with a token limit: a 400 naming max_tokens is asked
+    again with max_completion_tokens; when that is refused too, TokenLimitRejected."""
+    limit = max_tokens if max_tokens is not None else endpoint.max_tokens
+    retry_limit = endpoint.provider == "openai" and bool(limit)
+    params = TOKEN_LIMIT_PARAMS if retry_limit else TOKEN_LIMIT_PARAMS[:1]
     timeout = aiohttp.ClientTimeout(total=TOTAL_TIMEOUT, sock_connect=CONNECT_TIMEOUT)
     async with aiohttp.ClientSession(timeout=timeout) as session:
-        async with session.post(req["url"], headers=req["headers"], json=req["json"],
-                                ssl=None if endpoint.verify_certs else False) as resp:
-            if resp.status >= 400:
-                raise LlmError(_error_message(resp.status, await resp.text()))
-            buffer = ""
-            async for chunk in resp.content.iter_any():
-                buffer += chunk.decode("utf-8", errors="replace")
-                while "\n" in buffer:
-                    line, buffer = buffer.split("\n", 1)
-                    line = line.strip()
-                    if line.startswith("data:"):
-                        kind, text = parse_event(endpoint.provider, line[5:].strip())
-                        if text:
-                            yield kind, text
+        for i, param in enumerate(params):
+            req = _request(endpoint, messages, limit, param)
+            async with session.post(req["url"], headers=req["headers"], json=req["json"],
+                                    ssl=None if endpoint.verify_certs else False) as resp:
+                if resp.status >= 400:
+                    text = await resp.text()
+                    if retry_limit and resp.status == 400 and param in text:
+                        if i + 1 < len(params):
+                            logger.info(f"LLM endpoint {endpoint.name} refused {param}, asking with {params[i + 1]}")
+                            continue
+                        raise TokenLimitRejected(f"The model accepts neither max_tokens nor max_completion_tokens "
+                                                 f"({_error_message(resp.status, text)})")
+                    raise LlmError(_error_message(resp.status, text))
+                buffer = ""
+                async for chunk in resp.content.iter_any():
+                    buffer += chunk.decode("utf-8", errors="replace")
+                    while "\n" in buffer:
+                        line, buffer = buffer.split("\n", 1)
+                        line = line.strip()
+                        if line.startswith("data:"):
+                            kind, text = parse_event(endpoint.provider, line[5:].strip())
+                            if text:
+                                yield kind, text
+                return
 
 
 async def test_endpoint(endpoint: LlmEndpointConfig) -> str:
-    """A tiny chat to check URL, key and model; returns the start of the answer (or of the thinking, when the few
-    tokens allowed were all spent thinking)."""
+    """A tiny chat to check URL, key and model, sent like a chat question (the endpoint's Max tokens; Anthropic,
+    where a limit is required: 16); returns the start of the answer (or of the thinking, when no text came)."""
     parts = {"text": "", "thinking": ""}
-    async for kind, text in stream_chat(endpoint, [{"role": "user", "content": "Reply with the single word: OK"}], max_tokens=16):
+    limit = 16 if endpoint.provider == "anthropic" else None
+    async for kind, text in stream_chat(endpoint, [{"role": "user", "content": "Reply with the single word: OK"}], max_tokens=limit):
         parts[kind] += text
     if parts["text"].strip() or not parts["thinking"].strip():
         return parts["text"].strip()[:100]

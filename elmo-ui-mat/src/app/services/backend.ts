@@ -363,6 +363,11 @@ export class BackendService {
     return this.http.put<StandardResponse>(`${this.baseUrl}/llm/endpoints/${encodeURIComponent(id)}`, request);
   }
 
+  // Remove the endpoint's Max tokens (the model accepts neither max tokens field)
+  clearLlmMaxTokens(id: string): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/llm/endpoints/${encodeURIComponent(id)}/clear_max_tokens`, {});
+  }
+
   testLlmEndpoint(request: LlmEndpointRequest): Observable<StandardResponse> {
     return this.http.post<StandardResponse>(`${this.baseUrl}/llm/endpoints/test`, request);
   }
