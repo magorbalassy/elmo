@@ -1,8 +1,11 @@
 # Elmo - Elastic Monitor
 
-Elmo is a web UI for teams that look after many Elasticsearch clusters, including large ones (150+ nodes).
-Add your clusters once, then everyone on the team can see them in one place: health, performance charts,
-indexing pressure, ingest pipelines, indices, shards and tasks. It is read-only and supports Elasticsearch 9.
+Elmo is a web UI for teams that look after many Elasticsearch clusters, including large ones (100+ nodes).
+Add your clusters once, then everyone on the team can see them in one place: health with an advisor, performance charts,
+indexing pressure, ingest pipelines, indices, shards, snapshots, tasks and hot threads, with Ask AI to chat about any page
+with an LLM. It is read-only and supports Elasticsearch 9 and 8.
+
+Source code, issues and the Helm chart: [github.com/magorbalassy/elmo](https://github.com/magorbalassy/elmo)
 
 ## Quick start
 
@@ -49,10 +52,9 @@ volumes:
 
 ## Data
 
-Users, clusters, sessions and polling settings are stored in a SQLite database at `/data/elmo.db`. Mount a volume on `/data` so they survive container restarts and upgrades.
-The database schema is upgraded automatically at start.
-
-The metric history for the charts (last 2 hours) is kept in memory and is lost on a restart.
+Users, clusters, sessions and settings are stored in a SQLite database at `/data/elmo.db`, the chart history in
+`/data/elmo-history.db` (7 days by default, adjustable per cluster in Settings > History, about 13 MB per node uncompressed).
+Mount a volume on `/data` so they survive container restarts and upgrades. The database schema is upgraded automatically at start.
 
 ## Environment variables
 
@@ -60,6 +62,7 @@ The metric history for the charts (last 2 hours) is kept in memory and is lost o
 |---|---|
 | `ELMO_SECRET_KEY` | Required. Encrypts the stored cluster credentials, e.g. `openssl rand -base64 32`. Keep it stable. |
 | `ELMO_DB_PATH` | SQLite database file, default in the image: `/data/elmo.db`. |
+| `ELMO_HISTORY_DB_PATH` | SQLite file of the chart history, default: `elmo-history.db` next to `ELMO_DB_PATH`. |
 | `ELMO_CORS_ORIGINS` | Comma separated origins allowed for cross-origin calls. Not needed normally: the UI is served by the same container. |
 | `ELMO_DEV` | `1` allows starting without `ELMO_SECRET_KEY` (insecure key, for a quick test only). |
 
@@ -86,8 +89,16 @@ Users who are in none of the configured groups can't log in.
 
 ## Kubernetes
 
-Run one replica, with a persistent volume on `/data` and `ELMO_SECRET_KEY` from a Secret. Each replica polls the clusters on its own and has its own history, so more than one replica is not supported yet.
-The container listens on port 8000.
+The Helm chart sets up one replica with a persistent volume on `/data` and a generated `ELMO_SECRET_KEY` Secret:
+
+```bash
+helm install elmo oci://ghcr.io/magorbalassy/charts/elmo -n elmo --create-namespace
+kubectl -n elmo port-forward svc/elmo 8000:8000
+```
+
+Its values (LDAP, ingress, ECK discovery, storage) are described in the repository. Without the chart: run one replica,
+with a persistent volume on `/data` and `ELMO_SECRET_KEY` from a Secret; each replica polls the clusters on its own,
+so more than one is not supported yet. The container listens on port 8000.
 
 ### ECK discovery
 
@@ -101,6 +112,6 @@ when the pod's service account has these rights.
 ## Tags
 
 - `latest`: the newest release
-- `0.2.9`: a fixed release
+- `0.2.17`: a fixed release
 - `0.2`: the newest `0.2.x` release
 - `edge`: the newest build of the main branch, not released yet

@@ -2,7 +2,7 @@
 
 <img src="elmo-ui-mat/public/elmo-logo.svg" alt="Elmo logo" width="96">
 
-Elmo is a web UI for teams that look after many Elasticsearch clusters, including large ones (150+ nodes).
+Elmo is a web UI for teams that look after many Elasticsearch clusters, including large ones (100+ nodes).
 Add your clusters once, then everyone on the team can see them in one place, similar to the ECE admin UI.
 
 What you can see today (read-only):
@@ -30,6 +30,8 @@ How it works:
 
 Next on the list: actions for admins (cancelling tasks, for example).
 Planned items below are marked with *(planned)*; [ROADMAP.md](ROADMAP.md) has the plan and the order.
+
+License: [Apache-2.0](LICENSE).
 
 # Description
 
@@ -80,15 +82,14 @@ started by hand on main it pushes `edge`. It also updates the Docker Hub page fr
 ### Helm chart
 
 The chart is in `deploy/helm/elmo`. The "Publish Helm Chart" workflow (`.github/workflows/helm-publish.yml`) runs on a version tag and pushes it to GHCR with the same version (`v0.2.16` → chart `0.2.16`, image tag `0.2.16`).
-The package is private while the repository is: `helm registry login ghcr.io` with a token that can read packages first.
 
 ```bash
-helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.16 -n elmo --create-namespace
+helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.17 -n elmo --create-namespace
 kubectl -n elmo port-forward svc/elmo 8000:8000
 ```
 
 Values (see `values.yaml`):
-- `secretKey.value` / `secretKey.existingSecret`: the `ELMO_SECRET_KEY`. Neither set: a random key is created once in the `<release>-elmo-secret-key` Secret (named `elmo-secret-key` for the release `elmo`); it is kept on upgrades and on uninstall. Back it up.
+- `secretKey.value` / `secretKey.existingSecret`: the `ELMO_SECRET_KEY`. Neither set: a random key is created once in the `<fullname>-secret-key` Secret (`elmo-secret-key` for the release `elmo`); it is kept on upgrades and on uninstall. Back it up.
 - `persistence`: the volume on `/data` with both databases, 5 GiB by default (`storageClass`, `existingClaim`).
 - `discovery.enabled`: read-only ECK discovery in this Kubernetes cluster (the same access as `deploy/k8s-discovery-rbac.yaml`, for the chart's service account), off by default; `discovery.readSecrets` also reads the ECK CA and `elastic` user Secrets.
 - `ldap.*`: the `ELMO_LDAP_*` variables; the bind password from `ldap.bindPassword` or `ldap.existingSecret`, the CA from `ldap.caCert.secretName` / `configMapName`.

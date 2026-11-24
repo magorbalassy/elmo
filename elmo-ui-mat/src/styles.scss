@@ -45,6 +45,15 @@ body {
   color: var(--mat-sys-on-background);
 }
 
+// Ask AI chat docked on the right (wide screens): the page and the right-side panels move left by its width;
+// narrower screens: the chat lies over them. Docked, the panels get the room between the sidebar (220px) and the chat.
+@media (min-width: 1400px) {
+  body.chat-open {
+    --chat-dock: 640px;
+    --panel-room: calc(100vw - 860px);
+  }
+}
+
 // Compact form fields (40px high instead of 56px) for page toolbars / filters
 .compact-fields {
   @include mat.form-field-density(-4);

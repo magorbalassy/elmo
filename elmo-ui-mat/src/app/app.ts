@@ -27,5 +27,7 @@ export class AppComponent {
       if (backend.isLoggedIn()) aiChat.ensureLoaded();
       else aiChat.close();
     });
+    // Open chat docks on wide screens (--chat-dock in styles.scss)
+    effect(() => document.body.classList.toggle('chat-open', backend.isLoggedIn() && !!aiChat.request()));
   }
 }
