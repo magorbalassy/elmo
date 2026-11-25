@@ -27,6 +27,28 @@ Source code, issues and the Helm chart: [github.com/magorbalassy/elmo](https://g
 
 For upgrades, pull the new image and start it again with the same `elmo.env` and `elmo-data` volume.
 
+## Read-only API key for a cluster
+
+Elmo only reads, so give it a read-only API key. Create it in Kibana Dev Tools (as a user who may create API keys):
+
+```
+POST /_security/api_key
+{
+  "name": "elmo-monitor",
+  "role_descriptors": {
+    "elmo_monitor": {
+      "cluster": ["monitor", "read_ilm", "read_slm", "monitor_snapshot"],
+      "indices": [
+        { "names": ["*"], "privileges": ["monitor", "view_index_metadata"], "allow_restricted_indices": true }
+      ]
+    }
+  }
+}
+```
+
+In Elmo, add the cluster with authentication "API key" and paste the `encoded` value of the response.
+With user/password instead, give that user a role with the same privileges.
+
 ## Docker Compose
 
 Create the `.env` file next to `docker-compose.yml` once, and keep it:

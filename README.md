@@ -33,6 +33,28 @@ Planned items below are marked with *(planned)*; [ROADMAP.md](ROADMAP.md) has th
 
 License: [Apache-2.0](LICENSE).
 
+## Read-only API key for a cluster
+
+Elmo only reads, so give it a read-only API key. Create it in Kibana Dev Tools (as a user who may create API keys):
+
+```
+POST /_security/api_key
+{
+  "name": "elmo-monitor",
+  "role_descriptors": {
+    "elmo_monitor": {
+      "cluster": ["monitor", "read_ilm", "read_slm", "monitor_snapshot"],
+      "indices": [
+        { "names": ["*"], "privileges": ["monitor", "view_index_metadata"], "allow_restricted_indices": true }
+      ]
+    }
+  }
+}
+```
+
+In Elmo, add the cluster with authentication "API key" and paste the `encoded` value of the response.
+With user/password instead, give that user a role with the same privileges.
+
 # Description
 
 ## DEV container
