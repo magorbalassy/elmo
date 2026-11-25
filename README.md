@@ -107,7 +107,7 @@ started by hand on main it pushes `edge`. It also updates the Docker Hub page fr
 The chart is in `deploy/helm/elmo`. The "Publish Helm Chart" workflow (`.github/workflows/helm-publish.yml`) runs on a version tag and pushes it to GHCR with the same version (`v0.2.16` → chart `0.2.16`, image tag `0.2.16`).
 
 ```bash
-helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.18 -n elmo --create-namespace
+helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.19 -n elmo --create-namespace
 kubectl -n elmo port-forward svc/elmo 8000:8000
 ```
 
@@ -369,7 +369,7 @@ Each check covers the whole cluster (fixed thresholds):
 
 Data: the node stats, health, shards and snapshots samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, the ILM data of the ILM page (explain of the managed indices, policies, status), `_ssl/certificates`, `_license` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
 
-The detailed health cards are in a collapsible "Health details" section, open when the page loads. The "Certificates & license" card lists the license (type, status, days left) and each TLS certificate of the node that answered (`_ssl/certificates`: every node can have its own), soonest expiry first, with the days left (red under 30 days); hover for issuer, serial, expiry and the files it is in.
+The detailed health cards are in a collapsible "Health details" section, open when the page loads. The "License" card shows type, status, expiry date and days left. The full-width "TLS certificates" card is a table of the certificates of the node that answered (`_ssl/certificates`: every node can have its own): subject, source files, expiry date and days left, soonest expiry first, rows under 30 days in red; hover for issuer, serial and private key.
 
 ### Nodes page
 

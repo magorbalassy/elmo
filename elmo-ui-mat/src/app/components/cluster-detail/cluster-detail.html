@@ -163,35 +163,60 @@
           </mat-card-content>
         </mat-card>
 
-        <mat-card class="certs-card">
+        <mat-card class="license-card">
           <mat-card-header>
-            <mat-icon matCardAvatar>verified_user</mat-icon>
-            <mat-card-title>Certificates &amp; license</mat-card-title>
+            <mat-icon matCardAvatar>workspace_premium</mat-icon>
+            <mat-card-title>License</mat-card-title>
           </mat-card-header>
           <mat-card-content>
             @if (license(); as l) {
+              <div class="detail-row"><span class="label">Type</span><span class="value capitalize">{{ l.type }}</span></div>
+              <div class="detail-row"><span class="label">Status</span><span class="value" [class.warn]="l.status !== 'active'">{{ l.status }}</span></div>
               <div class="detail-row">
-                <span class="label">License</span>
-                <span class="value" [class.warn]="expiring(l.days_left)">
-                  <span class="capitalize">{{ l.type }}</span>, {{ l.status }}
-                  @if (l.days_left !== null && l.days_left < 3650) { - {{ daysText(l.days_left) }} ({{ l.expiry | date:'yyyy-MM-dd' }}) }
-                </span>
+                <span class="label">Expires</span>
+                <span class="value">{{ l.expiry && (l.days_left ?? 0) < 3650 ? (l.expiry | date:'yyyy-MM-dd') : 'never' }}</span>
               </div>
+              @if (l.days_left !== null && l.days_left < 3650) {
+                <div class="detail-row"><span class="label">Days left</span><span class="value" [class.warn]="expiring(l.days_left)">{{ daysText(l.days_left) }}</span></div>
+              }
+            } @else if (advisorErrors()['license']) {
+              <p class="muted">License not available: {{ advisorErrors()['license'] }}</p>
+            } @else {
+              <p class="muted">Loading...</p>
             }
+          </mat-card-content>
+        </mat-card>
+
+        <mat-card class="certs-card">
+          <mat-card-header>
+            <mat-icon matCardAvatar>verified_user</mat-icon>
+            <mat-card-title>TLS certificates</mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
             @if (certificates(); as certs) {
               @if (!certs.length) {
                 <p class="muted">No TLS certificates configured (TLS off).</p>
-              }
-              @for (c of certs; track c.serial + c.subject) {
-                <div class="cert-row" [matTooltip]="certTooltip(c)" matTooltipClass="multiline-tooltip">
-                  <span class="cert-subject">{{ c.subject }}</span>
-                  <span class="value" [class.warn]="expiring(c.days_left)">{{ c.days_left === null ? '-' : daysText(c.days_left) }}</span>
+              } @else {
+                <div class="table-wrap">
+                  <table class="cert-table">
+                    <thead><tr><th>Subject</th><th>Source</th><th>Expires</th><th class="num">Days left</th></tr></thead>
+                    <tbody>
+                      @for (c of certs; track c.serial + c.subject) {
+                        <tr [class.expiring]="expiring(c.days_left)" [matTooltip]="certTooltip(c)" matTooltipClass="multiline-tooltip">
+                          <td class="subject">{{ c.subject }}</td>
+                          <td class="mono">{{ c.sources.join(', ') }}</td>
+                          <td>{{ c.expiry ? (c.expiry | date:'yyyy-MM-dd') : '-' }}</td>
+                          <td class="num value" [class.warn]="expiring(c.days_left)">{{ c.days_left === null ? '-' : daysText(c.days_left) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
                 </div>
+                <p class="muted small">Certificates of the node that answered (each node can have its own).</p>
               }
-              <p class="muted small">Certificates of the node that answered (each node can have its own).</p>
             } @else if (advisorErrors()['certificates']) {
               <p class="muted">Certificates not available: {{ advisorErrors()['certificates'] }}</p>
-            } @else if (!license()) {
+            } @else {
               <p class="muted">Loading...</p>
             }
           </mat-card-content>

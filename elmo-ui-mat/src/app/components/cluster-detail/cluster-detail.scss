@@ -138,22 +138,52 @@ mat-progress-bar {
   }
 }
 
-.cert-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.3rem 0;
-  font-size: 0.8rem;
+// Full width, below the small cards (like the settings card)
+.certs-card {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
 
-  .cert-subject {
-    overflow: hidden;
-    text-overflow: ellipsis;
+.table-wrap {
+  overflow-x: auto;
+}
+
+.cert-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
     white-space: nowrap;
+  }
+
+  th {
+    font-weight: 500;
     color: var(--mat-sys-on-surface-variant);
   }
 
-  .value {
-    white-space: nowrap;
+  td.subject,
+  td.mono {
+    white-space: normal;
+    word-break: break-all;
+    min-width: 14rem;
+  }
+
+  .num {
+    text-align: right;
+  }
+
+  .mono {
+    font-family: monospace;
+    font-size: 0.8rem;
+  }
+
+  tr.expiring td {
+    background: color-mix(in srgb, var(--mat-sys-error) 8%, transparent);
   }
 }
 
