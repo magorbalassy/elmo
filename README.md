@@ -12,6 +12,7 @@ What you can see today (read-only):
 - **Performance:** indexing, search, thread pools, JVM and GC, merges, caches, circuit breakers, disk and network per node, with charts stored on disk (7 days by default), live or from a start time.
 - **Indexing pressure:** memory use against the limit per node and per tier, the bottleneck stage (coordinating, primary or replica) and rejections.
 - **Ingest:** pipelines with docs/s, time per doc and failures, plus their processors.
+- **ILM:** indices in the ERROR step or stuck in one step, with the reason, and the policies with their phases.
 - **Indices, shards and tasks:** indices and data streams with ILM, unassigned shards with the allocation explanation, recoveries, and running tasks.
 - **Snapshots:** SLM policies with their last success / failure, repositories, running and recent snapshots.
 - **Certificates & license:** expiry of the TLS certificates and the license, with advisor warnings.
@@ -299,6 +300,7 @@ Max tokens on OpenAI-compatible endpoints is sent as `max_tokens`; when the mode
 - Indexing pressure page, "Why are writes rejected?": fetched on click: tiers, the indexing nodes (use of the limit per stage, bottleneck, rejections per stage, heap, write thread pool), and the history of the selected range as 10 averages
 - Tasks page, "What is the cluster busy with?": counts per action / node and the 50 longest running tasks with the page's filters
 - Snapshots page, "Are the backups healthy?": SLM policies (last success / failure, failure details, retention), repositories, running snapshots, the newest 20 snapshots and every unsuccessful one of the newest 100
+- ILM page, "Why are indices stuck in ILM?": ILM mode, counts per phase, the indices with a problem (100 at most; without problems the first 100 indices) with step, time in step, error and reason, and the policies in use with their phases and actions
 - Pending tasks page: the counts per priority / kind and the 50 longest waiting
 - Node drawer: the same as the performance page for one node over the drawer's time range, with the cluster totals and all nodes for comparison
 - Shard explanation: the summarized allocation explain
@@ -307,7 +309,7 @@ Max tokens on OpenAI-compatible endpoints is sent as `max_tokens`; when the mode
 
 Buttons next to single items: each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, the shard explanation, the pipeline panel and the index panel.
 
-"Add data" in the chat panel sends another page's data of the same cluster with the next question (loaded when picked, shown as a chip until sent, removable): Health, Performance (last 30 minutes), Indexing pressure (last 30 minutes), Pending tasks, Settings, Tasks (without persistent ones), Snapshots. Each can be added once per question; a question that fails gets its added data back with it.
+"Add data" in the chat panel sends another page's data of the same cluster with the next question (loaded when picked, shown as a chip until sent, removable): Health, Performance (last 30 minutes), Indexing pressure (last 30 minutes), Pending tasks, Settings, Tasks (without persistent ones), Snapshots, ILM. Each can be added once per question; a question that fails gets its added data back with it.
 
 At most 200 nodes are listed (the rest is counted). A button opens a chat panel on the right with a preset question (editable) and the data sent with it (collapsed, "Data sent"); follow-up questions keep the conversation. The answer streams in, rendered as Markdown. Reasoning models' thinking (`reasoning_content` / `reasoning` from OpenAI-compatible servers such as llama.cpp, Jan, Ollama, vLLM) streams into a collapsed "Thinking..." section above the answer; it is not sent back with follow-up questions. A question that fails without an answer goes back into the question box, so Send asks it again. The whole conversation is sent with every question; nothing is stored, closing the panel (X or Esc) ends the chat. The data is cut after 60,000 characters.
 
@@ -349,6 +351,8 @@ Each check covers the whole cluster (fixed thresholds):
 | Shards near the cluster limit | > 80% / > 95% of `cluster.max_shards_per_node` x data nodes | warning / critical |
 | Shards larger than 50 GB | primaries | warning |
 | ILM errors | indices in the ERROR step | warning |
+| ILM not running | operation mode not RUNNING while indices are managed | warning |
+| ILM step longer than 24h | same step > 24h, except `check-rollover-ready` and `complete` | warning |
 | Fewer than 3 / even number of master-eligible nodes | | warning / info |
 | Transient cluster settings | any | warning |
 | Voting configuration exclusions | any | warning |
@@ -363,7 +367,7 @@ Each check covers the whole cluster (fixed thresholds):
 | SLM not running | operation mode not RUNNING while policies exist | warning |
 | Elasticsearch health report indicators | red / yellow / unknown | critical / warning / info |
 
-Data: the node stats, health, shards and snapshots samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, `*,.*/_ilm/explain?only_errors`, `_ssl/certificates`, `_license` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
+Data: the node stats, health, shards and snapshots samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, the ILM data of the ILM page (explain of the managed indices, policies, status), `_ssl/certificates`, `_license` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
 
 The detailed health cards are in a collapsible "Health details" section, open when the page loads. The "Certificates & license" card lists the license (type, status, days left) and each TLS certificate of the node that answered (`_ssl/certificates`: every node can have its own), soonest expiry first, with the days left (red under 30 days); hover for issuer, serial, expiry and the files it is in.
 
@@ -444,6 +448,17 @@ Indices of the cluster (`GET _cat/indices` and `GET _data_stream`, hidden ones i
 - search (index or data stream name), health filter, sort by size / docs / indexing rate / search rate, first 100 / 500 / 1000 / 5000 (filtering, sorting and the limit are done by the backend on its sample)
 - columns: health, name (write index tagged), data stream, status, primaries / replicas, docs, deleted docs, size, primaries size, rates, created
 - click an index: panel with health / size, its data stream, ILM (policy, phase / action / step, since when, failed step and its error), key settings, aliases, its shards (state, node, size), all settings. Settings, aliases and ILM explain are asked on click; index row and shards come from the shared samples
+
+### ILM page
+
+Index lifecycle management of the cluster, from the advisor sample (default every 5 minutes): `*,.*/_ilm/explain?only_managed`, `_ilm/policy` (without the indices using them) and `_ilm/status`:
+- banner when ILM is not RUNNING (no index moves to its next step)
+- chips: ILM operation mode, managed indices, in the ERROR step, in the same step longer than 24h, indices per phase
+- problems: the ERROR step, or the same step for more than 24h; `check-rollover-ready` (waiting for the rollover conditions) and `complete` (waiting for the next phase's min_age) wait by design and do not count
+- indices: "Only problems" (on by default), index name search, phase and policy filters; policy, phase, action, step (failed step), time in the step, lifecycle age, retries; the error or waiting message under a problem row; problems first, then the longest in their step, at most 500 rows shown; click an index for the index panel
+- policies: phases in lifecycle order with min_age and actions (all settings in the tooltip), indices using it (click: its indices), with a problem, modified; a policy that indices use but that does not exist is marked missing; unused policies hidden unless "Show unused"
+
+If `_ilm/policy` or `_ilm/status` can not be read, the page shows a note and the rest still loads. The advisor's ILM checks use the same data. Endpoint: `/ilm`.
 
 ### Shards page
 

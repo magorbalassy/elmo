@@ -46,7 +46,7 @@ stored in the DB and set by admins in the cluster page's polling panel (applies 
 | Index rates | auto | `_stats/indexing,search` per index |
 | Tasks | 30s | `_tasks` summary |
 | Cluster settings | 5m | `_cluster/settings` |
-| Health advisor | 5m | `_health_report?verbose=false`, `_cluster/settings` (with the needed defaults), `_ilm/explain?only_errors`; voting exclusions (`_cluster/state/metadata?local`) at most every 10 min |
+| Health advisor | 5m | `_health_report?verbose=false`, `_cluster/settings` (with the needed defaults), `_ilm/explain?only_managed`, `_ilm/policy`, `_ilm/status` (also the ILM page); voting exclusions (`_cluster/state/metadata?local`) at most every 10 min |
 | Ingest pipelines | 30s | `_nodes/stats/ingest` (no processors; one pipeline's processors on click) |
 | Node info | on change | `_nodes/os,jvm` (version, cores, compressed oops) |
 
@@ -95,6 +95,7 @@ One client class per major version: 9 = `ElasticCluster` (official 9.x client), 
 - [x] Node drawer (click a node tile / table row on the Health, Performance and Indexing Pressure pages): overview, performance charts, thread pools & breakers, tasks, shards, hot threads (on demand)
 - [x] Shards page: not started shards with unassigned reasons, allocation explain (on click), active recoveries, all shards (search / filters)
 - [x] Indices page: flat or grouped by data stream, write indices only, hide system / hidden, indexing / search rates (toggle), detail panel (settings, aliases, ILM, shards)
+- [x] ILM page: indices in ERROR or longer than 24h in one step (with the reason), filters, policies with phases, ILM mode; advisor checks; Ask AI
 - [x] Tasks view (list, group by action, long-running first) — read-only
 - [x] Background polling per cluster and data type: on / off (cluster toggle, polling panel), intervals, last fetch / duration / error per data type; pages read the cache
 - [x] Health advisor card on the cluster page: own checks (node setup, disk & shards, masters & settings, load) + Elasticsearch health report, details on demand

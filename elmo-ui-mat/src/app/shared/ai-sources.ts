@@ -237,6 +237,47 @@ export function snapshotsRequest(d: any): AiChatRequest {
   };
 }
 
+// --- ILM ---
+
+const ILM_ROWS = 100;
+
+// "3d 4h" / "5h 10m" / "12m" (ILM steps and ages last days)
+export function formatAge(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return '-';
+  const m = Math.floor(ms / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
+}
+
+export function ilmText(d: any): string {
+  const indices = d.indices as any[];
+  const problems = indices.filter(i => i.problem);
+  const phases = Object.entries(d.phases ?? {}).map(([p, n]) => `${p} ${n}`).join(', ') || 'none';
+  const parts = [
+    `ILM: ${d.operation_mode ?? 'unknown'}; ${d.managed} managed indices (per phase: ${phases}); ` +
+    `${d.errors_count} in the ERROR step, ${d.stuck_count} in the same step for more than ${d.stuck_hours}h ` +
+    '(not counting check-rollover-ready and complete, which wait by design)',
+  ];
+  for (const [part, error] of Object.entries(d.errors ?? {})) parts.push(`${part}: not available (${error})`);
+  const rows = (problems.length ? problems : indices).slice(0, ILM_ROWS);
+  parts.push('', problems.length ? `Indices with a problem (${rows.length} of ${problems.length}):` : `Indices (${rows.length} of ${indices.length}, no problems):`,
+    rows.length ? table(['index', 'policy', 'phase', 'action', 'step', 'in step', 'lifecycle age', 'failed step', 'error type', 'retries', 'reason'],
+      rows.map(i => [i.index, i.policy, i.phase, i.action, i.step, formatAge(i.in_step_ms), formatAge(i.age_ms), i.failed_step,
+        i.error_type, i.retry_count, cut(i.reason)])) : 'none');
+  const policies = (d.policies as any[]).filter(p => p.indices || p.missing);
+  parts.push('', `Policies in use (${policies.length} of ${d.policies.length}):`, policies.length ? table(['policy', 'indices', 'with a problem', 'phases'],
+    policies.map(p => [p.name + (p.missing ? ' (missing)' : ''), p.indices, p.problems,
+      p.phases.map((ph: any) => `${ph.name} (min_age ${ph.min_age ?? '-'}): ${JSON.stringify(ph.actions)}`).join('; ')])) : 'none');
+  return parts.join('\n');
+}
+
+export function ilmRequest(d: any): AiChatRequest {
+  return {
+    title: `ILM: ${d.errors_count + d.stuck_count} problems`,
+    question: 'Why are these indices stuck in ILM? Explain the cause of each kind of problem and what to do to fix it.',
+    context: contextBlock('Elasticsearch index lifecycle management (collected by Elmo)', ilmText(d)),
+  };
+}
+
 // --- Settings ---
 
 export function settingsRequest(d: SettingsData): AiChatRequest {
@@ -261,4 +302,5 @@ export const AI_DATA_SOURCES: AiDataSource[] = [
       .pipe(map(r => tasksRequest(need(r, 'the tasks')))),
   },
   { id: 'snapshots', label: 'Snapshots: SLM policies, repositories, newest snapshots', build: (b, u) => safe(b.getSnapshots(u)).pipe(map(r => snapshotsRequest(need(r, 'the snapshots')))) },
+  { id: 'ilm', label: 'ILM: indices with a problem, policies', build: (b, u) => safe(b.getIlm(u)).pipe(map(r => ilmRequest(need(r, 'the ILM data')))) },
 ];

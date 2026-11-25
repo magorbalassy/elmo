@@ -10,6 +10,8 @@ from typing import Optional, Union, Tuple, Dict, Any, List
 
 from elasticsearch import AsyncElasticsearch
 
+import ilm_summary
+
 logger = logging.getLogger(__name__)
 
 # Snapshots: only the fields the snapshots page uses
@@ -284,12 +286,17 @@ class ElasticCluster:
             include_defaults=True,
             filter_path="persistent,transient,defaults.cluster.routing.allocation.disk,defaults.cluster.max_shards_per_node"))
 
-    async def get_ilm_errors(self, timeout: Optional[float] = None) -> Dict[str, Any]:
-        """Indices whose ILM step is in ERROR ("*,.*": also hidden ones like data stream backing indices)."""
+    async def get_ilm_explain(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """ILM explain of all managed indices ("*,.*": also hidden ones like data stream backing indices)."""
         return _body(await self._quick(timeout).ilm.explain_lifecycle(
-            index="*,.*", only_errors=True,
-            filter_path="indices.*.index,indices.*.policy,indices.*.phase,indices.*.step,indices.*.failed_step,"
-                        "indices.*.step_info.type,indices.*.step_info.reason"))
+            index="*,.*", only_managed=True, filter_path=ilm_summary.EXPLAIN_FILTER))
+
+    async def get_ilm_policies(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """ILM policies: phases with min_age and actions (without the indices using them)."""
+        return _body(await self._quick(timeout).ilm.get_lifecycle(filter_path=ilm_summary.POLICY_FILTER))
+
+    async def get_ilm_status(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return _body(await self._quick(timeout).ilm.get_status())
 
     async def get_voting_exclusions(self, timeout: Optional[float] = None) -> List[Dict[str, Any]]:
         """Voting configuration exclusions, from the answering node's own copy of the cluster state (local:

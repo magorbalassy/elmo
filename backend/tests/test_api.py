@@ -310,6 +310,9 @@ def test_advisor(client, state):
     assert d["checks"][0]["status"] != "pass"                       # problems first
     det = client.get(f"/api/clusters/{uuid}/advisor/health_details", headers=h).json()
     assert det["success"] and isinstance(det["data"]["indicators"], dict)
+    ilm = client.get(f"/api/clusters/{uuid}/ilm", headers=h).json()["data"]
+    assert ilm["operation_mode"] == "RUNNING" and ilm["managed"] == len(ilm["indices"]) and ilm["poll_interval"] == 300
+    assert any(p["name"] for p in ilm["policies"]) and checks["ilm_stuck"]["link"] == "ilm"
 
 
 def test_ingest(client, state):

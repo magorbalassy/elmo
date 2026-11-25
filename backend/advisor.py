@@ -7,6 +7,8 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+import ilm_summary
+
 GB = 1024 ** 3
 # Thresholds (fixed)
 OOPS_HEAP = 31 * GB          # heap above this without known compressed oops info
@@ -242,19 +244,41 @@ def disk_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]], s
             else "No primary shard over 50 GB", "> 50 GB per primary shard", [],
             [f"{x['index']} [{x['shard']}]: {_gb(x.get('store'))}" for x in large], link="shards"))
 
-    if ilm is None:
-        checks.append(_unknown("ilm_errors", c, "ILM errors", "warning",
-                               f"ILM explain not available: {errors.get('ilm', 'not collected yet')}"))
-    else:
-        failed = sorted((ilm.get("indices") or {}).values(), key=lambda i: i.get("index") or "")
-        checks.append(_check(
-            "ilm_errors", c, "ILM errors", "warning", bool(failed),
-            f"{len(failed)} index(es) stuck in the ILM ERROR step" if failed else "No index in the ILM ERROR step",
-            "step = ERROR", [],
-            [f"{i.get('index')}: {i.get('policy') or '-'} / {i.get('phase') or '-'} / {i.get('failed_step') or '-'}"
-             f"{': ' + (i.get('step_info') or {}).get('reason', '') if (i.get('step_info') or {}).get('reason') else ''}"
-             for i in failed], link="indices"))
+    checks += ilm_checks(ilm, errors)
     return checks
+
+
+def ilm_checks(ilm: Optional[Dict[str, Any]], errors: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Indices in the ILM ERROR step, and indices in the same step longer than ilm_summary.STUCK_HOURS (except the
+    steps that wait by design)."""
+    c, hours = "disk", ilm_summary.STUCK_HOURS
+    if ilm is None:
+        why = f"ILM explain not available: {errors.get('ilm', 'not collected yet')}"
+        return [_unknown("ilm_errors", c, "ILM errors", "warning", why),
+                _unknown("ilm_stuck", c, f"ILM step longer than {hours}h", "warning", why),
+                _unknown("ilm_stopped", c, "ILM not running", "warning", why)]
+    indices = ilm.get("indices") or []
+    failed = [i for i in indices if i["problem"] == "error"]
+    stuck = [i for i in indices if i["problem"] == "stuck"]
+    mode = ilm.get("operation_mode")
+    stopped = bool(indices) and mode not in (None, "RUNNING")
+    return [
+        _check("ilm_stopped", c, "ILM not running", "warning", stopped,
+               f"ILM is {mode}: no index moves to its next lifecycle step" if stopped else f"ILM is {mode or 'unknown'}",
+               "operation mode not RUNNING while indices are managed", link="ilm"),
+        _check("ilm_errors", c, "ILM errors", "warning", bool(failed),
+               f"{len(failed)} index(es) stuck in the ILM ERROR step" if failed else "No index in the ILM ERROR step",
+               "step = ERROR", [],
+               [f"{i['index']}: {i['policy'] or '-'} / {i['phase'] or '-'} / {i['failed_step'] or '-'}"
+                f"{': ' + i['reason'] if i['reason'] else ''}" for i in failed[:MAX_ITEMS]], link="ilm"),
+        _check("ilm_stuck", c, f"ILM step longer than {hours}h", "warning", bool(stuck),
+               f"{len(stuck)} index(es) in the same ILM step for more than {hours}h" if stuck
+               else f"No index in the same ILM step for more than {hours}h",
+               f"same step > {hours}h (not waiting for rollover or the next phase)", [],
+               [f"{i['index']}: {i['policy'] or '-'} / {i['phase'] or '-'} / {i['action'] or '-'} / {i['step'] or '-'}"
+                f" for {round(i['in_step_ms'] / 3600_000)}h{': ' + i['reason'] if i['reason'] else ''}"
+                for i in stuck[:MAX_ITEMS]], link="ilm"),
+    ]
 
 
 def master_checks(nodes: List[Dict[str, Any]], settings: Optional[Dict[str, Any]], voting: Any,

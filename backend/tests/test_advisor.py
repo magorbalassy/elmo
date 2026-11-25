@@ -1,5 +1,8 @@
 # advisor.py: settings parsing, watermarks, each check group, ordering and counts (no Elasticsearch)
+import time
+
 import advisor as adv
+import ilm_summary
 
 GB = adv.GB
 
@@ -103,8 +106,14 @@ def test_findings():
     ]}
     shards = {"all": [{"index": "big", "shard": 0, "prirep": "p", "store": 60 * GB},
                       {"index": "big", "shard": 0, "prirep": "r", "store": 60 * GB}]}
-    ilm = {"indices": {"x": {"index": "x", "policy": "p", "phase": "hot", "failed_step": "rollover",
-                             "step_info": {"reason": "no alias"}}}}
+    old = int(time.time() * 1000) - 30 * 3600_000
+    ilm = ilm_summary.summarize({"indices": {
+        "x": {"index": "x", "policy": "p", "phase": "hot", "step": "ERROR", "failed_step": "rollover",
+              "step_info": {"reason": "no alias"}},
+        "y": {"index": "y", "policy": "p", "phase": "warm", "action": "allocate", "step": "check-allocation",
+              "step_time_millis": old, "step_info": {"message": "Waiting for all shard copies to be active"}},
+        "z": {"index": "z", "policy": "p", "phase": "hot", "action": "rollover", "step": "check-rollover-ready",
+              "step_time_millis": old}}}, {}, {"operation_mode": "STOPPING"}, int(time.time() * 1000))
     report = {"status": "yellow", "indicators": {"disk": {"status": "yellow", "symptom": "low disk",
                                                           "impacts": [{"description": "ingest at risk"}]}}}
     health = {**HEALTH, "active_shards": 3500, "task_max_waiting_in_queue_millis": 45_000}
@@ -119,7 +128,9 @@ def test_findings():
     assert c["disk_high"]["nodes"] == ["c"] and c["disk_flood"]["nodes"] == ["d"]
     assert c["shard_capacity"]["status"] == "fail" and c["shard_capacity"]["severity"] == "warning"  # 87.5%
     assert c["large_shards"]["items"] == ["big [0]: 60.0 GB"]
-    assert c["ilm_errors"]["items"] == ["x: p / hot / rollover: no alias"]
+    assert c["ilm_errors"]["items"] == ["x: p / hot / rollover: no alias"] and c["ilm_errors"]["link"] == "ilm"
+    assert c["ilm_stopped"]["status"] == "fail" and "STOPPING" in c["ilm_stopped"]["summary"]
+    assert c["ilm_stuck"]["items"] ==["y: p / warm / allocate / check-allocation for 30h: Waiting for all shard copies to be active"]
     assert c["masters_even"]["status"] == "fail" and c["masters_few"]["status"] == "pass"
     assert c["transient_settings"]["items"] == ["indices.recovery.max_bytes_per_sec = 100mb"]
     assert c["voting_exclusions"]["items"] == ["old"]

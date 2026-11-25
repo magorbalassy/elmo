@@ -49,6 +49,7 @@ export class SidebarComponent {
     { label: 'Indexing Pressure', icon: 'speed', route: 'indexing-pressure' },
     { label: 'Ingest', icon: 'input', route: 'ingest' },
     { label: 'Indices', icon: 'inventory_2', route: 'indices' },
+    { label: 'ILM', icon: 'autorenew', route: 'ilm' },
     { label: 'Shards', icon: 'grid_view', route: 'shards' },
     { label: 'Snapshots', icon: 'backup', route: 'snapshots' },
     { label: 'Tasks', icon: 'pending_actions', route: 'tasks' },

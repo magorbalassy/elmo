@@ -1,0 +1,168 @@
+<div class="page-header">
+  <h2>ILM</h2>
+  <app-refresh-control
+    [polled]="polling.polled()"
+    [interval]="polling.interval()"
+    [lastUpdated]="lastUpdated()"
+    [stale]="!!error() && !!data()"
+    [loading]="fetching()"
+    (refreshNow)="refreshNow()" />
+</div>
+
+@if (!data()) {
+  @if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+      <button mat-flat-button (click)="refreshNow()"><mat-icon>refresh</mat-icon> Retry</button>
+    </div>
+  } @else {
+    <div class="loading"><mat-spinner></mat-spinner></div>
+  }
+} @else {
+  @let d = data()!;
+  @if (error()) {
+    <div class="banner error-banner">
+      <mat-icon>sync_problem</mat-icon>
+      Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+    </div>
+  }
+  @for (e of partErrors(); track e[0]) {
+    <div class="banner warn-banner"><mat-icon>lock</mat-icon> ILM {{ e[0] }} not available: {{ e[1] }}</div>
+  }
+  @if (d.operation_mode && d.operation_mode !== 'RUNNING') {
+    <div class="banner error-banner">
+      <mat-icon>pause_circle</mat-icon>
+      ILM is {{ d.operation_mode }}: no index moves to its next step until ILM is started again (POST _ilm/start).
+    </div>
+  }
+
+  <!-- Summary -->
+  <div class="summary">
+    @if (d.operation_mode) {
+      <span class="chip" [class.ok]="d.operation_mode === 'RUNNING'" [class.bad]="d.operation_mode !== 'RUNNING'">ILM {{ d.operation_mode }}</span>
+    }
+    <span class="chip">{{ d.managed | number }} managed indices</span>
+    <span class="chip" [class.bad]="d.errors_count > 0" [class.ok]="!d.errors_count">{{ d.errors_count | number }} in ERROR</span>
+    <span class="chip" [class.warn]="d.stuck_count > 0" [class.ok]="!d.stuck_count"
+          [matTooltip]="'Same step for more than ' + d.stuck_hours + 'h; check-rollover-ready and complete wait by design and are not counted'">
+      {{ d.stuck_count | number }} in one step &gt; {{ d.stuck_hours }}h
+    </span>
+    @for (p of phaseList(); track p.name) {
+      <span class="chip phase">{{ p.name }}: {{ p.count | number }}</span>
+    }
+  </div>
+
+  <!-- Indices -->
+  <div class="section-card">
+    <div class="section-card-title">
+      Indices
+      <span class="muted">({{ matching().length | number }} of {{ d.managed | number }})</span>
+    </div>
+    <div class="filters compact-fields">
+      <mat-slide-toggle [checked]="onlyProblems()" (change)="onlyProblems.set($event.checked)">Only problems</mat-slide-toggle>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Index</mat-label>
+        <input matInput [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="part of the name">
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Phase</mat-label>
+        <mat-select [value]="phase()" (valueChange)="phase.set($event)">
+          <mat-option value="">All</mat-option>
+          @for (p of phaseList(); track p.name) { <mat-option [value]="p.name">{{ p.name }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Policy</mat-label>
+        <mat-select [value]="policy()" (valueChange)="policy.set($event)">
+          <mat-option value="">All</mat-option>
+          @for (p of usedPolicies(); track p.name) { <mat-option [value]="p.name">{{ p.name }}</mat-option> }
+        </mat-select>
+      </mat-form-field>
+    </div>
+    @if (!rows().length) {
+      <p class="muted">{{ onlyProblems() && !search() && !phase() && !policy() ? 'No ILM problems.' : 'No matching index.' }}</p>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Index</th><th>Policy</th><th>Phase</th><th>Action</th><th>Step</th><th class="num">In step</th><th class="num">Age</th><th class="num">Retries</th></tr>
+          </thead>
+          <tbody>
+            @for (i of rows(); track i.index) {
+              <tr [class.failing]="i.problem === 'error'" [class.stuck]="i.problem === 'stuck'">
+                <td>
+                  @if (i.problem === 'error') { <mat-icon class="row-icon bad" matTooltip="ERROR step">error</mat-icon> }
+                  @if (i.problem === 'stuck') { <mat-icon class="row-icon warn" [matTooltip]="'Same step for more than ' + d.stuck_hours + 'h'">schedule</mat-icon> }
+                  <button class="index-link" (click)="detail.set(i.index)" title="Open the index">{{ i.index }}</button>
+                </td>
+                <td>{{ i.policy ?? '-' }}</td>
+                <td>{{ i.phase ?? '-' }}</td>
+                <td>{{ i.action ?? '-' }}</td>
+                <td class="mono">
+                  {{ i.step ?? '-' }}
+                  @if (i.failed_step) { <span class="bad">({{ i.failed_step }})</span> }
+                </td>
+                <td class="num" [matTooltip]="i.step_since ? (i.step_since | date:'yyyy-MM-dd HH:mm') ?? '' : ''">{{ age(i.in_step_ms) }}</td>
+                <td class="num">{{ age(i.age_ms) }}</td>
+                <td class="num" [matTooltip]="i.auto_retry === null ? '' : i.auto_retry ? 'Retried automatically' : 'Not retried automatically'">{{ i.retry_count ?? '-' }}</td>
+              </tr>
+              @if (i.reason && i.problem) {
+                <tr class="detail-row" [class.warn-text]="i.problem === 'stuck'">
+                  <td colspan="8"><span class="mono">{{ i.error_type ? i.error_type + ': ' : '' }}{{ i.reason }}</span></td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (matching().length > rows().length) {
+        <p class="muted">Showing the first {{ rows().length }} of {{ matching().length | number }}: narrow the filters to see the others.</p>
+      }
+    }
+  </div>
+
+  <!-- Policies -->
+  <div class="section-card">
+    <div class="section-card-title">
+      Policies
+      <span class="muted">({{ usedPolicies().length }} in use{{ unusedCount() ? ', ' + unusedCount() + ' unused' : '' }})</span>
+      @if (unusedCount()) {
+        <mat-slide-toggle [checked]="showUnused()" (change)="showUnused.set($event.checked)">Show unused</mat-slide-toggle>
+      }
+    </div>
+    @if (!policies().length) {
+      <p class="muted">{{ d.errors['policies'] ? 'Not available.' : 'No ILM policies.' }}</p>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Policy</th><th>Phases (min_age: actions)</th><th class="num">Indices</th><th class="num">With a problem</th><th>Modified</th></tr></thead>
+          <tbody>
+            @for (p of policies(); track p.name) {
+              <tr [class.failing]="p.missing">
+                <td>
+                  {{ p.name }}
+                  @if (p.missing) { <span class="chip bad" matTooltip="Indices use this policy, but it does not exist">missing</span> }
+                </td>
+                <td class="phases">
+                  @for (ph of p.phases; track ph.name) {
+                    <span class="phase-step" [matTooltip]="actionsJson(ph)"><b>{{ ph.name }}</b> {{ ph.min_age ?? '-' }}: {{ actions(ph) }}</span>
+                  }
+                </td>
+                <td class="num">
+                  @if (p.indices) { <button class="index-link" (click)="showPolicy(p.name)" title="Show its indices">{{ p.indices | number }}</button> } @else { 0 }
+                </td>
+                <td class="num" [class.bad]="p.problems > 0">{{ p.problems | number }}</td>
+                <td>{{ p.modified ? (p.modified | date:'yyyy-MM-dd HH:mm') : '-' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+}
+
+@if (detail(); as name) {
+  <app-index-detail [uuid]="uuid()" [index]="name" (closed)="detail.set(null)" />
+}

@@ -13,6 +13,7 @@ from elastic_transport import ApiResponseMeta, AsyncTransport
 from elastic_transport.client_utils import url_to_node_config
 from elasticsearch.exceptions import HTTP_EXCEPTIONS, ApiError
 
+import ilm_summary
 from elastic_cluster import RECENT_SNAPSHOTS_FILTER, RUNNING_SNAPSHOTS_FILTER, build_ssl_context
 
 logger = logging.getLogger(__name__)
@@ -244,11 +245,15 @@ class HttpCluster:
             "filter_path": "persistent,transient,defaults.cluster.routing.allocation.disk,defaults.cluster.max_shards_per_node"},
             timeout)
 
-    async def get_ilm_errors(self, timeout: Optional[float] = None) -> Dict[str, Any]:
-        return await self.get("/*,.*/_ilm/explain", {
-            "only_errors": True,
-            "filter_path": "indices.*.index,indices.*.policy,indices.*.phase,indices.*.step,indices.*.failed_step,"
-                           "indices.*.step_info.type,indices.*.step_info.reason"}, timeout)
+    async def get_ilm_explain(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/*,.*/_ilm/explain", {"only_managed": True, "filter_path": ilm_summary.EXPLAIN_FILTER},
+                              timeout)
+
+    async def get_ilm_policies(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_ilm/policy", {"filter_path": ilm_summary.POLICY_FILTER}, timeout)
+
+    async def get_ilm_status(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_ilm/status", None, timeout)
 
     async def get_voting_exclusions(self, timeout: Optional[float] = None) -> List[Dict[str, Any]]:
         body = await self.get("/_cluster/state/metadata", {

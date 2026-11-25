@@ -17,6 +17,7 @@ export const routes: Routes = [
   { path: 'clusters/:uuid/pending-tasks', canActivate: [authGuard], loadComponent: () => import('./components/cluster-pending-tasks/cluster-pending-tasks').then(m => m.ClusterPendingTasksComponent) },
   { path: 'clusters/:uuid/hot-threads', canActivate: [authGuard], loadComponent: () => import('./components/cluster-hot-threads/cluster-hot-threads').then(m => m.ClusterHotThreadsComponent) },
   { path: 'clusters/:uuid/indices', canActivate: [authGuard], loadComponent: () => import('./components/cluster-indices/cluster-indices').then(m => m.ClusterIndicesComponent) },
+  { path: 'clusters/:uuid/ilm', canActivate: [authGuard], loadComponent: () => import('./components/cluster-ilm/cluster-ilm').then(m => m.ClusterIlmComponent) },
   { path: 'clusters/:uuid/shards', canActivate: [authGuard], loadComponent: () => import('./components/cluster-shards/cluster-shards').then(m => m.ClusterShardsComponent) },
   { path: 'clusters/:uuid/snapshots', canActivate: [authGuard], loadComponent: () => import('./components/cluster-snapshots/cluster-snapshots').then(m => m.ClusterSnapshotsComponent) },
   { path: 'clusters/:uuid/ingest', canActivate: [authGuard], loadComponent: () => import('./components/cluster-ingest/cluster-ingest').then(m => m.ClusterIngestComponent) },

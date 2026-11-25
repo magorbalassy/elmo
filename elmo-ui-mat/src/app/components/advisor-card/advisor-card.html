@@ -101,7 +101,7 @@
             }
             <div class="body-actions">
               @if (c.link) {
-                <a mat-button [routerLink]="['/clusters', uuid(), c.link]"><mat-icon>open_in_new</mat-icon> Open the {{ c.link }} page</a>
+                <a mat-button [routerLink]="['/clusters', uuid(), c.link]"><mat-icon>open_in_new</mat-icon> Open the {{ c.link === 'ilm' ? 'ILM' : c.link }} page</a>
               }
               @if (aiChat.available() && c.status !== 'pass') {
                 <button mat-button (click)="askAi(c)"><mat-icon>smart_toy</mat-icon> Ask AI</button>

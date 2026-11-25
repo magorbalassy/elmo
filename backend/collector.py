@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import advisor
+import ilm_summary
 import index_summary
 import ingest_stats
 import node_summary
@@ -652,7 +653,7 @@ class ClusterCollector:
         report, settings, ilm, certificates, license_, voting = await asyncio.gather(
             self.cluster.get_health_report(verbose=False, timeout=FETCH_TIMEOUT),
             self.cluster.get_advisor_settings(timeout=FETCH_TIMEOUT),
-            self.cluster.get_ilm_errors(timeout=FETCH_TIMEOUT),
+            self._fetch_ilm(),
             self.cluster.get_certificates(timeout=FETCH_TIMEOUT),
             self.cluster.get_license(timeout=FETCH_TIMEOUT),
             self.cluster.get_voting_exclusions(timeout=FETCH_TIMEOUT) if due else asyncio.sleep(0, None),
@@ -666,6 +667,15 @@ class ClusterCollector:
         if len(errors) == len(parts):
             raise RuntimeError("; ".join(f"{k}: {v}" for k, v in errors.items()))
         return {**{k: None if isinstance(v, Exception) else v for k, v in parts.items()}, "errors": errors}
+
+    async def _fetch_ilm(self) -> Dict[str, Any]:
+        """ILM explain of the managed indices (fails the part), policies and operation mode (left out on error)."""
+        explain, policies, status = await asyncio.gather(
+            self.cluster.get_ilm_explain(timeout=FETCH_TIMEOUT), self.cluster.get_ilm_policies(timeout=FETCH_TIMEOUT),
+            self.cluster.get_ilm_status(timeout=FETCH_TIMEOUT), return_exceptions=True)
+        if isinstance(explain, BaseException):
+            raise explain
+        return ilm_summary.summarize(explain, policies, status, int(time.time() * 1000))
 
     async def _fetch_tasks(self) -> Dict[str, Any]:
         return summarize_tasks(await self.cluster.get_tasks(timeout=FETCH_TIMEOUT))

@@ -482,6 +482,11 @@ export class BackendService {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/snapshots`, { params: { refresh } });
   }
 
+  // ILM-managed indices (problems first), policies, operation mode (from the advisor sample)
+  getIlm(uuid: string, refresh = false): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/ilm`, { params: { refresh } });
+  }
+
   // Cluster settings set through the API, node settings set explicitly (collected)
   getSettings(uuid: string, refresh = false): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/settings`, { params: { refresh } });

@@ -1224,7 +1224,7 @@ async def get_index_detail(cluster_uuid: str, index: str, current_user: User = D
 @api_router.get("/clusters/{cluster_uuid}/advisor", response_model=StandardResponse)
 async def get_advisor(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
     """Health advisor: Elmo's checks over the collected node stats, health, shards, snapshots and advisor samples
-    (health report, cluster settings, ILM errors, certificates, license, voting exclusions) and the health report
+    (health report, cluster settings, ILM explain, certificates, license, voting exclusions) and the health report
     indicators. `refresh` fetches the advisor sample again; the other samples are read as cached. Polling fields
     are the advisor's."""
     collector = get_collector(cluster_uuid)
@@ -1287,6 +1287,21 @@ async def get_snapshots(cluster_uuid: str, refresh: bool = False, current_user: 
     """SLM status and policies, repositories, running snapshots and the newest snapshots (collected, default every
     30 minutes); a part that could not be read is left out with its error in `errors`."""
     return await collected(cluster_uuid, "snapshots", refresh)
+
+
+@api_router.get("/clusters/{cluster_uuid}/ilm", response_model=StandardResponse)
+async def get_ilm(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
+    """ILM-managed indices (problems first), policies and the operation mode, from the advisor sample (default
+    every 5 minutes); polling fields are the advisor's."""
+    collector = get_collector(cluster_uuid)
+    if not collector:
+        return StandardResponse(success=False, error="Cluster not found")
+    sample = await collector.read("advisor", force=refresh)
+    if sample.error:
+        return StandardResponse(success=False, error=sample.error)
+    if not sample.data.get("ilm"):
+        return StandardResponse(success=False, error=f"ILM explain not available: {sample.data['errors'].get('ilm', '-')}")
+    return sample_response(collector, "advisor", Sample(data=sample.data["ilm"], collected_at=sample.collected_at))
 
 
 @api_router.get("/clusters/{cluster_uuid}/tasks", response_model=StandardResponse)
