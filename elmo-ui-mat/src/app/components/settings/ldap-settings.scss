@@ -1,0 +1,62 @@
+:host { display: block; max-width: 1200px; }
+
+.intro { max-width: 900px; color: var(--mat-sys-on-surface-variant); font-size: 0.875rem; }
+
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.2rem 0.7rem; border-radius: 1rem; font-size: 0.85rem;
+  mat-icon { font-size: 18px; width: 18px; height: 18px; }
+  &.ok { background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); }
+  &.off { background: var(--mat-sys-surface-container-high); color: var(--mat-sys-on-surface-variant); }
+}
+
+.banner {
+  display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.875rem;
+  mat-icon { font-size: 18px; width: 18px; height: 18px; flex: none; }
+  &.error { color: var(--mat-sys-error); }
+  &.warn { color: #b26a00; }
+}
+
+.sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+
+section {
+  display: flex; flex-direction: column; gap: 0.75rem;
+  h3 { margin: 0.5rem 0 0; font-size: 1rem; font-weight: 500; }
+  mat-form-field { width: 100%; }
+}
+
+.row {
+  display: flex; align-items: center; gap: 1rem;
+  &.groups { align-items: flex-start; mat-form-field { flex: 1; } }
+}
+
+.timeout { width: 8rem !important; }
+
+.mono { font-family: monospace; font-size: 0.85rem; }
+
+.actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin: 1.5rem 0;
+  padding-top: 1rem; border-top: 1px solid var(--mat-sys-outline-variant);
+}
+
+.success, .error {
+  display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.875rem;
+  mat-icon { font-size: 18px; width: 18px; height: 18px; flex: none; }
+}
+.success { color: green; }
+.error { color: var(--mat-sys-error); white-space: pre-wrap; word-break: break-word; }
+
+.test-user {
+  max-width: 900px;
+  .row mat-form-field { width: 16rem; }
+}
+
+.muted { color: var(--mat-sys-on-surface-variant); font-size: 0.85rem; margin: 0; }
+
+.user-table {
+  border-collapse: collapse; font-size: 0.875rem;
+  th, td { padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--mat-sys-outline-variant); }
+  th { font-weight: 500; color: var(--mat-sys-on-surface-variant); white-space: nowrap; }
+  td { word-break: break-all; }
+}

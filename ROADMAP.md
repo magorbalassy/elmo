@@ -77,6 +77,7 @@ One client class per major version: 9 = `ElasticCluster` (official 9.x client), 
 - [x] Storage: SQLite for users, clusters, sessions (replaces JSON files); keep the storage layer swappable
 - [x] Encrypt cluster credentials (key from `ELMO_SECRET_KEY`); bcrypt for local passwords
 - [x] LDAP login (simple bind over LDAPS, group search); LDAP groups → `viewer` / `admin`
+- [x] Settings > LDAP: all LDAP settings in the UI (environment variables win), Test connection / Test user, applied without restart
 - [x] Add/edit cluster form: basic auth, API key, CA, mTLS, verify on/off, test connection
 - [x] UI: route guard, HTTP interceptor (401 → login), relative `/api` + dev proxy (no hard-coded IPs)
 - [x] CORS restricted; config via env vars

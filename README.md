@@ -24,7 +24,7 @@ How it works:
 
 - A FastAPI backend polls each cluster in the background, each data type at its own interval. All users share the same samples, so opening a page does not add load on the cluster.
 - The Angular Material UI reads from the backend. It has a light and a dark theme.
-- Login uses LDAP groups mapped to `viewer` and `admin` roles, with a local admin account as fallback. Cluster credentials are stored encrypted.
+- Login uses LDAP groups mapped to `viewer` and `admin` roles, with a local admin account as fallback. LDAP is set up in Settings > LDAP (with test buttons) or with environment variables. Cluster credentials are stored encrypted.
 - Runs as a Docker image (standalone or on Kubernetes with the Helm chart) or from the release zip.
 - Supports Elasticsearch 9 and 8 (tested on 8.19), several versions side by side.
 - Discovers the clusters run by Elastic Cloud on Kubernetes (ECK) through Kubernetes connections added in the UI; an admin adds them with one click.
@@ -107,7 +107,7 @@ started by hand on main it pushes `edge`. It also updates the Docker Hub page fr
 The chart is in `deploy/helm/elmo`. The "Publish Helm Chart" workflow (`.github/workflows/helm-publish.yml`) runs on a version tag and pushes it to GHCR with the same version (`v0.2.16` → chart `0.2.16`, image tag `0.2.16`).
 
 ```bash
-helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.19 -n elmo --create-namespace
+helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.20 -n elmo --create-namespace
 kubectl -n elmo port-forward svc/elmo 8000:8000
 ```
 
@@ -115,7 +115,7 @@ Values (see `values.yaml`):
 - `secretKey.value` / `secretKey.existingSecret`: the `ELMO_SECRET_KEY`. Neither set: a random key is created once in the `<fullname>-secret-key` Secret (`elmo-secret-key` for the release `elmo`); it is kept on upgrades and on uninstall. Back it up.
 - `persistence`: the volume on `/data` with both databases, 5 GiB by default (`storageClass`, `existingClaim`).
 - `discovery.enabled`: read-only ECK discovery in this Kubernetes cluster (the same access as `deploy/k8s-discovery-rbac.yaml`, for the chart's service account), off by default; `discovery.readSecrets` also reads the ECK CA and `elastic` user Secrets.
-- `ldap.*`: the `ELMO_LDAP_*` variables; the bind password from `ldap.bindPassword` or `ldap.existingSecret`, the CA from `ldap.caCert.secretName` / `configMapName`.
+- `ldap.*`: the `ELMO_LDAP_*` variables; the bind password from `ldap.bindPassword` or `ldap.existingSecret`, the CA from `ldap.caCert.secretName` / `configMapName`. Optional: leave `ldap.url` empty to set LDAP up in Settings > LDAP instead (values set here are read-only there).
 - `ingress.*`: optional Ingress, off by default.
 - Always one replica (SQLite and the pollers); the old pod stops before the new one starts. Runs as uid 10001 (non-root).
 
@@ -133,7 +133,7 @@ The class can connect to Elasticsearch with user/password or API key, optionally
 ### LDAP Authenticator class
 
 This class authenticates users against an LDAP server (simple bind over LDAPS) and obtains the user groups with a group search.
-The groups are mapped to the `admin` and `viewer` roles (configurable, see Configuration).  
+The groups are mapped to the `admin` and `viewer` roles (configurable in Settings > LDAP or with environment variables, see Configuration).  
 Login order: local users first (e.g. the local admin as break-glass account), LDAP for usernames that are not local users. LDAP users who are in none of the configured groups cannot log in.
 
 Roles:
@@ -182,7 +182,9 @@ Users, clusters and sessions are stored in a SQLite database. Old `users.json` /
 | `ELMO_CORS_ORIGINS` | Comma separated origins allowed for cross-origin calls. Default none - not needed, the UI is served by the backend or through the dev server proxy. |
 | `ELMO_BACKEND_URL` | UI dev server only: backend URL for the `/api` proxy, default `http://localhost:8000`. |
 
-LDAP (enabled when `ELMO_LDAP_URL` is set):
+LDAP is set up in Settings > LDAP, or with these variables (on when `ELMO_LDAP_URL` is set). A variable that is set wins
+over the page for its field, which the page then shows read-only; empty variables count as not set. When `ELMO_LDAP_URL` is
+set, Elmo does not start with unusable LDAP settings (e.g. no user base).
 
 | Environment variable | Description |
 |---|---|
@@ -195,7 +197,7 @@ LDAP (enabled when `ELMO_LDAP_URL` is set):
 | `ELMO_LDAP_GROUP_NAME_ATTR` | Group name attribute, default `cn`. |
 | `ELMO_LDAP_ADMIN_GROUPS` | Semicolon (`;`) separated group names or DNs giving the `admin` role, e.g. `elmo-admins;cn=ops,ou=groups,dc=example,dc=com`. Matched case-insensitive. |
 | `ELMO_LDAP_VIEWER_GROUPS` | Semicolon (`;`) separated group names or DNs giving the `viewer` role. |
-| `ELMO_LDAP_CA_CERT` | CA bundle to verify the LDAP server certificate, default: system CAs. |
+| `ELMO_LDAP_CA_CERT` | CA bundle file to verify the LDAP server certificate, default: system CAs. (The page takes the CA as pasted PEM instead.) |
 | `ELMO_LDAP_VERIFY` | `false` disables certificate verification (insecure). |
 | `ELMO_LDAP_TIMEOUT` | Seconds, default `10`. |
 
@@ -247,8 +249,27 @@ The home page when opening the app and authenticated, contains cards with the ad
 
 ### Settings page
 
-Admins only (sidebar "Settings"), one tab each, in the URL (`/settings/ai`, `/settings/kubernetes`, `/settings/history`;
-the old `/ai` and `/kubernetes` links lead there).
+Admins only (sidebar "Settings"), one tab each, in the URL (`/settings/ai`, `/settings/kubernetes`, `/settings/history`,
+`/settings/ldap`; the old `/ai` and `/kubernetes` links lead there).
+
+### LDAP (Settings > LDAP)
+
+Admins only. All the LDAP settings in one form: an "Enable LDAP login" switch, server (URL, bind DN and password, CA
+certificate as pasted PEM, verify, timeout), users (base, filter), groups (base, filter, name attribute) and the admin / viewer
+groups (one per line, names or DNs). Empty fields use the defaults shown in them. Saving applies at once: new logins use the
+new settings, logged-in LDAP users keep their session. The local `admin` account always keeps working, so a wrong setting
+can't lock admins out.
+- Fields set by `ELMO_LDAP_*` environment variables are read-only, with the variable's name (the bind password shows only
+  that it is set); with `ELMO_LDAP_URL` set, LDAP is always on.
+- The bind password is stored encrypted and never sent back to the page: an empty field keeps it, and removing the bind DN
+  (anonymous search) removes it too.
+- "Test connection": binds with the form values (not saved) and reads the user and group base.
+- "Test user": logs a user in with the form values and shows their DN, the groups found and the roles they give, or why the
+  login failed (user not found, wrong password, LDAP error).
+- The status line shows whether LDAP login is on, why the saved settings are not usable, and warnings (no groups, certificate
+  verification off).
+
+API (admin): `GET` / `PUT /api/ldap/settings`, `POST /api/ldap/test`, `POST /api/ldap/test-user`.
 
 ### History (Settings > History)
 

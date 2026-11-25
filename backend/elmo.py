@@ -25,10 +25,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRouter # Add import
 
-from config import CORS_ORIGINS, LDAP
+from config import CORS_ORIGINS
 from elastic_cluster import ElasticCluster
 from es_http import ElasticCluster8, HttpCluster
 from ldap import LDAPAuthenticator
+import ldap_settings
+from ldap_settings import LdapSettingsStore
 import k8s_discovery
 from k8s_discovery import (API_KEY_NAME, ENV_ID, IN_CLUSTER_ID, K8sDiscovery, api_key_id, create_api_key,
                            invalidate_api_key, is_elmo_api_key)
@@ -36,7 +38,8 @@ from k8s_store import K8sStore
 import llm_client
 from llm_store import LlmStore
 from models import (ChatRequest, ClusterConfig, ClusterRequest, K8sClusterRequest, K8sConnectionConfig,
-                    K8sConnectionRequest, KubeconfigRequest, LlmEndpointConfig, LlmEndpointRequest)
+                    K8sConnectionRequest, KubeconfigRequest, LdapSettingsRequest, LdapTestUserRequest,
+                    LlmEndpointConfig, LlmEndpointRequest)
 from models import StandardResponse, LoginRequest, LoginResponse, User, ChangePasswordRequest
 from database import init_db
 from local_auth import LocalAuth
@@ -76,9 +79,7 @@ poll_store = PollStore()
 history_settings_store = HistorySettingsStore()
 history_store = HistoryStore(history_settings_store.get)
 collectors: Dict[str, ClusterCollector] = {}
-ldap_auth = LDAPAuthenticator(LDAP) if LDAP else None
-if ldap_auth:
-    logger.info(f"LDAP authentication enabled: {LDAP.url}")
+ldap_store = LdapSettingsStore()
 k8s_store = K8sStore()
 llm_store = LlmStore()
 
@@ -123,7 +124,7 @@ async def require_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-def ldap_login(username: str, password: str) -> Tuple[Optional[User], Optional[str]]:
+def ldap_login(ldap_auth: LDAPAuthenticator, username: str, password: str) -> Tuple[Optional[User], Optional[str]]:
     """Authenticate against LDAP (blocking, run in a thread). Returns (user, error)."""
     ldap_user = ldap_auth.authenticate(username, password)
     if not ldap_user:
@@ -436,8 +437,9 @@ async def login(credentials: LoginRequest):
     """Authenticate user and return session token.
     Local users first (break-glass admin); LDAP only for usernames that are not local users."""
     user = local_auth.authenticate(credentials.username, credentials.password)
+    ldap_auth = ldap_store.authenticator()
     if not user and ldap_auth and not local_auth.get_user(credentials.username):
-        user, error = await asyncio.to_thread(ldap_login, credentials.username, credentials.password)
+        user, error = await asyncio.to_thread(ldap_login, ldap_auth, credentials.username, credentials.password)
         if error:
             return LoginResponse(success=False, error=error)
     if not user:
@@ -1425,6 +1427,53 @@ def polling_data(cluster_uuid: str) -> Dict[str, Any]:
         "max_interval": MAX_INTERVAL,
         "status": collector.status() if collector else {},
     }
+
+
+@api_router.get("/ldap/settings", response_model=StandardResponse)
+async def get_ldap_settings(current_user: User = Depends(require_admin)):
+    """LDAP settings for Settings > LDAP (admin): never the bind password; the fields set by environment variables."""
+    return StandardResponse(success=True, data=await asyncio.to_thread(ldap_store.public))
+
+
+@api_router.put("/ldap/settings", response_model=StandardResponse)
+async def set_ldap_settings(req: LdapSettingsRequest, current_user: User = Depends(require_admin)):
+    """Save the LDAP settings (admin); new logins use them at once. Local users always keep working."""
+    try:
+        await asyncio.to_thread(ldap_store.save, req)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    logger.info(f"User {current_user.username} changed the LDAP settings (enabled: {req.enabled})")
+    return StandardResponse(success=True, message="LDAP settings saved", data=await asyncio.to_thread(ldap_store.public))
+
+
+@api_router.post("/ldap/test", response_model=StandardResponse)
+async def test_ldap_connection(req: LdapSettingsRequest, current_user: User = Depends(require_admin)):
+    """Connection test with the page values, not saved (admin): bind and read the user / group base."""
+    try:
+        settings = await asyncio.to_thread(ldap_store.for_test, req)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    ok, message = await asyncio.to_thread(ldap_settings.test_connection, settings)
+    return StandardResponse(success=True, message=message) if ok else StandardResponse(success=False, error=message)
+
+
+@api_router.post("/ldap/test-user", response_model=StandardResponse)
+async def test_ldap_user(req: LdapTestUserRequest, current_user: User = Depends(require_admin)):
+    """Log a user in with the page values, not saved (admin): the groups found and the roles they give."""
+    try:
+        settings = await asyncio.to_thread(ldap_store.for_test, req)
+    except ValueError as e:
+        return StandardResponse(success=False, error=str(e))
+    auth = LDAPAuthenticator(settings)
+    user, reason = await asyncio.to_thread(auth.lookup, req.username, req.password)
+    if not user:
+        return StandardResponse(success=False, error=reason)
+    roles = auth.roles(user)
+    return StandardResponse(
+        success=True,
+        message=f"Roles: {', '.join(roles)}" if roles else "In no admin or viewer group: this user can't log in",
+        data={"dn": user.dn, "name": user.name, "email": user.email, "groups": user.groups, "group_dns": user.group_dns,
+              "roles": roles})
 
 
 @api_router.get("/history/settings", response_model=StandardResponse)

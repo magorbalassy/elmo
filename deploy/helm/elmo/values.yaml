@@ -28,7 +28,8 @@ discovery:
   # also read the ECK CA and elastic user Secrets (cluster-wide `get` on secrets)
   readSecrets: true
 
-# LDAP login (local users always work); see the README for the filters and group names
+# LDAP login (local users always work); see the README for the filters and group names.
+# Optional: with url empty, LDAP can be set up in Settings > LDAP instead (values set here are read-only there).
 ldap:
   url: ""                 # ldaps://ldap.example.com:636
   bindDn: ""

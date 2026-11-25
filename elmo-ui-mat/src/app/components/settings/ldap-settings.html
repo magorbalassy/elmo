@@ -1,0 +1,265 @@
+<p class="intro">
+  LDAP users log in with their LDAP password; their groups give the admin or viewer role. Local users (like
+  <code>admin</code>) always keep working. Environment variables (<code>ELMO_LDAP_*</code>) win over this page: the
+  fields they set are read-only here. Saved settings are used at once by new logins.
+</p>
+
+<!-- Each form field: the input and its hint in separate single-node @if blocks, so mat-form-field projects them -->
+@if (loading()) {
+  <mat-spinner diameter="32"></mat-spinner>
+} @else if (loadError()) {
+  <p class="error"><mat-icon>warning</mat-icon> {{ loadError() }}</p>
+} @else if (form(); as f) {
+  @let i = info()!;
+  <div class="status">
+    @if (i.active) {
+      <span class="chip ok"><mat-icon>check_circle</mat-icon> LDAP login on</span>
+    } @else {
+      <span class="chip off"><mat-icon>block</mat-icon> LDAP login off</span>
+    }
+    @if (i.error) {
+      <span class="banner error"><mat-icon>error</mat-icon> Not usable: {{ i.error }}</span>
+    }
+    @for (w of i.warnings; track w) {
+      <span class="banner warn"><mat-icon>warning</mat-icon> {{ w }}</span>
+    }
+  </div>
+
+  <div class="sections">
+    <section>
+      <h3>Server</h3>
+      @if (locked('enabled')) {
+        <mat-slide-toggle [checked]="true" disabled matTooltip="On because ELMO_LDAP_URL is set">Enable LDAP login</mat-slide-toggle>
+      } @else {
+        <mat-slide-toggle [(ngModel)]="f.enabled" (ngModelChange)="touch()">Enable LDAP login</mat-slide-toggle>
+      }
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>URL</mat-label>
+        @if (locked('url')) {
+          <input matInput [value]="envValue('url')" disabled />
+        } @else {
+          <input matInput [(ngModel)]="f.url" (ngModelChange)="touch()" placeholder="ldaps://ldap.example.com:636" />
+        }
+        @if (locked('url')) {
+          <mat-hint>Set by {{ envName('url') }}</mat-hint>
+        } @else {
+          <mat-hint>Must be ldaps://{{ i.dev ? ' (ldap:// allowed in development)' : '' }}</mat-hint>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Bind DN</mat-label>
+        @if (locked('bind_dn')) {
+          <input matInput [value]="envValue('bind_dn')" disabled />
+        } @else {
+          <input matInput [(ngModel)]="f.bind_dn" (ngModelChange)="touch()" placeholder="cn=elmo,ou=services,dc=example,dc=com" />
+        }
+        @if (locked('bind_dn')) {
+          <mat-hint>Set by {{ envName('bind_dn') }}</mat-hint>
+        } @else {
+          <mat-hint>Service account that searches users and groups. Empty: anonymous search.</mat-hint>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Bind password</mat-label>
+        @if (locked('bind_password')) {
+          <input matInput value="********" disabled />
+        } @else {
+          <input matInput type="password" autocomplete="new-password" [(ngModel)]="f.bind_password" (ngModelChange)="touch()"
+                 [placeholder]="i.settings.has_bind_password ? 'Stored - leave empty to keep' : ''"
+                 [disabled]="!f.bind_dn.trim() && !locked('bind_dn')" />
+        }
+        @if (locked('bind_password')) {
+          <mat-hint>Set by {{ envName('bind_password') }}</mat-hint>
+        } @else {
+          <mat-hint>{{ i.settings.has_bind_password ? 'Leave empty to keep the stored password. ' : '' }}Stored encrypted, never shown.</mat-hint>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>CA certificate (PEM)</mat-label>
+        @if (locked('ca_cert')) {
+          <input matInput [value]="envValue('ca_cert')" disabled />
+        } @else {
+          <textarea matInput rows="4" class="mono" [(ngModel)]="f.ca_cert" (ngModelChange)="touch()"
+                    placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+        }
+        @if (locked('ca_cert')) {
+          <mat-hint>Set by {{ envName('ca_cert') }}</mat-hint>
+        } @else {
+          <mat-hint>Verifies the LDAP server certificate. Empty: the system CAs.</mat-hint>
+        }
+      </mat-form-field>
+
+      <div class="row">
+        @if (locked('verify')) {
+          <mat-slide-toggle [checked]="envBool('verify')" disabled [matTooltip]="'Set by ' + envName('verify')">Verify the certificate</mat-slide-toggle>
+        } @else {
+          <mat-slide-toggle [(ngModel)]="f.verify" (ngModelChange)="touch()">Verify the certificate</mat-slide-toggle>
+        }
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="timeout">
+          <mat-label>Timeout (s)</mat-label>
+          @if (locked('timeout')) {
+            <input matInput [value]="envValue('timeout')" disabled [matTooltip]="'Set by ' + envName('timeout')" />
+          } @else {
+            <input matInput type="number" min="1" max="120" [(ngModel)]="f.timeout" (ngModelChange)="touch()" />
+          }
+        </mat-form-field>
+      </div>
+      @if (!f.verify && !locked('verify')) {
+        <div class="banner warn"><mat-icon>warning</mat-icon> Insecure: any certificate is accepted.</div>
+      }
+    </section>
+
+    <section>
+      <h3>Users</h3>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>User base</mat-label>
+        @if (locked('user_base')) {
+          <input matInput [value]="envValue('user_base')" disabled />
+        } @else {
+          <input matInput [(ngModel)]="f.user_base" (ngModelChange)="touch()" placeholder="ou=people,dc=example,dc=com" />
+        }
+        @if (locked('user_base')) {
+          <mat-hint>Set by {{ envName('user_base') }}</mat-hint>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>User filter</mat-label>
+        @if (locked('user_filter')) {
+          <input matInput [value]="envValue('user_filter')" disabled />
+        } @else {
+          <input matInput class="mono" [(ngModel)]="f.user_filter" (ngModelChange)="touch()" [placeholder]="placeholder('user_filter')" />
+        }
+        @if (locked('user_filter')) {
+          <mat-hint>Set by {{ envName('user_filter') }}</mat-hint>
+        } @else {
+          <mat-hint>{{ '{' }}username{{ '}' }} is the login name, e.g. (sAMAccountName={{ '{' }}username{{ '}' }}) for Active Directory. Empty: {{ placeholder('user_filter') }}</mat-hint>
+        }
+      </mat-form-field>
+
+      <h3>Groups</h3>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Group base</mat-label>
+        @if (locked('group_base')) {
+          <input matInput [value]="envValue('group_base')" disabled />
+        } @else {
+          <input matInput [(ngModel)]="f.group_base" (ngModelChange)="touch()" placeholder="ou=groups,dc=example,dc=com" />
+        }
+        @if (locked('group_base')) {
+          <mat-hint>Set by {{ envName('group_base') }}</mat-hint>
+        } @else {
+          <mat-hint>Empty: the user base</mat-hint>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Group filter</mat-label>
+        @if (locked('group_filter')) {
+          <input matInput [value]="envValue('group_filter')" disabled />
+        } @else {
+          <input matInput class="mono" [(ngModel)]="f.group_filter" (ngModelChange)="touch()" [placeholder]="placeholder('group_filter')" />
+        }
+        @if (locked('group_filter')) {
+          <mat-hint>Set by {{ envName('group_filter') }}</mat-hint>
+        } @else {
+          <mat-hint>{{ '{' }}user_dn{{ '}' }} and {{ '{' }}username{{ '}' }} can be used. Empty: groupOfNames, groupOfUniqueNames and posixGroup</mat-hint>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Group name attribute</mat-label>
+        @if (locked('group_name_attr')) {
+          <input matInput [value]="envValue('group_name_attr')" disabled />
+        } @else {
+          <input matInput [(ngModel)]="f.group_name_attr" (ngModelChange)="touch()" [placeholder]="placeholder('group_name_attr')" />
+        }
+        @if (locked('group_name_attr')) {
+          <mat-hint>Set by {{ envName('group_name_attr') }}</mat-hint>
+        }
+      </mat-form-field>
+
+      <h3>Roles</h3>
+      <div class="row groups">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Admin groups</mat-label>
+          @if (locked('admin_groups')) {
+            <textarea matInput rows="3" [value]="envValue('admin_groups')" disabled></textarea>
+          } @else {
+            <textarea matInput rows="3" [(ngModel)]="f.admin_groups" (ngModelChange)="touch()" placeholder="elmo-admins"></textarea>
+          }
+          @if (locked('admin_groups')) {
+            <mat-hint>Set by {{ envName('admin_groups') }}</mat-hint>
+          } @else {
+            <mat-hint>One per line, name or DN. Can add, edit and delete clusters.</mat-hint>
+          }
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Viewer groups</mat-label>
+          @if (locked('viewer_groups')) {
+            <textarea matInput rows="3" [value]="envValue('viewer_groups')" disabled></textarea>
+          } @else {
+            <textarea matInput rows="3" [(ngModel)]="f.viewer_groups" (ngModelChange)="touch()" placeholder="elmo-viewers"></textarea>
+          }
+          @if (locked('viewer_groups')) {
+            <mat-hint>Set by {{ envName('viewer_groups') }}</mat-hint>
+          } @else {
+            <mat-hint>One per line, name or DN. Can see everything.</mat-hint>
+          }
+        </mat-form-field>
+      </div>
+    </section>
+  </div>
+
+  <div class="actions">
+    <button mat-flat-button (click)="save()" [disabled]="!changed() || saving() || testing()">
+      @if (saving()) { <mat-spinner diameter="18"></mat-spinner> } @else { <ng-container><mat-icon>save</mat-icon> Save</ng-container> }
+    </button>
+    @if (changed()) { <button mat-button (click)="revert()" [disabled]="saving()">Undo</button> }
+    <button mat-stroked-button (click)="test()" [disabled]="testing() || saving()" matTooltip="Bind and read the user / group base with the values above (not saved)">
+      @if (testing()) { <mat-spinner diameter="18"></mat-spinner> } @else { <ng-container><mat-icon>network_check</mat-icon> Test connection</ng-container> }
+    </button>
+    @if (message()) { <span class="success"><mat-icon>check_circle</mat-icon> {{ message() }}</span> }
+    @if (error()) { <span class="error"><mat-icon>error</mat-icon> {{ error() }}</span> }
+  </div>
+
+  <section class="test-user">
+    <h3>Test user</h3>
+    <p class="muted">Logs a user in with the values above (not saved) and shows the groups found and the role they give.</p>
+    <div class="row">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Username</mat-label>
+        <input matInput [(ngModel)]="testUsername" autocomplete="off" />
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Password</mat-label>
+        <input matInput type="password" [(ngModel)]="testPassword" autocomplete="new-password" (keyup.enter)="testUser()" />
+      </mat-form-field>
+      <button mat-stroked-button (click)="testUser()" [disabled]="userTesting() || !testUsername.trim() || !testPassword">
+        @if (userTesting()) { <mat-spinner diameter="18"></mat-spinner> } @else { <ng-container><mat-icon>person_search</mat-icon> Test user</ng-container> }
+      </button>
+    </div>
+    @if (userError()) { <div class="error"><mat-icon>error</mat-icon> {{ userError() }}</div> }
+    @if (userResult(); as u) {
+      <div [class]="u.roles.length ? 'success' : 'banner warn'">
+        <mat-icon>{{ u.roles.length ? 'check_circle' : 'warning' }}</mat-icon> {{ userMessage() }}
+      </div>
+      <table class="user-table">
+        <tr><th>DN</th><td>{{ u.dn }}</td></tr>
+        @if (u.name) { <tr><th>Name</th><td>{{ u.name }}</td></tr> }
+        @if (u.email) { <tr><th>Email</th><td>{{ u.email }}</td></tr> }
+        <tr>
+          <th>Groups ({{ u.group_dns.length }})</th>
+          <td>
+            @for (g of u.group_dns; track $index) {
+              <div>{{ g }}</div>
+            } @empty { <span class="muted">none found</span> }
+          </td>
+        </tr>
+      </table>
+    }
+  </section>
+}

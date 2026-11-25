@@ -200,6 +200,38 @@ export interface HistorySettingsInfo {
   limits: Record<'full_hours' | 'minute_hours' | 'five_hours', [number, number]>;
 }
 
+// LDAP settings (backend/ldap_settings.py); empty text = default; the bind password is never returned
+export interface LdapSettings {
+  enabled: boolean;
+  url: string;
+  bind_dn: string;
+  user_base: string;
+  user_filter: string;
+  group_base: string;
+  group_filter: string;
+  group_name_attr: string;
+  admin_groups: string[];
+  viewer_groups: string[];
+  ca_cert: string;
+  verify: boolean;
+  timeout: number;
+}
+export interface LdapSettingsRequest extends LdapSettings {
+  bind_password?: string;   // empty: keep the stored one
+}
+// GET /api/ldap/settings
+export interface LdapSettingsInfo {
+  settings: LdapSettings & { has_bind_password: boolean };
+  env: Partial<Record<keyof LdapSettings | 'bind_password', string | string[] | number | boolean>>;  // set by environment variables
+  env_names: Record<string, string>;   // field -> variable name
+  env_enabled: boolean;                // ELMO_LDAP_URL set: LDAP is on
+  defaults: Record<'user_filter' | 'group_filter' | 'group_name_attr' | 'timeout', string | number>;
+  active: boolean;
+  error: string | null;
+  warnings: string[];
+  dev: boolean;
+}
+
 // Query params of the history part (a number: only `since`)
 function historyParams(q: number | HistoryQuery): Record<string, number> {
   return typeof q === 'number' ? { since: q } : { since: q.since, start: q.start, end: q.end, resolution: q.resolution };
@@ -470,6 +502,23 @@ export class BackendService {
   // History settings of all clusters, their disk use, the defaults for new clusters (admin)
   getHistorySettings(): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/history/settings`);
+  }
+
+  // LDAP settings (admin)
+  getLdapSettings(): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/ldap/settings`);
+  }
+
+  setLdapSettings(request: LdapSettingsRequest): Observable<StandardResponse> {
+    return this.http.put<StandardResponse>(`${this.baseUrl}/ldap/settings`, request);
+  }
+
+  testLdapConnection(request: LdapSettingsRequest): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/ldap/test`, request);
+  }
+
+  testLdapUser(request: LdapSettingsRequest, username: string, password: string): Observable<StandardResponse> {
+    return this.http.post<StandardResponse>(`${this.baseUrl}/ldap/test-user`, { ...request, username, password });
   }
 
   // Change the history settings of a cluster, or of the defaults ('*') (admin)

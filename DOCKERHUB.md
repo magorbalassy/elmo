@@ -90,7 +90,9 @@ Mount a volume on `/data` so they survive container restarts and upgrades. The d
 
 ### LDAP login
 
-LDAP is turned on when `ELMO_LDAP_URL` is set. The local `admin` account keeps working as a fallback.
+Admins set up LDAP in Settings > LDAP, with "Test connection" and "Test user" buttons, or with these variables
+(LDAP is on when `ELMO_LDAP_URL` is set). A variable that is set wins over the page and its field is read-only there.
+The local `admin` account keeps working as a fallback.
 
 | Variable | Description |
 |---|---|
@@ -103,7 +105,7 @@ LDAP is turned on when `ELMO_LDAP_URL` is set. The local `admin` account keeps w
 | `ELMO_LDAP_GROUP_NAME_ATTR` | Group name attribute, default `cn`. |
 | `ELMO_LDAP_ADMIN_GROUPS` | Groups (names or DNs, separated by `;`) that get the `admin` role: they can add, edit and delete clusters. |
 | `ELMO_LDAP_VIEWER_GROUPS` | Groups (names or DNs, separated by `;`) that get the `viewer` role: they can see everything. |
-| `ELMO_LDAP_CA_CERT` | CA bundle to verify the LDAP server certificate, default: system CAs. |
+| `ELMO_LDAP_CA_CERT` | CA bundle file to verify the LDAP server certificate, default: system CAs. (The page takes pasted PEM.) |
 | `ELMO_LDAP_VERIFY` | `false` turns off certificate verification (insecure). |
 | `ELMO_LDAP_TIMEOUT` | Seconds, default `10`. |
 
@@ -134,6 +136,6 @@ when the pod's service account has these rights.
 ## Tags
 
 - `latest`: the newest release
-- `0.2.19`: a fixed release
+- `0.2.20`: a fixed release
 - `0.2`: the newest `0.2.x` release
 - `edge`: the newest build of the main branch, not released yet

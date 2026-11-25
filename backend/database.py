@@ -1,4 +1,4 @@
-# SQLite storage for users, clusters and sessions.
+# SQLite storage for users, clusters, sessions and settings.
 # A new connection is opened per operation (cheap for SQLite, safe across threads).
 # Keep SQL inside the store classes so the storage can be swapped later (e.g. Postgres for multiple replicas).
 
@@ -132,6 +132,13 @@ MIGRATIONS = [
         five_hours   INTEGER NOT NULL
     );
     INSERT INTO history_settings (cluster_uuid, compress, full_hours, minute_hours, five_hours) VALUES ('*', 1, 24, 24, 120);
+    """,
+    # 11: LDAP settings from Settings > LDAP, one row per field (JSON values; bind_password encrypted)
+    """
+    CREATE TABLE ldap_settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT
+    );
     """,
 ]
 

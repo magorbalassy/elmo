@@ -98,6 +98,30 @@ class LlmEndpointRequest(BaseModel):
     verify_certs: bool = True
     id: Optional[str] = None  # test only: existing endpoint whose stored key is used
 
+# --- LDAP settings (Settings > LDAP) ---
+class LdapSettingsRequest(BaseModel):
+    """Save / test the LDAP settings. An empty bind_password keeps the stored one; fields set by environment
+    variables are ignored (the environment wins)."""
+    enabled: bool = False
+    url: str = Field("", max_length=2000)
+    bind_dn: str = Field("", max_length=2000)
+    bind_password: Optional[str] = Field(None, max_length=2000)
+    user_base: str = Field("", max_length=2000)
+    user_filter: str = Field("", max_length=2000)
+    group_base: str = Field("", max_length=2000)
+    group_filter: str = Field("", max_length=2000)
+    group_name_attr: str = Field("", max_length=200)
+    admin_groups: List[str] = Field([], max_length=200)
+    viewer_groups: List[str] = Field([], max_length=200)
+    ca_cert: str = Field("", max_length=PEM_MAX_LENGTH)
+    verify: bool = True
+    timeout: int = Field(10, ge=1, le=120)
+
+class LdapTestUserRequest(LdapSettingsRequest):
+    """Log a user in with the given (not yet saved) settings and show the groups and roles found."""
+    username: str = Field(max_length=500)
+    password: str = Field(max_length=2000)
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(max_length=500000)
