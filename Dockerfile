@@ -32,5 +32,5 @@ VOLUME /data
 # Expose port (internal container port)
 EXPOSE 8000
 
-# Run FastAPI
-CMD ["uvicorn", "elmo:app", "--host", "0.0.0.0", "--port", "8000"]
+# Run FastAPI (HTTPS with ELMO_SSL_CERTFILE / ELMO_SSL_KEYFILE, see serve.py)
+CMD ["python", "serve.py"]

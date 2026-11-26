@@ -181,6 +181,40 @@ Users, clusters and sessions are stored in a SQLite database. Old `users.json` /
 | `ELMO_HISTORY_DB_PATH` | SQLite file of the chart history, default `elmo-history.db` next to `ELMO_DB_PATH` (Docker: `/data/elmo-history.db`). |
 | `ELMO_CORS_ORIGINS` | Comma separated origins allowed for cross-origin calls. Default none - not needed, the UI is served by the backend or through the dev server proxy. |
 | `ELMO_BACKEND_URL` | UI dev server only: backend URL for the `/api` proxy, default `http://localhost:8000`. |
+| `ELMO_HOST` / `ELMO_PORT` | Listen address, default `0.0.0.0` / `8000` (release package and Docker image). |
+| `ELMO_SSL_CERTFILE` / `ELMO_SSL_KEYFILE` | Certificate (with the chain) and private key in PEM: Elmo serves HTTPS. Both or neither, else it doesn't start. |
+| `ELMO_SSL_KEYFILE_PASSWORD` | Password of the private key, if it has one. |
+
+#### HTTPS
+
+The release package (`start.sh`) and the Docker image start Elmo with `backend/serve.py`, which serves HTTPS when
+`ELMO_SSL_CERTFILE` and `ELMO_SSL_KEYFILE` are set (on the same port, set `ELMO_PORT` to change it):
+
+```bash
+docker run -d --name elmo -p 8443:8443 --env-file elmo.env -e ELMO_PORT=8443 \
+  -e ELMO_SSL_CERTFILE=/tls/fullchain.pem -e ELMO_SSL_KEYFILE=/tls/privkey.pem \
+  -v /etc/elmo/tls:/tls:ro -v elmo-data:/data magorbalassy/elmo:latest
+```
+
+The files must be readable by the container user (uid 10001 with the Helm chart). In Kubernetes, use the Ingress (`ingress.tls`)
+instead. Or put a reverse proxy with the certificate in front, e.g. nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name elmo.example.com;
+    ssl_certificate     /etc/ssl/elmo/fullchain.pem;
+    ssl_certificate_key /etc/ssl/elmo/privkey.pem;
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 300s;   # long Ask AI answers
+    }
+}
+```
+
+and start Elmo with `ELMO_HOST=127.0.0.1`, so port 8000 is not reachable from outside.
 
 LDAP is set up in Settings > LDAP, or with these variables (on when `ELMO_LDAP_URL` is set). A variable that is set wins
 over the page for its field, which the page then shows read-only; empty variables count as not set. When `ELMO_LDAP_URL` is

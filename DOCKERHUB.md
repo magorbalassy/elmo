@@ -87,6 +87,21 @@ Mount a volume on `/data` so they survive container restarts and upgrades. The d
 | `ELMO_HISTORY_DB_PATH` | SQLite file of the chart history, default: `elmo-history.db` next to `ELMO_DB_PATH`. |
 | `ELMO_CORS_ORIGINS` | Comma separated origins allowed for cross-origin calls. Not needed normally: the UI is served by the same container. |
 | `ELMO_DEV` | `1` allows starting without `ELMO_SECRET_KEY` (insecure key, for a quick test only). |
+| `ELMO_PORT` | Port the container listens on, default `8000`. |
+| `ELMO_SSL_CERTFILE` / `ELMO_SSL_KEYFILE` | Certificate (with the chain) and private key in PEM: serve HTTPS. Both or neither. |
+| `ELMO_SSL_KEYFILE_PASSWORD` | Password of the private key, if it has one. |
+
+### HTTPS
+
+Mount the certificate and key and point the variables to them (the port stays 8000 unless `ELMO_PORT` is set):
+
+```bash
+docker run -d --name elmo -p 8443:8443 --env-file elmo.env -e ELMO_PORT=8443 \
+  -e ELMO_SSL_CERTFILE=/tls/fullchain.pem -e ELMO_SSL_KEYFILE=/tls/privkey.pem \
+  -v /etc/elmo/tls:/tls:ro -v elmo-data:/data {{IMAGE}}:latest
+```
+
+Or put a reverse proxy (nginx, Caddy, ...) with the certificate in front of port 8000. In Kubernetes, use the chart's Ingress.
 
 ### LDAP login
 

@@ -4,8 +4,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-HOST="${ELMO_HOST:-0.0.0.0}"
-PORT="${ELMO_PORT:-8000}"
 PYTHON="${PYTHON:-python3}"
 
 if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
@@ -24,5 +22,6 @@ if [ ! -f venv/.installed ] || [ requirements.txt -nt venv/.installed ]; then
   touch venv/.installed
 fi
 
-echo "Elmo $(cat VERSION) on http://$HOST:$PORT"
-exec venv/bin/uvicorn elmo:app --host "$HOST" --port "$PORT"
+echo "Elmo $(cat VERSION)"
+# serve.py reads ELMO_HOST / ELMO_PORT and, for HTTPS, ELMO_SSL_CERTFILE / ELMO_SSL_KEYFILE
+exec venv/bin/python serve.py
