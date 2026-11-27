@@ -11,6 +11,7 @@ from typing import Optional, Union, Tuple, Dict, Any, List
 from elasticsearch import AsyncElasticsearch
 
 import ilm_summary
+from gather import gather_parts
 
 logger = logging.getLogger(__name__)
 
@@ -237,11 +238,10 @@ class ElasticCluster:
     async def get_index_detail(self, index: str, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Settings (flat), aliases and ILM explain of one index; a part that fails is returned as its error."""
         client = self._quick(timeout)
-        settings, aliases, ilm = await asyncio.gather(
+        settings, aliases, ilm = await gather_parts(
             client.indices.get_settings(index=index, flat_settings=True),
             client.indices.get_alias(index=index),
-            client.ilm.explain_lifecycle(index=index),
-            return_exceptions=True)
+            client.ilm.explain_lifecycle(index=index))
         part = lambda r: {"error": str(r) or type(r).__name__} if isinstance(r, Exception) else _body(r)  # noqa: E731
         return {"settings": part(settings), "aliases": part(aliases), "ilm": part(ilm)}
 

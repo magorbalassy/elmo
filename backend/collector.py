@@ -24,6 +24,7 @@ import perf_stats
 import pressure_summary
 import settings_summary
 import snapshot_summary
+from gather import gather_parts
 from poll_store import auto_interval
 from elastic_cluster import ElasticCluster
 
@@ -514,8 +515,8 @@ class ClusterCollector:
             report = (self._samples.get("advisor") or Sample()).data or {}
             indicators = (report.get("health_report") or {}).get("indicators") or {}
             names = [n for n, i in indicators.items() if i.get("status") != "green"]
-            results = await asyncio.gather(*(self.cluster.get_health_report(
-                feature=n, verbose=True, timeout=FETCH_TIMEOUT) for n in names), return_exceptions=True)
+            results = await gather_parts(*(self.cluster.get_health_report(
+                feature=n, verbose=True, timeout=FETCH_TIMEOUT) for n in names))
             return {"indicators": advisor.summarize_health_details(dict(zip(names, results)))}
         return await self._on_demand(("health_details",), fetch)
 
@@ -639,10 +640,9 @@ class ClusterCollector:
     async def _fetch_snapshots(self) -> Dict[str, Any]:
         c, t = self.cluster, FETCH_TIMEOUT
         names = ("slm_status", "policies", "repositories", "running", "recent")
-        results = await asyncio.gather(
+        results = await gather_parts(
             c.get_slm_status(timeout=t), c.get_slm_policies(timeout=t), c.get_repositories(timeout=t),
-            c.get_running_snapshots(timeout=t), c.get_recent_snapshots(snapshot_summary.RECENT_SNAPSHOTS, timeout=t),
-            return_exceptions=True)
+            c.get_running_snapshots(timeout=t), c.get_recent_snapshots(snapshot_summary.RECENT_SNAPSHOTS, timeout=t))
         return snapshot_summary.summarize(dict(zip(names, results)))
 
     async def _fetch_advisor(self) -> Dict[str, Any]:
@@ -650,14 +650,13 @@ class ClusterCollector:
         license and (at most every VOTING_INTERVAL) voting exclusions. A part that fails is left out, its error in
         `errors`; all failing fails the sample."""
         due = not self._voting or time.monotonic() - self._voting[0] >= VOTING_INTERVAL
-        report, settings, ilm, certificates, license_, voting = await asyncio.gather(
+        report, settings, ilm, certificates, license_, voting = await gather_parts(
             self.cluster.get_health_report(verbose=False, timeout=FETCH_TIMEOUT),
             self.cluster.get_advisor_settings(timeout=FETCH_TIMEOUT),
             self._fetch_ilm(),
             self.cluster.get_certificates(timeout=FETCH_TIMEOUT),
             self.cluster.get_license(timeout=FETCH_TIMEOUT),
-            self.cluster.get_voting_exclusions(timeout=FETCH_TIMEOUT) if due else asyncio.sleep(0, None),
-            return_exceptions=True)
+            self.cluster.get_voting_exclusions(timeout=FETCH_TIMEOUT) if due else asyncio.sleep(0, None))
         if due:
             self._voting = (time.monotonic(), voting)
         voting = self._voting[1] if self._voting else None
@@ -670,10 +669,10 @@ class ClusterCollector:
 
     async def _fetch_ilm(self) -> Dict[str, Any]:
         """ILM explain of the managed indices (fails the part), policies and operation mode (left out on error)."""
-        explain, policies, status = await asyncio.gather(
+        explain, policies, status = await gather_parts(
             self.cluster.get_ilm_explain(timeout=FETCH_TIMEOUT), self.cluster.get_ilm_policies(timeout=FETCH_TIMEOUT),
-            self.cluster.get_ilm_status(timeout=FETCH_TIMEOUT), return_exceptions=True)
-        if isinstance(explain, BaseException):
+            self.cluster.get_ilm_status(timeout=FETCH_TIMEOUT))
+        if isinstance(explain, Exception):
             raise explain
         return ilm_summary.summarize(explain, policies, status, int(time.time() * 1000))
 
@@ -681,9 +680,8 @@ class ClusterCollector:
         return summarize_tasks(await self.cluster.get_tasks(timeout=FETCH_TIMEOUT))
 
     async def _fetch_settings(self) -> Dict[str, Any]:
-        cluster, nodes = await asyncio.gather(
-            self.cluster.get_cluster_settings(timeout=FETCH_TIMEOUT), self.cluster.get_nodes_settings(timeout=FETCH_TIMEOUT),
-            return_exceptions=True)
+        cluster, nodes = await gather_parts(
+            self.cluster.get_cluster_settings(timeout=FETCH_TIMEOUT), self.cluster.get_nodes_settings(timeout=FETCH_TIMEOUT))
         return settings_summary.summarize_settings({"cluster": cluster, "nodes": nodes})
 
     async def _fetch_pending_tasks(self) -> Dict[str, Any]:

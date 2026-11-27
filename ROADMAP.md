@@ -18,16 +18,16 @@ live node tiles, performance metrics, ingest stats, indexing pressure, tasks, sh
 | Auth | LDAP + local break-glass admin. Roles: `viewer`, `admin`. |
 | Deployment | Standalone Docker and Kubernetes (Helm chart). |
 | Data collection | Own collector in the backend: polls ES in the background per cluster and data type (each can be turned off), one shared sample, transforms/aggregates. The UI reads the backend's cache. No external exporter required. |
-| History | Not decided yet (see Open questions). |
+| History | Elmo stores it itself: SQLite in its own file, full detail plus 1-minute and 5-minute rollups, kept per cluster (Settings > History). |
 
 ## Current state
 
-- Backend (FastAPI, async ES 9 client, SQLite): local + LDAP login with `viewer` / `admin` roles, encrypted cluster credentials,
-  add/edit/delete/test clusters (basic auth, API key, CA, mTLS), instant clusters list + per-cluster status,
-  collector (UI-driven, shared samples, rates from counter deltas, polling interval per cluster and data type in the DB),
-  endpoints for node summary, indexing pressure, health, shards, tasks, settings, polling. pytest + GitHub Actions CI.
-- Material UI: login, change password, clusters page (add/edit form with polling intervals), cluster page (health bar with totals, node tiles per tier,
-  nodes table with AG Grid, filters, auto refresh), indexing pressure page, tasks page (auto refresh).
+- Backend (FastAPI, Elasticsearch 9 and 8, SQLite): local + LDAP login with `viewer` / `admin` roles (LDAP set up in the UI
+  or with environment variables), encrypted cluster credentials, add/edit/delete/test clusters (basic auth, API key, CA, mTLS),
+  background collector per cluster and data type, chart history on disk, ECK discovery, Ask AI (LLM endpoints), optional HTTPS.
+  pytest + GitHub Actions CI; releases as zip, Docker image and Helm chart.
+- Material UI: clusters, health (advisor), nodes, performance, indexing pressure, ingest, indices, ILM, shards, snapshots, tasks,
+  pending tasks and hot threads pages, node drawer, Settings (AI, Kubernetes, History, LDAP), Ask AI chat.
 
 ## Architecture: the collector
 
@@ -61,7 +61,7 @@ What the backend prepares, so the UI only renders:
 - [x] per-cluster aggregates; [x] per-tier aggregates (indexing pressure)
 - [x] flags: swap enabled, compressed oops off; [ ] disk near watermark, heap > 85%, rejections > 0
 - [x] in-memory history (2 hours) of the performance metrics
-- [ ] `_health_report`, breakers
+- [x] `_health_report` (health advisor), breakers (performance page)
 
 SSE (server push) was dropped: with shared samples in the backend, UI polling costs Elasticsearch nothing extra.
 
@@ -88,7 +88,7 @@ One client class per major version: 9 = `ElasticCluster` (official 9.x client), 
 
 ### Phase 1 — Observe (read-only)
 - [x] Collector with configurable intervals (per cluster and data type)
-- [ ] Node tiles (default, tiered by data tier, colored per tier) with filter by role/tier and name search
+- [x] Node tiles (default, tiered by data tier, colored per tier) with filter by role/tier and name search
 - [x] Nodes table view (AG Grid) for sorting by heap, disk, CPU, rates
 - [ ] Nodes table: choose / reorder columns (remembered)
 - [x] Indexing pressure view: saturation, coordinating/primary/replica split and bottleneck, rejection rate, heap context, tier table, history charts (nodes / tiers)
@@ -107,7 +107,7 @@ One client class per major version: 9 = `ElasticCluster` (official 9.x client), 
 - [x] Discover `Elasticsearch` resources via the Kubernetes API (all namespaces)
 - [x] Kubernetes connections managed in the UI (token + CA or kubeconfig, several); in-cluster automatic; env kubeconfig as extra
 - [x] Add discovered clusters (admin clicks Add): URL + CA from ECK; read-only API key created with the ECK `elastic` secret, or entered credentials
-- [ ] Helm chart with ServiceAccount + RBAC; feature off in plain Docker
+- [x] Helm chart with ServiceAccount + RBAC (`discovery.enabled`); outside Kubernetes only the connections added in the UI (or the env kubeconfig)
 
 ### Phase 3 — Act (admin only)
 - [ ] Audit log
@@ -115,13 +115,9 @@ One client class per major version: 9 = `ElasticCluster` (official 9.x client), 
 - [ ] ECK actions (scale node sets, upgrade)
 
 ### Phase 4 — History & alerts
-- [ ] History storage (see Open questions)
+- [x] History storage: SQLite with rollups, kept per cluster (Settings > History)
 - [ ] Notifications
 
 ## Open questions
 
-- History storage, one of:
-  1. Elmo exposes `/metrics` for Prometheus and reads history back via PromQL
-  2. Read existing Stack Monitoring data from a monitoring cluster (ECE usually has one)
-  3. Elmo stores downsampled rollups itself (SQLite)
 - Exporter (`prometheus-community/elasticsearch_exporter`): not needed for now, keep as an option.

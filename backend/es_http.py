@@ -2,7 +2,6 @@
 # HttpCluster has the same methods as ElasticCluster (elastic_cluster.py, official 9.x client); a subclass per
 # Elasticsearch version (ElasticCluster8, ...) overrides only the calls that differ on that version.
 
-import asyncio
 import base64
 import dataclasses
 import logging
@@ -15,6 +14,7 @@ from elasticsearch.exceptions import HTTP_EXCEPTIONS, ApiError
 
 import ilm_summary
 from elastic_cluster import RECENT_SNAPSHOTS_FILTER, RUNNING_SNAPSHOTS_FILTER, build_ssl_context
+from gather import gather_parts
 
 logger = logging.getLogger(__name__)
 
@@ -200,11 +200,10 @@ class HttpCluster:
     async def get_index_detail(self, index: str, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Settings (flat), aliases and ILM explain of one index; a part that fails is returned as its error."""
         name = _path(index)
-        settings, aliases, ilm = await asyncio.gather(
+        settings, aliases, ilm = await gather_parts(
             self.get(f"/{name}/_settings", {"flat_settings": True}, timeout),
             self.get(f"/{name}/_alias", None, timeout),
-            self.get(f"/{name}/_ilm/explain", None, timeout),
-            return_exceptions=True)
+            self.get(f"/{name}/_ilm/explain", None, timeout))
         part = lambda r: {"error": str(r) or type(r).__name__} if isinstance(r, Exception) else r  # noqa: E731
         return {"settings": part(settings), "aliases": part(aliases), "ilm": part(ilm)}
 
