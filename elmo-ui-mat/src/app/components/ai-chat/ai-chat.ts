@@ -259,8 +259,15 @@ export class AiChatComponent {
     const last = this.turns().at(-1);
     // re-render only when the answer grew (thinking is shown as plain text)
     const html = last && last.text === text ? last.html : renderMarkdown(text);
+    // follow the answer only while the user is at the end (scrolled up to read: stay there)
+    const follow = this.atBottom();
     this.patchLast({ text, html, thinking: thinking || undefined, error, tokenLimit });
-    this.scrollDown();
+    if (follow) this.scrollDown();
+  }
+
+  private atBottom(): boolean {
+    const el = this.scroller()?.nativeElement;
+    return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   }
 
   private patchLast(patch: Partial<Turn>): void {
