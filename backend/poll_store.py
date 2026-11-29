@@ -21,6 +21,7 @@ DEFAULT_INTERVALS: Dict[str, Optional[int]] = {
     "advisor": 300,
     "ingest": 30,
     "snapshots": 1800,
+    "jobs": 60,
 }
 MIN_INTERVAL = 5
 MAX_INTERVAL = 3600

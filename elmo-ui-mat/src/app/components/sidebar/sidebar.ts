@@ -52,6 +52,7 @@ export class SidebarComponent {
     { label: 'ILM', icon: 'autorenew', route: 'ilm' },
     { label: 'Shards', icon: 'grid_view', route: 'shards' },
     { label: 'Snapshots', icon: 'backup', route: 'snapshots' },
+    { label: 'Jobs', icon: 'work_history', route: 'jobs' },
     { label: 'Tasks', icon: 'pending_actions', route: 'tasks' },
     { label: 'Hot threads', icon: 'local_fire_department', route: 'hot-threads' },
     { label: 'Pending tasks', icon: 'hourglass_top', route: 'pending-tasks' }

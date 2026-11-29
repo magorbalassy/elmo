@@ -18,6 +18,7 @@ import advisor
 import ilm_summary
 import index_summary
 import ingest_stats
+import jobs_summary
 import node_summary
 import pending_summary
 import perf_stats
@@ -366,6 +367,7 @@ class ClusterCollector:
             "advisor": self._fetch_advisor,
             "ingest": self._fetch_ingest,
             "snapshots": self._fetch_snapshots,
+            "jobs": self._fetch_jobs,
         }
 
     def interval(self, data_type: str) -> int:
@@ -649,6 +651,14 @@ class ClusterCollector:
             c.get_slm_status(timeout=t), c.get_slm_policies(timeout=t), c.get_repositories(timeout=t),
             c.get_running_snapshots(timeout=t), c.get_recent_snapshots(snapshot_summary.RECENT_SNAPSHOTS, timeout=t))
         return snapshot_summary.summarize(dict(zip(names, results)))
+
+    async def _fetch_jobs(self) -> Dict[str, Any]:
+        c, t = self.cluster, FETCH_TIMEOUT
+        names = ("transforms", "ml_jobs", "ml_datafeeds", "ccr_stats", "ccr_info")
+        results = await gather_parts(
+            c.get_transform_stats(timeout=t), c.get_ml_job_stats(timeout=t), c.get_ml_datafeed_stats(timeout=t),
+            c.get_ccr_stats(timeout=t), c.get_ccr_info(timeout=t))
+        return jobs_summary.summarize(dict(zip(names, results)))
 
     async def _fetch_advisor(self) -> Dict[str, Any]:
         """Health report (light), cluster settings with the defaults the checks need, ILM errors, TLS certificates,

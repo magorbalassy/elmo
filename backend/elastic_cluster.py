@@ -11,6 +11,7 @@ from typing import Optional, Union, Tuple, Dict, Any, List
 from elasticsearch import AsyncElasticsearch
 
 import ilm_summary
+import jobs_summary
 from gather import gather_parts
 
 logger = logging.getLogger(__name__)
@@ -334,6 +335,27 @@ class ElasticCluster:
         return _body(await self._quick(timeout).snapshot.get(
             repository="*", snapshot="*", sort="start_time", order="desc", size=size, index_names=False,
             filter_path=RECENT_SNAPSHOTS_FILTER))
+
+    async def get_transform_stats(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Stats of all transforms (state, reason, node, checkpointing, health)."""
+        return _body(await self._quick(timeout).transform.get_transform_stats(
+            transform_id="_all", size=jobs_summary.MAX_JOBS, filter_path=jobs_summary.TRANSFORM_FILTER))
+
+    async def get_ml_job_stats(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Stats of all anomaly detection jobs."""
+        return _body(await self._quick(timeout).ml.get_job_stats(filter_path=jobs_summary.ML_JOB_FILTER))
+
+    async def get_ml_datafeed_stats(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Stats of all datafeeds."""
+        return _body(await self._quick(timeout).ml.get_datafeed_stats(filter_path=jobs_summary.DATAFEED_FILTER))
+
+    async def get_ccr_stats(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """CCR follower shard stats."""
+        return _body(await self._quick(timeout).ccr.stats(filter_path=jobs_summary.CCR_FILTER))
+
+    async def get_ccr_info(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """All follower indices with their status (active / paused)."""
+        return _body(await self._quick(timeout).ccr.follow_info(index="_all"))
 
     async def get_nodes_jvm(self) -> Dict[str, Any]:
         """Get nodes JVM info (flags, compressed pointers, etc)."""

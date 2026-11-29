@@ -1,0 +1,148 @@
+<div class="page-header">
+  <h2>Jobs</h2>
+  <app-refresh-control
+    [polled]="polling.polled()"
+    [interval]="polling.interval()"
+    [lastUpdated]="lastUpdated()"
+    [stale]="!!error() && !!data()"
+    [loading]="fetching()"
+    (refreshNow)="refreshNow()" />
+</div>
+
+@if (!data()) {
+  @if (error()) {
+    <div class="error-container">
+      <mat-icon class="error-icon">warning</mat-icon>
+      <p>{{ error() }}</p>
+      <button mat-flat-button (click)="refreshNow()"><mat-icon>refresh</mat-icon> Retry</button>
+    </div>
+  } @else {
+    <div class="loading"><mat-spinner></mat-spinner></div>
+  }
+} @else {
+  @let d = data()!;
+  @if (error()) {
+    <div class="banner error-banner">
+      <mat-icon>sync_problem</mat-icon>
+      Update failed: {{ error() }} - showing data from {{ lastUpdated() | date:'HH:mm:ss' }}
+    </div>
+  }
+  @for (e of partErrors(); track e.label) {
+    <div class="banner warn-banner"><mat-icon>lock</mat-icon> {{ e.label }} not available: {{ e.error }}</div>
+  }
+
+  @if (empty()) {
+    <div class="section-card">
+      <p class="muted">No transforms, ML anomaly detection jobs or CCR follower indices.</p>
+    </div>
+  }
+
+  <!-- Transforms -->
+  @if (d.transforms?.length) {
+    <div class="section-card">
+      <div class="section-card-title">
+        Transforms <span class="muted">({{ d.transforms!.length }})</span>
+        @if (d.failed.transforms) { <span class="chip bad">{{ d.failed.transforms }} failed</span> }
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Transform</th><th>State</th><th>Health</th><th>Node</th><th class="num">Checkpoint</th><th>Checkpoint time</th><th class="num">Operations behind</th></tr>
+          </thead>
+          <tbody>
+            @for (t of d.transforms!; track t.id) {
+              <tr [class.failing]="t.failed">
+                <td>
+                  @if (t.failed) { <mat-icon class="row-icon bad">error</mat-icon> }
+                  {{ t.id }}
+                </td>
+                <td><span class="chip" [ngClass]="stateClass(t.state, t.failed)">{{ t.state }}</span></td>
+                <td [class.bad]="t.health === 'red'">{{ t.health ?? '-' }}</td>
+                <td>{{ t.node ?? '-' }}</td>
+                <td class="num">{{ num(t.checkpoint) }}</td>
+                <td [matTooltip]="t.checkpoint_at ? (t.checkpoint_at | date:'yyyy-MM-dd HH:mm:ss') ?? '' : ''">{{ ago(t.checkpoint_at) }}</td>
+                <td class="num">{{ num(t.operations_behind) }}</td>
+              </tr>
+              @if (t.reason) {
+                <tr class="detail-row"><td colspan="7"><span class="mono">{{ t.reason }}</span></td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+
+  <!-- ML -->
+  @if (d.ml?.length) {
+    <div class="section-card">
+      <div class="section-card-title">
+        ML anomaly detection jobs <span class="muted">({{ d.ml!.length }})</span>
+        @if (d.failed.ml) { <span class="chip bad">{{ d.failed.ml }} failed</span> }
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Job</th><th>State</th><th>Node</th><th>Latest record</th><th>Memory</th><th>Datafeed</th><th>Datafeed state</th></tr>
+          </thead>
+          <tbody>
+            @for (j of d.ml!; track j.id) {
+              <tr [class.failing]="j.failed">
+                <td>
+                  @if (j.failed) { <mat-icon class="row-icon bad">error</mat-icon> }
+                  {{ j.id }}
+                </td>
+                <td><span class="chip" [ngClass]="stateClass(j.state, j.failed)">{{ j.state }}</span></td>
+                <td>{{ j.node ?? '-' }}</td>
+                <td [matTooltip]="j.latest_record_at ? (j.latest_record_at | date:'yyyy-MM-dd HH:mm:ss') ?? '' : ''">{{ ago(j.latest_record_at) }}</td>
+                <td [class.bad]="j.memory_status === 'hard_limit'">{{ j.memory_status ?? '-' }}</td>
+                <td>{{ j.datafeed ?? '-' }}</td>
+                <td [matTooltip]="j.datafeed_reason ?? ''">
+                  @if (j.datafeed_state) { <span class="chip" [ngClass]="stateClass(j.datafeed_state, false)">{{ j.datafeed_state }}</span> } @else { - }
+                </td>
+              </tr>
+              @if (j.failed && j.reason) {
+                <tr class="detail-row"><td colspan="7"><span class="mono">{{ j.reason }}</span></td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+
+  <!-- CCR -->
+  @if (d.ccr?.length) {
+    <div class="section-card">
+      <div class="section-card-title">
+        CCR follower indices <span class="muted">({{ d.ccr!.length }})</span>
+        @if (d.failed.ccr) { <span class="chip bad">{{ d.failed.ccr }} failed</span> }
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Follower index</th><th>State</th><th>Remote cluster</th><th>Leader index</th><th class="num">Operations behind</th><th class="num">Read errors</th></tr>
+          </thead>
+          <tbody>
+            @for (f of d.ccr!; track f.id) {
+              <tr [class.failing]="f.failed">
+                <td>
+                  @if (f.failed) { <mat-icon class="row-icon bad">error</mat-icon> }
+                  {{ f.id }}
+                </td>
+                <td><span class="chip" [ngClass]="stateClass(f.state, f.failed)">{{ f.failed ? 'failed' : f.state }}</span></td>
+                <td>{{ f.remote_cluster ?? '-' }}</td>
+                <td>{{ f.leader_index ?? '-' }}</td>
+                <td class="num">{{ num(f.operations_behind) }}</td>
+                <td class="num" [class.bad]="f.read_errors > 0">{{ f.read_errors }}</td>
+              </tr>
+              @if (f.reason) {
+                <tr class="detail-row"><td colspan="6"><span class="mono">{{ f.reason }}</span></td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+}

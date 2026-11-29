@@ -15,6 +15,7 @@ What you can see today (read-only):
 - **ILM:** indices in the ERROR step or stuck in one step, with the reason, and the policies with their phases.
 - **Indices, shards and tasks:** indices and data streams with ILM, unassigned shards with the allocation explanation, recoveries, and running tasks.
 - **Snapshots:** SLM policies with their last success / failure, repositories, running and recent snapshots.
+- **Jobs:** transforms, ML anomaly detection jobs with their datafeeds and CCR follower indices, failed ones first.
 - **Certificates & license:** expiry of the TLS certificates and the license, with advisor warnings.
 - **Ask AI:** send the open page (cluster health, performance, a node), hot threads, advisor findings or shard explanations to an LLM (OpenAI-compatible or Anthropic) and chat about them.
 - **Pending tasks:** cluster state changes waiting for the master, per priority and kind, the longest waiting.
@@ -159,7 +160,7 @@ The clusters list comes from the stored config (instant), the status of each clu
 The pages do not query Elasticsearch directly: the collector (`backend/collector.py`) polls the clusters in the background and keeps the last sample per cluster and data type; the pages only read these samples.
 - Background polling per cluster and data type, whether anyone looks or not. It can be turned off for a whole cluster (the "Polling" toggle on the cluster page) or per data type (the polling panel next to it, the tune icon); admins change it, viewers see it. A data type that is off is fetched only with the refresh button; its pages show the cached data with a "Polling off" note.
 - Several viewers of the same cluster share one sample, so the load on Elasticsearch does not grow with the number of users. Requests arriving together share one fetch.
-- Polling interval per cluster and data type (stored in the database, missing = default): node stats 10s, indexing pressure 10s, performance 10s, health 30s, tasks 30s, pending tasks 30s, ingest pipelines 30s, cluster settings 5m, health advisor 5m; shards, indices and index rates on auto: by shard count (cluster health), 30s under 2,000 shards, 60s up to 10,000, 120s above ("Auto" in the polling panel; a value set by hand wins). Intervals 5s to 1h. Each data type is fetched again when its interval has passed since the previous fetch started.
+- Polling interval per cluster and data type (stored in the database, missing = default): node stats 10s, indexing pressure 10s, performance 10s, health 30s, tasks 30s, pending tasks 30s, ingest pipelines 30s, jobs 60s, cluster settings 5m, health advisor 5m, snapshots 30m; shards, indices and index rates on auto: by shard count (cluster health), 30s under 2,000 shards, 60s up to 10,000, 120s above ("Auto" in the polling panel; a value set by hand wins). Intervals 5s to 1h. Each data type is fetched again when its interval has passed since the previous fetch started.
 - The pages read the backend just after the next sample is expected (`next_in` returned with the data), every 30s while the data type is off, and not at all while the browser tab is hidden.
 - The polling panel shows per data type when it was fetched last, how long it took and the last error.
 - The refresh button asks for a new sample (unless the current one is younger than 5s).
@@ -357,6 +358,7 @@ Max tokens on OpenAI-compatible endpoints is sent as `max_tokens`; when the mode
 - Indexing pressure page, "Why are writes rejected?": fetched on click: tiers, the indexing nodes (use of the limit per stage, bottleneck, rejections per stage, heap, write thread pool), and the history of the selected range as 10 averages
 - Tasks page, "What is the cluster busy with?": counts per action / node and the 50 longest running tasks with the page's filters
 - Snapshots page, "Are the backups healthy?": SLM policies (last success / failure, failure details, retention), repositories, running snapshots, the newest 20 snapshots and every unsuccessful one of the newest 100
+- Jobs page, "Are the transforms, ML jobs and CCR followers healthy?": transforms (state, reason, checkpoint, operations behind), ML jobs (state, reason, latest record, memory, datafeed) and CCR followers (state, leader, operations behind, errors); disabled while there are none
 - ILM page, "Why are indices stuck in ILM?": ILM mode, counts per phase, the indices with a problem (100 at most; without problems the first 100 indices) with step, time in step, error and reason, and the policies in use with their phases and actions
 - Pending tasks page: the counts per priority / kind and the 50 longest waiting
 - Node drawer: the same as the performance page for one node over the drawer's time range, with the cluster totals and all nodes for comparison
@@ -366,7 +368,7 @@ Max tokens on OpenAI-compatible endpoints is sent as `max_tokens`; when the mode
 
 Buttons next to single items: each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, the shard explanation, the pipeline panel and the index panel.
 
-"Add data" in the chat panel sends another page's data of the same cluster with the next question (loaded when picked, shown as a chip until sent, removable): Health, Performance (last 30 minutes), Indexing pressure (last 30 minutes), Pending tasks, Settings, Tasks (without persistent ones), Snapshots, ILM. Each can be added once per question; a question that fails gets its added data back with it.
+"Add data" in the chat panel sends another page's data of the same cluster with the next question (loaded when picked, shown as a chip until sent, removable): Health, Performance (last 30 minutes), Indexing pressure (last 30 minutes), Pending tasks, Settings, Tasks (without persistent ones), Snapshots, Jobs, ILM. Each can be added once per question; a question that fails gets its added data back with it.
 
 At most 200 nodes are listed (the rest is counted). A button opens a chat panel on the right with a preset question (editable) and the data sent with it (collapsed, "Data sent"); follow-up questions keep the conversation. The answer streams in, rendered as Markdown. Reasoning models' thinking (`reasoning_content` / `reasoning` from OpenAI-compatible servers such as llama.cpp, Jan, Ollama, vLLM) streams into a collapsed "Thinking..." section above the answer; it is not sent back with follow-up questions. A question that fails without an answer goes back into the question box, so Send asks it again. The whole conversation is sent with every question; nothing is stored, closing the panel (X or Esc) ends the chat. The data is cut after 60,000 characters.
 
@@ -425,9 +427,10 @@ Each check covers the whole cluster (fixed thresholds):
 | SLM policy failing | the last failure is newer than the last success | warning |
 | No successful SLM snapshot in 24h | last success > 24h ago (policies that succeeded at least once) | warning |
 | SLM not running | operation mode not RUNNING while policies exist | warning |
+| Failed transforms / ML jobs / CCR followers | state failed (CCR: a fatal error); no check for a feature the license does not include | warning |
 | Elasticsearch health report indicators | red / yellow / unknown | critical / warning / info |
 
-Data: the node stats, health, shards and snapshots samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, the ILM data of the ILM page (explain of the managed indices, policies, status), `_ssl/certificates`, `_license` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
+Data: the node stats, health, shards, indices, snapshots and jobs samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, the ILM data of the ILM page (explain of the managed indices, policies, status), `_ssl/certificates`, `_license` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
 
 The detailed health cards are in a collapsible "Health details" section, open when the page loads. The "License" card shows type, status, expiry date and days left. The full-width "TLS certificates" card is a table of the certificates of the node that answered (`_ssl/certificates`: every node can have its own): subject, source files, expiry date and days left, soonest expiry first, rows under 30 days in red; hover for issuer, serial and private key.
 
@@ -542,6 +545,15 @@ Snapshot data of the cluster (collected, default every 30 minutes; can be change
 - the newest 100 snapshots over all repositories (`_snapshot/*/*?sort=start_time&order=desc&size=100&index_names=false`): state, policy, start, duration, shards (failed ones in red)
 
 Each part is read separately: a part that can not be read (e.g. a missing privilege: `read_slm` for SLM, `monitor_snapshot` for repositories and snapshots) shows a note and the others still load. The advisor's SLM checks use the same sample. Endpoint: `/snapshots`.
+
+### Jobs page
+
+Background jobs of the cluster (collected, default every 60 seconds; can be changed or turned off in the polling panel), failed ones first and marked red with their reason:
+- transforms (`_transform/_all/_stats`): state, health, node, last checkpoint and its time, operations behind the source
+- ML anomaly detection jobs (`_ml/anomaly_detectors/_stats`, `_ml/datafeeds/_stats`): state, node, latest record (how long ago), memory status, the datafeed and its state
+- CCR follower indices (`_ccr/stats`, `_all/_ccr/info`): active / paused, remote cluster and leader index, operations behind the leader (summed over the shards), read errors and the fatal error
+
+Sections without jobs are hidden. Each part is read separately: a part that can not be read (e.g. a missing privilege) shows a note and the others still load; a feature the license does not include (CCR and ML need a platinum or trial license) is left out silently. The `monitor` cluster privilege covers all of these. The advisor's "Failed transforms / ML jobs / CCR followers" checks use the same sample. Endpoint: `/jobs`.
 
 ### Tasks page
 

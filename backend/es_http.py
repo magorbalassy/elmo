@@ -13,6 +13,7 @@ from elastic_transport.client_utils import url_to_node_config
 from elasticsearch.exceptions import HTTP_EXCEPTIONS, ApiError
 
 import ilm_summary
+import jobs_summary
 from elastic_cluster import RECENT_SNAPSHOTS_FILTER, RUNNING_SNAPSHOTS_FILTER, build_ssl_context
 from gather import gather_parts
 
@@ -281,6 +282,22 @@ class HttpCluster:
         return await self.get("/_snapshot/*/*", {
             "sort": "start_time", "order": "desc", "size": size, "index_names": False,
             "filter_path": RECENT_SNAPSHOTS_FILTER}, timeout)
+
+    async def get_transform_stats(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_transform/_all/_stats", {"size": jobs_summary.MAX_JOBS,
+                                                          "filter_path": jobs_summary.TRANSFORM_FILTER}, timeout)
+
+    async def get_ml_job_stats(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_ml/anomaly_detectors/_stats", {"filter_path": jobs_summary.ML_JOB_FILTER}, timeout)
+
+    async def get_ml_datafeed_stats(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_ml/datafeeds/_stats", {"filter_path": jobs_summary.DATAFEED_FILTER}, timeout)
+
+    async def get_ccr_stats(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_ccr/stats", {"filter_path": jobs_summary.CCR_FILTER}, timeout)
+
+    async def get_ccr_info(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_all/_ccr/info", None, timeout)
 
     async def get_nodes_jvm(self) -> Dict[str, Any]:
         return await self.get("/_nodes/jvm")

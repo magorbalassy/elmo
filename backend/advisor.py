@@ -40,6 +40,7 @@ CATEGORIES = {
     "load": "Load",
     "security": "Certificates & license",
     "snapshots": "Snapshots",
+    "jobs": "Jobs",
     "es": "Elasticsearch health report",
 }
 
@@ -566,6 +567,36 @@ def snapshot_checks(snapshots: Optional[Dict[str, Any]], errors: Dict[str, str],
     ]
 
 
+JOB_CHECKS = (
+    ("transforms", "transforms", "failed_transforms", "Failed transforms", "transform(s) failed: they stop updating their destination index"),
+    ("ml", "ml_jobs", "failed_ml_jobs", "Failed ML jobs", "anomaly detection job(s) failed: no results until reset"),
+    ("ccr", "ccr_stats", "failed_followers", "Failed CCR followers", "follower index(es) stopped following on an error"),
+)
+
+
+def job_checks(jobs: Optional[Dict[str, Any]], errors: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Failed transforms, ML anomaly detection jobs and CCR followers (a feature the license does not include has
+    no check)."""
+    checks: List[Dict[str, Any]] = []
+    for section, part, id_, title, effect in JOB_CHECKS:
+        if jobs is None:
+            checks.append(_unknown(id_, "jobs", title, "warning", f"Jobs not available: {errors.get('jobs', 'not collected yet')}"))
+            continue
+        if section in (jobs.get("unlicensed") or []):
+            continue
+        items = jobs.get(section)
+        if items is None:
+            checks.append(_unknown(id_, "jobs", title, "warning",
+                                   f"Not available: {(jobs.get('errors') or {}).get(part, 'not collected')}"))
+            continue
+        failed = [x for x in items if x.get("failed")]
+        checks.append(_check(
+            id_, "jobs", title, "warning", bool(failed),
+            f"{len(failed)} {effect}" if failed else f"No failed {title.split(' ', 1)[1].lower()}", "state failed", [],
+            [f"{x['id']}: {x.get('reason') or 'no reason given'}" for x in failed], link="jobs"))
+    return checks
+
+
 def health_report_checks(report: Optional[Dict[str, Any]], errors: Dict[str, str]) -> List[Dict[str, Any]]:
     if report is None:
         return [_unknown("es_health_report", "es", "Elasticsearch health report", "info",
@@ -583,7 +614,7 @@ def health_report_checks(report: Optional[Dict[str, Any]], errors: Dict[str, str
 def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], shards: Optional[Dict[str, Any]],
              advisor: Optional[Dict[str, Any]], errors: Optional[Dict[str, str]] = None,
              snapshots: Optional[Dict[str, Any]] = None, now_ms: Optional[int] = None,
-             indices: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+             indices: Optional[Dict[str, Any]] = None, jobs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """All checks (failed ones first by severity), counts of failed checks per severity, the health report
     status, the certificates and license. A sample that is missing makes its checks "unknown"."""
     advisor = advisor or {}
@@ -603,6 +634,7 @@ def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], 
     checks += load_checks(node_list, health) if nodes is not None else []
     checks += security_checks(certificates, license_, errors)
     checks += snapshot_checks(snapshots, errors, now_ms)
+    checks += job_checks(jobs, errors)
     checks += health_report_checks(advisor.get("health_report"), errors)
     order = {"fail": 0, "unknown": 1, "pass": 2}
     checks.sort(key=lambda x: (order[x["status"]], SEVERITY_ORDER[x["severity"]], list(CATEGORIES).index(x["category"])))

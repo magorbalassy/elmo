@@ -237,6 +237,41 @@ export function snapshotsRequest(d: any): AiChatRequest {
   };
 }
 
+// --- Jobs ---
+
+export function jobsText(d: any): string {
+  const now = d.now ?? Date.now();
+  const parts: string[] = [];
+  for (const [part, error] of Object.entries(d.errors ?? {})) parts.push(`${part}: not available (${error})`);
+  if (d.unlicensed?.length) parts.push(`Not included in the license: ${d.unlicensed.join(', ')}`);
+  if (d.transforms) {
+    parts.push('', 'Transforms:', d.transforms.length ? table(
+      ['transform', 'state', 'health', 'reason', 'node', 'last checkpoint', 'checkpoint time', 'operations behind'],
+      (d.transforms as any[]).map(t => [t.id, t.state, t.health, cut(t.reason), t.node, t.checkpoint, ago(t.checkpoint_at, now),
+        t.operations_behind])) : 'none');
+  }
+  if (d.ml) {
+    parts.push('', 'ML anomaly detection jobs:', d.ml.length ? table(
+      ['job', 'state', 'reason', 'node', 'latest record', 'memory', 'datafeed', 'datafeed state', 'datafeed reason'],
+      (d.ml as any[]).map(j => [j.id, j.state, cut(j.reason), j.node, ago(j.latest_record_at, now), j.memory_status, j.datafeed,
+        j.datafeed_state, cut(j.datafeed_reason)])) : 'none');
+  }
+  if (d.ccr) {
+    parts.push('', 'CCR follower indices:', d.ccr.length ? table(
+      ['follower', 'state', 'remote cluster', 'leader index', 'operations behind', 'read errors', 'fatal error'],
+      (d.ccr as any[]).map(f => [f.id, f.state, f.remote_cluster, f.leader_index, f.operations_behind, f.read_errors, cut(f.reason)])) : 'none');
+  }
+  return parts.join('\n');
+}
+
+export function jobsRequest(d: any): AiChatRequest {
+  return {
+    title: 'Jobs',
+    question: 'Are the transforms, ML jobs and CCR followers healthy? Explain the failures and lag, and say what to fix.',
+    context: contextBlock('Elasticsearch transforms, ML jobs and CCR followers (collected by Elmo)', jobsText(d)),
+  };
+}
+
 // --- ILM ---
 
 const ILM_ROWS = 100;
@@ -302,5 +337,6 @@ export const AI_DATA_SOURCES: AiDataSource[] = [
       .pipe(map(r => tasksRequest(need(r, 'the tasks')))),
   },
   { id: 'snapshots', label: 'Snapshots: SLM policies, repositories, newest snapshots', build: (b, u) => safe(b.getSnapshots(u)).pipe(map(r => snapshotsRequest(need(r, 'the snapshots')))) },
+  { id: 'jobs', label: 'Jobs: transforms, ML jobs, CCR followers', build: (b, u) => safe(b.getJobs(u)).pipe(map(r => jobsRequest(need(r, 'the jobs')))) },
   { id: 'ilm', label: 'ILM: indices with a problem, policies', build: (b, u) => safe(b.getIlm(u)).pipe(map(r => ilmRequest(need(r, 'the ILM data')))) },
 ];

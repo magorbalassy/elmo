@@ -144,7 +144,7 @@ export interface IndexFilters {
   rates: boolean;
 }
 
-export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'pending_tasks' | 'settings' | 'advisor' | 'ingest' | 'snapshots';
+export type PollDataType = 'nodes' | 'pressure' | 'performance' | 'health' | 'shards' | 'indices' | 'index_stats' | 'tasks' | 'pending_tasks' | 'settings' | 'advisor' | 'ingest' | 'snapshots' | 'jobs';
 // Seconds, null = auto (by shard count: shards, indices, index_stats)
 export type PollIntervals = Record<PollDataType, number | null>;
 
@@ -529,6 +529,10 @@ export class BackendService {
   // SLM status and policies, repositories, running and newest snapshots (collected)
   getSnapshots(uuid: string, refresh = false): Observable<StandardResponse> {
     return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/snapshots`, { params: { refresh } });
+  }
+
+  getJobs(uuid: string, refresh = false): Observable<StandardResponse> {
+    return this.http.get<StandardResponse>(`${this.baseUrl}/clusters/${uuid}/jobs`, { params: { refresh } });
   }
 
   // ILM-managed indices (problems first), policies, operation mode (from the advisor sample)

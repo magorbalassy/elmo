@@ -49,7 +49,8 @@ def test_all_pass():
     r = adv.evaluate(nodes, HEALTH, {"all": []}, {"settings": {**SETTINGS, "transient": {}}, "ilm": {},
                      "voting": [], "health_report": {"status": "green", "indicators": {"disk": {"status": "green"}}},
                      "certificates": [], "license": {"license": {"type": "basic", "status": "active"}}}, {},
-                     snapshots={"policies": [], "slm_mode": "RUNNING"}, indices={"indices": []})
+                     snapshots={"policies": [], "slm_mode": "RUNNING"}, indices={"indices": []},
+                     jobs={"transforms": [], "ml": [], "ccr": [], "errors": {}, "unlicensed": []})
     assert r["failed"] == 0 and r["unknown"] == 0 and r["health_report_status"] == "green"
     assert all(c["status"] == "pass" for c in r["checks"])
 

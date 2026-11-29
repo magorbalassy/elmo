@@ -19,6 +19,7 @@ export const routes: Routes = [
   { path: 'clusters/:uuid/indices', canActivate: [authGuard], loadComponent: () => import('./components/cluster-indices/cluster-indices').then(m => m.ClusterIndicesComponent) },
   { path: 'clusters/:uuid/ilm', canActivate: [authGuard], loadComponent: () => import('./components/cluster-ilm/cluster-ilm').then(m => m.ClusterIlmComponent) },
   { path: 'clusters/:uuid/shards', canActivate: [authGuard], loadComponent: () => import('./components/cluster-shards/cluster-shards').then(m => m.ClusterShardsComponent) },
+  { path: 'clusters/:uuid/jobs', canActivate: [authGuard], loadComponent: () => import('./components/cluster-jobs/cluster-jobs').then(m => m.ClusterJobsComponent) },
   { path: 'clusters/:uuid/snapshots', canActivate: [authGuard], loadComponent: () => import('./components/cluster-snapshots/cluster-snapshots').then(m => m.ClusterSnapshotsComponent) },
   { path: 'clusters/:uuid/ingest', canActivate: [authGuard], loadComponent: () => import('./components/cluster-ingest/cluster-ingest').then(m => m.ClusterIngestComponent) },
   { path: 'clusters/:uuid/indexing-pressure', canActivate: [authGuard], loadComponent: () => import('./components/cluster-indexing-pressure/cluster-indexing-pressure').then(m => m.ClusterIndexingPressureComponent) },

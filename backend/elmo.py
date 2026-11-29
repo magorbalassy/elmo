@@ -521,7 +521,7 @@ def card_summary(collector: Optional[ClusterCollector], health: Dict[str, Any]) 
     if collector and collector.cached("advisor") is not None:
         result = advisor.evaluate(nodes or None, collector.cached("health"), collector.cached("shards"),
                                   collector.cached("advisor"), snapshots=collector.cached("snapshots"),
-                                  indices=collector.cached("indices"))
+                                  indices=collector.cached("indices"), jobs=collector.cached("jobs"))
         counts = {sev: result["counts"][sev] for sev in ("critical", "warning")}
     return {
         "nodes": health.get("number_of_nodes"),
@@ -1261,12 +1261,12 @@ async def get_advisor(cluster_uuid: str, refresh: bool = False, current_user: Us
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
-    names = ("nodes", "health", "shards", "advisor", "snapshots", "indices")
+    names = ("nodes", "health", "shards", "advisor", "snapshots", "indices", "jobs")
     samples = dict(zip(names, await asyncio.gather(
         *(collector.read(n, force=refresh and n == "advisor") for n in names))))
     errors = {n: s.error for n, s in samples.items() if s.error}
     data = advisor.evaluate(*(samples[n].data for n in names[:4]), errors=errors, snapshots=samples["snapshots"].data,
-                            indices=samples["indices"].data)
+                            indices=samples["indices"].data, jobs=samples["jobs"].data)
     collected_at = samples["advisor"].collected_at or max(s.collected_at for s in samples.values())
     data["snapshots_collected_at"] = samples["snapshots"].collected_at or None
     return sample_response(collector, "advisor", Sample(data=data, collected_at=collected_at))
@@ -1319,6 +1319,13 @@ async def get_snapshots(cluster_uuid: str, refresh: bool = False, current_user: 
     """SLM status and policies, repositories, running snapshots and the newest snapshots (collected, default every
     30 minutes); a part that could not be read is left out with its error in `errors`."""
     return await collected(cluster_uuid, "snapshots", refresh)
+
+
+@api_router.get("/clusters/{cluster_uuid}/jobs", response_model=StandardResponse)
+async def get_jobs(cluster_uuid: str, refresh: bool = False, current_user: User = Depends(get_current_user)):
+    """Transforms, ML anomaly detection jobs with their datafeeds and CCR follower indices (collected, default every
+    60 seconds), failed first; a part that could not be read is left out with its error in `errors`."""
+    return await collected(cluster_uuid, "jobs", refresh)
 
 
 @api_router.get("/clusters/{cluster_uuid}/ilm", response_model=StandardResponse)
