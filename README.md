@@ -405,6 +405,9 @@ Each check covers the whole cluster (fixed thresholds):
 | Disk over the low / high / flood stage watermark | the cluster's watermarks (and max headroom), data nodes except frozen-only | warning / critical / critical |
 | Shards near the cluster limit | > 80% / > 95% of `cluster.max_shards_per_node` x data nodes | warning / critical |
 | Shards larger than 50 GB | primaries | warning |
+| Data nodes near the shard limit | one data node over 80% of `cluster.max_shards_per_node` | warning |
+| Too many primaries for the size | index with more than 1 primary, under 5 GB per primary on average | info |
+| Empty indices | 0 documents, created over 7 days ago (not data stream write indices, not system) | info |
 | ILM errors | indices in the ERROR step | warning |
 | ILM not running | operation mode not RUNNING while indices are managed | warning |
 | ILM step longer than 24h | same step > 24h, except `check-rollover-ready` and `complete` | warning |

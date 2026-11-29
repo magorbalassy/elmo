@@ -1235,11 +1235,12 @@ async def get_advisor(cluster_uuid: str, refresh: bool = False, current_user: Us
     collector = get_collector(cluster_uuid)
     if not collector:
         return StandardResponse(success=False, error="Cluster not found")
-    names = ("nodes", "health", "shards", "advisor", "snapshots")
+    names = ("nodes", "health", "shards", "advisor", "snapshots", "indices")
     samples = dict(zip(names, await asyncio.gather(
         *(collector.read(n, force=refresh and n == "advisor") for n in names))))
     errors = {n: s.error for n, s in samples.items() if s.error}
-    data = advisor.evaluate(*(samples[n].data for n in names[:4]), errors=errors, snapshots=samples["snapshots"].data)
+    data = advisor.evaluate(*(samples[n].data for n in names[:4]), errors=errors, snapshots=samples["snapshots"].data,
+                            indices=samples["indices"].data)
     collected_at = samples["advisor"].collected_at or max(s.collected_at for s in samples.values())
     data["snapshots_collected_at"] = samples["snapshots"].collected_at or None
     return sample_response(collector, "advisor", Sample(data=data, collected_at=collected_at))

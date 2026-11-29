@@ -16,6 +16,9 @@ MIN_FILE_DESCRIPTORS = 65535
 SHARD_CAPACITY_WARN = 80     # % of max_shards_per_node x data nodes
 SHARD_CAPACITY_CRIT = 95
 LARGE_SHARD = 50 * GB
+SMALL_PRIMARY = 5 * GB       # average primary below this in an index with several primaries
+NODE_SHARDS_WARN = 80        # % of max_shards_per_node on one data node
+EMPTY_INDEX_DAYS = 7
 HEAP_HIGH = 85               # %
 PENDING_TASK_MS = 30_000
 EXPIRY_WARN_DAYS = 30        # certificates / license
@@ -218,7 +221,8 @@ def node_flags(nodes: List[Dict[str, Any]], settings: Optional[Dict[str, Any]]) 
 
 
 def disk_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]], shards: Optional[Dict[str, Any]],
-                settings: Optional[Dict[str, Any]], ilm: Any, errors: Dict[str, str]) -> List[Dict[str, Any]]:
+                settings: Optional[Dict[str, Any]], ilm: Any, errors: Dict[str, str],
+                indices: Optional[Dict[str, Any]] = None, now_ms: int = 0) -> List[Dict[str, Any]]:
     c = "disk"
     checks: List[Dict[str, Any]] = []
     if settings is None:
@@ -227,7 +231,8 @@ def disk_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]], s
                                 ("disk_low", "Disk over the low watermark", "warning"),
                                 ("disk_high", "Disk over the high watermark", "critical"),
                                 ("disk_flood", "Disk over the flood stage watermark", "critical"),
-                                ("shard_capacity", "Shards near the cluster limit", "warning")):
+                                ("shard_capacity", "Shards near the cluster limit", "warning"),
+                                ("node_shards", "Data nodes near the shard limit", "warning")):
             checks.append(_unknown(id_, c, title, sev, why))
     else:
         s = effective_settings(settings)
@@ -274,6 +279,7 @@ def disk_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]], s
                 f"{count:,} shards of {limit:,} allowed ({pct}%): new indices fail at the limit",
                 f"> {SHARD_CAPACITY_WARN}% warning, > {SHARD_CAPACITY_CRIT}% critical "
                 f"(cluster.max_shards_per_node {limit_per_node:,} x {len(data_nodes)} data nodes)", link="shards"))
+        checks.append(node_shard_check(data_nodes, shards, limit_per_node, errors))
 
     if shards is None:
         checks.append(_unknown("large_shards", c, "Shards larger than 50 GB", "warning",
@@ -287,8 +293,58 @@ def disk_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]], s
             else "No primary shard over 50 GB", "> 50 GB per primary shard", [],
             [f"{x['index']} [{x['shard']}]: {_gb(x.get('store'))}" for x in large], link="shards"))
 
+    checks += index_shard_checks(indices, errors, now_ms)
     checks += ilm_checks(ilm, errors)
     return checks
+
+
+def node_shard_check(data_nodes: List[Dict[str, Any]], shards: Optional[Dict[str, Any]], limit_per_node: int,
+                     errors: Dict[str, str]) -> Dict[str, Any]:
+    """Data nodes (not frozen-only) holding more than NODE_SHARDS_WARN % of cluster.max_shards_per_node."""
+    id_, title = "node_shards", "Data nodes near the shard limit"
+    if shards is None:
+        return _unknown(id_, "disk", title, "warning", f"Shard data not available: {errors.get('shards', 'not collected yet')}")
+    per_node = shards.get("per_node") or {}
+    counts = {n["name"]: sum((per_node.get(n["name"]) or {}).values()) for n in data_nodes}
+    over = sorted((name for name, k in counts.items() if limit_per_node and k / limit_per_node * 100 > NODE_SHARDS_WARN),
+                  key=lambda name: counts[name], reverse=True)
+    return _check(
+        id_, "disk", title, "warning", bool(over),
+        f"{len(over)} data node(s) hold over {NODE_SHARDS_WARN}% of cluster.max_shards_per_node" if over
+        else f"No data node over {NODE_SHARDS_WARN}% of cluster.max_shards_per_node",
+        f"> {NODE_SHARDS_WARN}% of cluster.max_shards_per_node ({limit_per_node:,}) on one data node", over,
+        [f"{name}: {counts[name]:,} shards" for name in over], link="shards")
+
+
+def index_shard_checks(indices: Optional[Dict[str, Any]], errors: Dict[str, str], now_ms: int) -> List[Dict[str, Any]]:
+    """Indices with several primaries averaging below SMALL_PRIMARY, and empty indices older than EMPTY_INDEX_DAYS
+    (not data stream write indices, not system / hidden)."""
+    c = "disk"
+    small_title = "Too many primaries for the size"
+    empty_title = "Empty indices"
+    if indices is None:
+        why = f"Index data not available: {errors.get('indices', 'not collected yet')}"
+        return [_unknown("small_primaries", c, small_title, "info", why), _unknown("empty_indices", c, empty_title, "info", why)]
+    user = [i for i in indices.get("indices") or [] if not i.get("system")]
+    small = sorted(((i, i["pri_store"] / i["pri"]) for i in user
+                    if (i.get("pri") or 0) > 1 and i.get("pri_store") is not None and i["pri_store"] / i["pri"] < SMALL_PRIMARY),
+                   key=lambda x: x[0]["pri"], reverse=True)
+    cutoff = now_ms - EMPTY_INDEX_DAYS * DAY_MS
+    empty = sorted((i for i in user if i.get("docs") == 0 and (i.get("pri") or 0) > 0 and not i.get("is_write")
+                    and i.get("created") is not None and i["created"] < cutoff), key=lambda i: i["created"])
+    return [
+        _check("small_primaries", c, small_title, "info", bool(small),
+               f"{len(small)} index(es) split into several primaries averaging under 5 GB: each shard costs heap and "
+               "cluster state, one primary would do" if small else "No index with several small primaries",
+               "> 1 primary and < 5 GB per primary on average", [],
+               [f"{i['index']}: {i['pri']} primaries, {_gb(avg)} each" for i, avg in small], link="indices"),
+        _check("empty_indices", c, empty_title, "info", bool(empty),
+               f"{len(empty)} index(es) without documents for over {EMPTY_INDEX_DAYS} days still hold shards" if empty
+               else f"No empty index older than {EMPTY_INDEX_DAYS} days",
+               f"0 documents, created over {EMPTY_INDEX_DAYS} days ago (not data stream write indices, not system)", [],
+               [f"{i['index']}: {i['pri']} primaries, created "
+                f"{datetime.fromtimestamp(i['created'] / 1000).strftime('%Y-%m-%d')}" for i in empty], link="indices"),
+    ]
 
 
 def ilm_checks(ilm: Optional[Dict[str, Any]], errors: Dict[str, str]) -> List[Dict[str, Any]]:
@@ -526,7 +582,8 @@ def health_report_checks(report: Optional[Dict[str, Any]], errors: Dict[str, str
 
 def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], shards: Optional[Dict[str, Any]],
              advisor: Optional[Dict[str, Any]], errors: Optional[Dict[str, str]] = None,
-             snapshots: Optional[Dict[str, Any]] = None, now_ms: Optional[int] = None) -> Dict[str, Any]:
+             snapshots: Optional[Dict[str, Any]] = None, now_ms: Optional[int] = None,
+             indices: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """All checks (failed ones first by severity), counts of failed checks per severity, the health report
     status, the certificates and license. A sample that is missing makes its checks "unknown"."""
     advisor = advisor or {}
@@ -541,7 +598,7 @@ def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], 
         checks.append(_unknown("nodes", "node", "Node checks", "warning", why))
     else:
         checks += node_checks(node_list)
-    checks += disk_checks(node_list, health, shards, advisor.get("settings"), advisor.get("ilm"), errors)
+    checks += disk_checks(node_list, health, shards, advisor.get("settings"), advisor.get("ilm"), errors, indices, now_ms)
     checks += master_checks(node_list, advisor.get("settings"), advisor.get("voting"), errors) if nodes is not None else []
     checks += load_checks(node_list, health) if nodes is not None else []
     checks += security_checks(certificates, license_, errors)
