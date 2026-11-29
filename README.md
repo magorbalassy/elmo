@@ -429,7 +429,11 @@ The detailed health cards are in a collapsible "Health details" section, open wh
 ### Nodes page
 
 The nodes are shown as tiles in a section per tier (default), as tiles in one grid sorted by name, or as a table, switched with an icon (remembered in the browser).  
-Nodes can be filtered by name / IP and by tier (chips with node counts). Same data and refresh as the Health page (`/nodes/summary`).
+Nodes can be filtered by name / IP and by tier (chips with node counts). Same data and refresh as the Health page (`/nodes/summary`).  
+Flags: a node with heap above 85%, disk over the low / high / flood stage watermark (the cluster's own watermarks from the
+advisor's settings, the defaults 85 / 90 / 95% until they are collected; data nodes only), rejections or circuit breaker trips
+since the last sample gets a warning row per problem on its tile and a ⚠ in the table's flags column (the problems in its
+tooltip). "Only flagged" shows just these nodes. The flags come with each node in `/nodes/summary` (`flags`: kind, level, text).
 
 ### Node drawer
 

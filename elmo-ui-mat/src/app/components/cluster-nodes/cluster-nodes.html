@@ -51,6 +51,11 @@
       }
     </div>
 
+    <button class="flag-chip" [class.selected]="onlyFlagged()" [disabled]="!flaggedCount() && !onlyFlagged()"
+            (click)="onlyFlagged.set(!onlyFlagged())" matTooltip="Heap, disk watermark, rejections or breaker trips">
+      <mat-icon>warning</mat-icon> Only flagged <span class="count">{{ flaggedCount() }}</span>
+    </button>
+
     <mat-button-toggle-group class="view-toggle" [value]="viewMode()" (change)="viewMode.set($event.value)" hideSingleSelectionIndicator>
       <mat-button-toggle value="tiered" matTooltip="Section per tier"><mat-icon>view_agenda</mat-icon></mat-button-toggle>
       <mat-button-toggle value="all" matTooltip="All nodes in one grid"><mat-icon>apps</mat-icon></mat-button-toggle>

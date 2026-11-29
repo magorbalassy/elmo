@@ -80,6 +80,17 @@ export class NodeTableComponent {
         tooltipField: 'name',
       },
       {
+        headerName: '', colId: 'flags', width: 56, pinned: 'left', headerTooltip: 'Problems: heap, disk watermark, rejections, breaker trips',
+        valueGetter: p => p.data?.flags?.length ?? 0,
+        cellRenderer: (p: ICellRendererParams<NodeSummary>) => {
+          const flags = p.data?.flags ?? [];
+          if (!flags.length) return '';
+          const danger = flags.some(f => f.level === 'danger');
+          return `<span class="flags ${danger ? 'danger' : 'warn'}">⚠${flags.length > 1 ? ' ' + flags.length : ''}</span>`;
+        },
+        tooltipValueGetter: p => (p.data?.flags ?? []).map(f => f.text).join('\n'),
+      },
+      {
         field: 'group', headerName: 'Tier', width: 110,
         comparator: (a: string, b: string) => this.groupOrder(a) - this.groupOrder(b),
         cellRenderer: (p: ICellRendererParams<NodeSummary>) => {

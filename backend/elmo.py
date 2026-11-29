@@ -1097,6 +1097,9 @@ async def get_nodes_summary(cluster_uuid: str, refresh: bool = False, current_us
     response = sample_response(collector, "nodes", nodes)
     if response.success:
         response.data["health"] = health.data
+        # problems per node (watermarks from the advisor's cluster settings, if collected); copies, the sample stays as is
+        flags = advisor.node_flags(nodes.data["nodes"], (collector.cached("advisor") or {}).get("settings"))
+        response.data["nodes"] = [{**n, "flags": flags.get(n["id"], [])} for n in nodes.data["nodes"]]
     return response
 
 

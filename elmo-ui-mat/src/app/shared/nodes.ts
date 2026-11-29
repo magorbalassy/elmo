@@ -37,6 +37,14 @@ export interface NodeSummary {
   pressure_rejected_rate?: number | null;
   gc_old_rate?: number | null;
   gc_old_time_rate?: number | null;  // ms spent in old GC per second
+  // Problems (backend/advisor.py node_flags): heap, disk watermark, rejections, breaker trips
+  flags?: NodeFlag[];
+}
+
+export interface NodeFlag {
+  kind: 'heap' | 'disk' | 'rejections' | 'breaker';
+  level: 'warn' | 'danger';
+  text: string;
 }
 
 // Cluster-wide sums (CPU: average over the nodes)

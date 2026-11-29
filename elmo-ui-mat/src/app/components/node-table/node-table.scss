@@ -67,4 +67,16 @@
     color: var(--mat-sys-error);
     font-weight: 500;
   }
+
+  .flags {
+    font-weight: 500;
+
+    &.warn {
+      color: #e65100;
+    }
+
+    &.danger {
+      color: var(--mat-sys-error);
+    }
+  }
 }

@@ -98,6 +98,39 @@ app-node-tile.clickable {
   }
 }
 
+.flag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 16px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface);
+  background: transparent;
+  cursor: pointer;
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    color: #e65100;
+  }
+
+  .count {
+    font-weight: 600;
+  }
+
+  &.selected {
+    box-shadow: 0 0 0 2px var(--mat-sys-primary);
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+
 .tier-section {
   margin-bottom: 1.5rem;
 }

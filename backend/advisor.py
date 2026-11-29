@@ -169,6 +169,54 @@ def node_checks(nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return checks
 
 
+DISK_PREFIX = "cluster.routing.allocation.disk."
+
+
+def watermarks(s: Dict[str, Any]) -> Dict[str, Any]:
+    """Low / high / flood stage watermark of the effective settings `s` (the defaults when not set)."""
+    return {lv: s.get(DISK_PREFIX + f"watermark.{lv}", DEFAULT_WATERMARKS[lv]) for lv in DEFAULT_WATERMARKS}
+
+
+def disk_level(node: Dict[str, Any], s: Dict[str, Any]) -> Optional[str]:
+    """Highest watermark ("flood_stage", "high", "low") a data node's disk is over, None when under all of them or
+    not a data node (frozen-only nodes don't count)."""
+    total, free = node.get("disk_total"), node.get("disk_free")
+    if not _is_data(node) or _frozen_only(node) or not total or free is None:
+        return None
+    marks = watermarks(s)
+    for lv in ("flood_stage", "high", "low"):
+        need = required_free(marks[lv], s.get(DISK_PREFIX + f"watermark.{lv}.max_headroom"), total)
+        if need is not None and free < need:
+            return lv
+    return None
+
+
+def node_flags(nodes: List[Dict[str, Any]], settings: Optional[Dict[str, Any]]) -> Dict[str, List[Dict[str, str]]]:
+    """Problems per node id for the node tiles / table: heap above HEAP_HIGH, disk over a watermark (the default
+    watermarks while the cluster settings are not known), rejections and circuit breaker trips since the last
+    sample. Each flag: kind, level (warn / danger), text."""
+    s = effective_settings(settings)
+    result: Dict[str, List[Dict[str, str]]] = {}
+    for n in nodes:
+        flags = []
+        if (n.get("heap_percent") or 0) > HEAP_HIGH:
+            flags.append({"kind": "heap", "level": "warn", "text": f"Heap {n['heap_percent']}% (over {HEAP_HIGH}%)"})
+        lv = disk_level(n, s)
+        if lv:
+            flags.append({"kind": "disk", "level": "warn" if lv == "low" else "danger",
+                          "text": f"Disk over the {lv.replace('_', ' ')} watermark"})
+        rates = {k: n.get(f"{k}_rejected_rate") or 0 for k in ("write", "search", "pressure")}
+        if any(v > 0 for v in rates.values()):
+            names = {"write": "write", "search": "search", "pressure": "indexing pressure"}
+            flags.append({"kind": "rejections", "level": "danger",
+                          "text": "Rejections: " + ", ".join(f"{names[k]} {v:g}/s" for k, v in rates.items() if v > 0)})
+        if (n.get("breaker_tripped_rate") or 0) > 0:
+            flags.append({"kind": "breaker", "level": "danger", "text": f"Circuit breaker trips {n['breaker_tripped_rate']:g}/s"})
+        if flags:
+            result[n["id"]] = flags
+    return result
+
+
 def disk_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]], shards: Optional[Dict[str, Any]],
                 settings: Optional[Dict[str, Any]], ilm: Any, errors: Dict[str, str]) -> List[Dict[str, Any]]:
     c = "disk"
@@ -190,16 +238,11 @@ def disk_checks(nodes: List[Dict[str, Any]], health: Optional[Dict[str, Any]], s
             "cluster.routing.allocation.disk.threshold_enabled is false: Elasticsearch ignores the watermarks and can fill disks completely"
             if not enabled else "Disk watermarks are in effect", "threshold_enabled = false"))
         levels: Dict[str, List[Dict[str, Any]]] = {"flood_stage": [], "high": [], "low": []}
-        marks = {lv: s.get(prefix + f"watermark.{lv}", DEFAULT_WATERMARKS[lv]) for lv in levels}
+        marks = watermarks(s)
         for n in nodes:
-            total, free = n.get("disk_total"), n.get("disk_free")
-            if not _is_data(n) or _frozen_only(n) or not total or free is None:
-                continue
-            for lv in ("flood_stage", "high", "low"):
-                need = required_free(marks[lv], s.get(prefix + f"watermark.{lv}.max_headroom"), total)
-                if need is not None and free < need:
-                    levels[lv].append(n)
-                    break
+            lv = disk_level(n, s)
+            if lv:
+                levels[lv].append(n)
         for lv, id_, title, sev, effect in (
                 ("low", "disk_low", "Disk over the low watermark", "warning", "no new shards are allocated to them"),
                 ("high", "disk_high", "Disk over the high watermark", "critical", "shards are moved away from them"),

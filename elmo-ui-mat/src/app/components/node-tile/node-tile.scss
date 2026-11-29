@@ -62,9 +62,23 @@
   }
 
   &.warn,
-  &.warn mat-icon {
+  &.warn mat-icon,
+  &.flag.danger,
+  &.flag.danger mat-icon {
     color: #c62828;
     font-weight: 500;
+  }
+
+  &.flag,
+  &.flag mat-icon {
+    color: #e65100;
+    font-weight: 500;
+  }
+
+  &.flag span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

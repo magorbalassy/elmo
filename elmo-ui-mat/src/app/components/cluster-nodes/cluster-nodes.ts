@@ -69,11 +69,17 @@ export class ClusterNodesComponent {
     .map(g => ({ ...g, count: this.nodes().filter(n => n.group === g.id).length }))
     .filter(g => g.count > 0));
 
+  // Only nodes with problems (heap, disk watermark, rejections, breaker trips)
+  onlyFlagged = signal(false);
+  flaggedCount = computed(() => this.nodes().filter(n => n.flags?.length).length);
+
   filteredNodes = computed(() => {
     const q = this.search().trim().toLowerCase();
     const groups = this.groupFilter();
+    const flagged = this.onlyFlagged();
     return this.nodes().filter(n =>
       (!groups.length || groups.includes(n.group)) &&
+      (!flagged || !!n.flags?.length) &&
       (!q || n.name.toLowerCase().includes(q) || (n.ip ?? '').includes(q))
     );
   });

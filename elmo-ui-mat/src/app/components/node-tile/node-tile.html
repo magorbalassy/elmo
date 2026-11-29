@@ -32,6 +32,13 @@
     <span>{{ bytes(node().mem_used) }} / {{ bytes(node().mem_total) }}</span>
   </div>
 
+  @for (f of node().flags ?? []; track f.kind) {
+    <div class="row flag" [class.danger]="f.level === 'danger'" [matTooltip]="f.text">
+      <mat-icon>warning</mat-icon>
+      <span>{{ f.text }}</span>
+    </div>
+  }
+
   @if (node().swap_total) {
     <div class="row warn" [matTooltip]="'Swap enabled: ' + bytes(node().swap_used) + ' used of ' + bytes(node().swap_total)">
       <mat-icon>warning</mat-icon>

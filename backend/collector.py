@@ -434,6 +434,11 @@ class ClusterCollector:
             return await self.get(data_type)
         return Sample(error="Background polling of this data is off: refresh to load it")
 
+    def cached(self, data_type: str) -> Optional[Dict[str, Any]]:
+        """The data of the cached sample, never fetched (None when there is none or it failed)."""
+        sample = self._samples.get(data_type)
+        return sample.data if sample else None
+
     def wait(self, data_type: str) -> float:
         """Seconds between background fetches: the interval, doubled per consecutive failure (at most
         BACKOFF_MAX, never shorter than the interval)."""
