@@ -22,6 +22,13 @@ if [ ! -f venv/.installed ] || [ requirements.txt -nt venv/.installed ]; then
   touch venv/.installed
 fi
 
+# Saved settings (ELMO_SECRET_KEY, ...) from elmo.env next to this script
+if [ -f elmo.env ]; then
+  set -a
+  . ./elmo.env
+  set +a
+fi
+
 echo "Elmo $(cat VERSION)"
 # serve.py reads ELMO_HOST / ELMO_PORT and, for HTTPS, ELMO_SSL_CERTFILE / ELMO_SSL_KEYFILE
 exec venv/bin/python serve.py

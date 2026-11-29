@@ -9,11 +9,11 @@ Source code, issues and the Helm chart: [github.com/magorbalassy/elmo](https://g
 
 ## Quick start
 
-1. Create the secret key once and save it in a file. Keep this file: the key encrypts the stored cluster credentials,
-   and with a different key they can't be decrypted anymore.
+1. Create the secret key once and save it in a file (only if the file does not exist yet). Keep this file: the key
+   encrypts the stored cluster credentials, and with a different key they can't be decrypted anymore.
 
    ```bash
-   echo "ELMO_SECRET_KEY=$(openssl rand -base64 32)" > elmo.env
+   [ -f elmo.env ] || echo "ELMO_SECRET_KEY=$(openssl rand -base64 32)" > elmo.env
    ```
 
 2. Start the container with that file:
@@ -54,7 +54,7 @@ With user/password instead, give that user a role with the same privileges.
 Create the `.env` file next to `docker-compose.yml` once, and keep it:
 
 ```bash
-echo "ELMO_SECRET_KEY=$(openssl rand -base64 32)" > .env
+[ -f .env ] || echo "ELMO_SECRET_KEY=$(openssl rand -base64 32)" > .env
 ```
 
 ```yaml

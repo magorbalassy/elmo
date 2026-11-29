@@ -4,11 +4,19 @@ Backend + built UI, ready to run. Needs Python 3.11+ (no Node, no build). Linux 
 
 ## Start
 
-```bash
-export ELMO_SECRET_KEY="$(openssl rand -base64 32)"   # keep it: it encrypts the stored cluster credentials
-export ELMO_DB_PATH=/var/lib/elmo/elmo.db              # optional, default: elmo.db in this folder
-./start.sh
-```
+1. Create the secret key once and save it in `elmo.env` in this folder (only if the file does not exist yet).
+   Keep this file: the key encrypts the stored cluster credentials, and with a different key they can't be decrypted anymore.
+
+   ```bash
+   [ -f elmo.env ] || echo "ELMO_SECRET_KEY=$(openssl rand -base64 32)" > elmo.env
+   ```
+
+2. Start. `start.sh` reads `elmo.env`; other settings (see below) can go in the same file, e.g. `ELMO_DB_PATH=/var/lib/elmo/elmo.db`
+   (default: `elmo.db` in this folder).
+
+   ```bash
+   ./start.sh
+   ```
 
 The first start creates a Python venv in `venv/` and installs the dependencies (needs access to PyPI).
 Then open `http://<host>:8000` and log in with `admin` / `admin` (the password has to be changed at the first login).
@@ -28,17 +36,18 @@ Then open `http://<host>:8000` and log in with `admin` / `admin` (the password h
 
 ## HTTPS
 
+Add to `elmo.env` and start again:
+
 ```bash
-export ELMO_SSL_CERTFILE=/etc/elmo/tls/fullchain.pem
-export ELMO_SSL_KEYFILE=/etc/elmo/tls/privkey.pem
-export ELMO_PORT=8443   # optional, the port stays 8000 otherwise
-./start.sh
+ELMO_SSL_CERTFILE=/etc/elmo/tls/fullchain.pem
+ELMO_SSL_KEYFILE=/etc/elmo/tls/privkey.pem
+ELMO_PORT=8443   # optional, the port stays 8000 otherwise
 ```
 
 Or put a reverse proxy (nginx, Caddy, ...) with the certificate in front, see the project README.
 
 ## Upgrade
 
-Unzip the new version next to the old one and start it with the same `ELMO_SECRET_KEY` and database.
-With the default database location, copy `elmo.db` from the old folder first (better: set `ELMO_DB_PATH` outside the folder).
+Unzip the new version next to the old one, copy `elmo.env` from the old folder (same `ELMO_SECRET_KEY`), and start it.
+With the default database location, copy `elmo.db` from the old folder too (better: set `ELMO_DB_PATH` outside the folder).
 The database schema is upgraded automatically at start.
