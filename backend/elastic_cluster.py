@@ -237,14 +237,15 @@ class ElasticCluster:
             filter_path="indices.*.primaries.indexing.index_total,indices.*.total.search.query_total"))
 
     async def get_index_detail(self, index: str, timeout: Optional[float] = None) -> Dict[str, Any]:
-        """Settings (flat), aliases and ILM explain of one index; a part that fails is returned as its error."""
+        """Settings (flat), aliases, ILM explain and mapping of one index; a part that fails is returned as its error."""
         client = self._quick(timeout)
-        settings, aliases, ilm = await gather_parts(
+        settings, aliases, ilm, mapping = await gather_parts(
             client.indices.get_settings(index=index, flat_settings=True),
             client.indices.get_alias(index=index),
-            client.ilm.explain_lifecycle(index=index))
+            client.ilm.explain_lifecycle(index=index),
+            client.indices.get_mapping(index=index))
         part = lambda r: {"error": str(r) or type(r).__name__} if isinstance(r, Exception) else _body(r)  # noqa: E731
-        return {"settings": part(settings), "aliases": part(aliases), "ilm": part(ilm)}
+        return {"settings": part(settings), "aliases": part(aliases), "ilm": part(ilm), "mapping": part(mapping)}
 
     async def allocation_explain(self, index: str, shard: int, primary: bool, current_node: Optional[str] = None,
                                  timeout: Optional[float] = None) -> Dict[str, Any]:
@@ -313,6 +314,10 @@ class ElasticCluster:
     async def get_license(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         """License type, status and expiry."""
         return _body(await self._quick(timeout).license.get())
+
+    async def get_legacy_templates(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Legacy index templates (_template) with their index patterns."""
+        return _body(await self._quick(timeout).indices.get_template(filter_path="*.index_patterns"))
 
     async def get_slm_status(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         """SLM operation mode (RUNNING / STOPPING / STOPPED)."""

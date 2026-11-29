@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 HEALTH_ORDER = {"red": 0, "yellow": 1, "green": 2}
 SORT_KEYS = {"size": "store", "docs": "docs", "index_rate": "index_rate", "search_rate": "search_rate"}
 # Settings shown on top in the detail panel (all settings are listed below them)
+DEFAULT_TOTAL_FIELDS_LIMIT = 1000
 KEY_SETTINGS = [
     "index.number_of_shards", "index.number_of_replicas", "index.auto_expand_replicas", "index.refresh_interval",
     "index.lifecycle.name", "index.lifecycle.rollover_alias", "index.routing.allocation.include._tier_preference",
@@ -184,11 +185,31 @@ def _one(response: Dict[str, Any], index: str) -> Dict[str, Any]:
     return response.get(index) or next(iter(response.values()), {}) if response else {}
 
 
+def count_fields(properties: Dict[str, Any]) -> int:
+    """Mapped fields as index.mapping.total_fields.limit counts them: fields, objects and multi-fields."""
+    total = 0
+    for field in (properties or {}).values():
+        total += 1 + count_fields(field.get("properties") or {}) + count_fields(field.get("fields") or {})
+    return total
+
+
+def field_usage(mapping: Dict[str, Any], flat: Dict[str, Any]) -> Dict[str, Any]:
+    """Field count (plus runtime fields) against index.mapping.total_fields.limit (default when not set)."""
+    mappings = mapping.get("mappings") or {}
+    count = count_fields(mappings.get("properties") or {}) + len(mappings.get("runtime") or {})
+    try:
+        limit = int(flat.get("index.mapping.total_fields.limit", DEFAULT_TOTAL_FIELDS_LIMIT))
+    except (TypeError, ValueError):
+        limit = DEFAULT_TOTAL_FIELDS_LIMIT
+    return {"count": count, "limit": limit, "percent": round(count / limit * 100, 1) if limit > 0 else None}
+
+
 def index_detail(raw: Dict[str, Any], index: str, summary: Optional[Dict[str, Any]],
                  shards: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """Detail panel of one index: list row, data stream, key / all settings, aliases, ILM explain, shards.
-    A part that could not be fetched is empty, its error in `errors`."""
-    errors = {part: raw[part]["error"] for part in ("settings", "aliases", "ilm") if "error" in raw[part]}
+    """Detail panel of one index: list row, data stream, key / all settings, aliases, ILM explain, shards, field
+    count. A part that could not be fetched is empty, its error in `errors`."""
+    errors = {part: raw[part]["error"] for part in ("settings", "aliases", "ilm", "mapping")
+              if "error" in (raw.get(part) or {})}
     flat = {} if "settings" in errors else _one(raw["settings"], index).get("settings", {})
     aliases = [] if "aliases" in errors else [
         {"name": name, **{k: v for k, v in (a or {}).items() if k in ("is_write_index", "is_hidden", "filter", "routing")}}
@@ -208,5 +229,6 @@ def index_detail(raw: Dict[str, Any], index: str, summary: Optional[Dict[str, An
         "aliases": aliases,
         "ilm": ilm,
         "shards": index_shards,
+        "fields": None if "mapping" in errors or "mapping" not in raw else field_usage(_one(raw["mapping"], index), flat),
         "errors": errors,
     }

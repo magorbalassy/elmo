@@ -199,14 +199,15 @@ class HttpCluster:
             "filter_path": "indices.*.primaries.indexing.index_total,indices.*.total.search.query_total"}, timeout)
 
     async def get_index_detail(self, index: str, timeout: Optional[float] = None) -> Dict[str, Any]:
-        """Settings (flat), aliases and ILM explain of one index; a part that fails is returned as its error."""
+        """Settings (flat), aliases, ILM explain and mapping of one index; a part that fails is returned as its error."""
         name = _path(index)
-        settings, aliases, ilm = await gather_parts(
+        settings, aliases, ilm, mapping = await gather_parts(
             self.get(f"/{name}/_settings", {"flat_settings": True}, timeout),
             self.get(f"/{name}/_alias", None, timeout),
-            self.get(f"/{name}/_ilm/explain", None, timeout))
+            self.get(f"/{name}/_ilm/explain", None, timeout),
+            self.get(f"/{name}/_mapping", None, timeout))
         part = lambda r: {"error": str(r) or type(r).__name__} if isinstance(r, Exception) else r  # noqa: E731
-        return {"settings": part(settings), "aliases": part(aliases), "ilm": part(ilm)}
+        return {"settings": part(settings), "aliases": part(aliases), "ilm": part(ilm), "mapping": part(mapping)}
 
     async def allocation_explain(self, index: str, shard: int, primary: bool, current_node: Optional[str] = None,
                                  timeout: Optional[float] = None) -> Dict[str, Any]:
@@ -265,6 +266,9 @@ class HttpCluster:
 
     async def get_license(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         return await self.get("/_license", None, timeout)
+
+    async def get_legacy_templates(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_template", {"filter_path": "*.index_patterns"}, timeout)
 
     async def get_slm_status(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         return await self.get("/_slm/status", None, timeout)

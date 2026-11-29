@@ -48,7 +48,8 @@ def test_all_pass():
     nodes = {"nodes": [node("a"), node("b"), node("c")]}
     r = adv.evaluate(nodes, HEALTH, {"all": []}, {"settings": {**SETTINGS, "transient": {}}, "ilm": {},
                      "voting": [], "health_report": {"status": "green", "indicators": {"disk": {"status": "green"}}},
-                     "certificates": [], "license": {"license": {"type": "basic", "status": "active"}}}, {},
+                     "certificates": [], "license": {"license": {"type": "basic", "status": "active"}},
+                     "legacy_templates": {".monitoring-es": {"index_patterns": [".monitoring-es-7-*"]}}}, {},
                      snapshots={"policies": [], "slm_mode": "RUNNING"}, indices={"indices": []},
                      jobs={"transforms": [], "ml": [], "ccr": [], "errors": {}, "unlicensed": []})
     assert r["failed"] == 0 and r["unknown"] == 0 and r["health_report_status"] == "green"

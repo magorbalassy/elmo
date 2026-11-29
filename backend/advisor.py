@@ -41,7 +41,8 @@ CATEGORIES = {
     "security": "Certificates & license",
     "snapshots": "Snapshots",
     "jobs": "Jobs",
-    "es": "Elasticsearch health report",
+    "templates": "Mappings & templates",
+    "es":"Elasticsearch health report",
 }
 
 
@@ -567,6 +568,20 @@ def snapshot_checks(snapshots: Optional[Dict[str, Any]], errors: Dict[str, str],
     ]
 
 
+def template_checks(templates: Optional[Dict[str, Any]], errors: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Legacy (_template) index templates, except the built-in ones (name starting with a dot)."""
+    id_, title = "legacy_templates", "Legacy index templates"
+    if templates is None:
+        return [_unknown(id_, "templates", title, "info",
+                         f"Templates not available: {errors.get('legacy_templates', 'not collected yet')}")]
+    legacy = sorted(name for name in templates if not name.startswith("."))
+    return [_check(
+        id_, "templates", title, "info", bool(legacy),
+        f"{len(legacy)} legacy template(s): deprecated, composable templates (_index_template) take precedence "
+        "over them" if legacy else "No legacy index templates", "any _template, built-in ones (.name) excluded", [],
+        [f"{name}: {', '.join((templates[name] or {}).get('index_patterns') or [])}" for name in legacy])]
+
+
 JOB_CHECKS = (
     ("transforms", "transforms", "failed_transforms", "Failed transforms", "transform(s) failed: they stop updating their destination index"),
     ("ml", "ml_jobs", "failed_ml_jobs", "Failed ML jobs", "anomaly detection job(s) failed: no results until reset"),
@@ -635,6 +650,7 @@ def evaluate(nodes: Optional[Dict[str, Any]], health: Optional[Dict[str, Any]], 
     checks += security_checks(certificates, license_, errors)
     checks += snapshot_checks(snapshots, errors, now_ms)
     checks += job_checks(jobs, errors)
+    checks += template_checks(advisor.get("legacy_templates"), errors)
     checks += health_report_checks(advisor.get("health_report"), errors)
     order = {"fail": 0, "unknown": 1, "pass": 2}
     checks.sort(key=lambda x: (order[x["status"]], SEVERITY_ORDER[x["severity"]], list(CATEGORIES).index(x["category"])))

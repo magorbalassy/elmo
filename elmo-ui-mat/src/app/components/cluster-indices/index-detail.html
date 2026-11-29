@@ -32,6 +32,17 @@
     </section>
   }
 
+  @if (d.fields; as f) {
+    <section>
+      <h4>Mapping</h4>
+      <div class="kv" matTooltip="Fields, objects, multi-fields and runtime fields, as index.mapping.total_fields.limit counts them">
+        <span>Fields</span>
+        <b [class.warn]="(f.percent ?? 0) > 80">{{ f.count.toLocaleString() }} / {{ f.limit.toLocaleString() }}</b>
+        <span class="muted">{{ f.percent !== null ? f.percent + '% of the limit' : '' }}</span>
+      </div>
+    </section>
+  }
+
   @if (d.data_stream; as ds) {
     <section>
       <h4>Data stream</h4>

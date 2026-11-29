@@ -364,7 +364,7 @@ Max tokens on OpenAI-compatible endpoints is sent as `max_tokens`; when the mode
 - Node drawer: the same as the performance page for one node over the drawer's time range, with the cluster totals and all nodes for comparison
 - Shard explanation: the summarized allocation explain
 - Pipeline panel (Ingest page): the pipeline's rates, its processors (docs, failures, time per doc, share of the time) and busiest nodes
-- Index panel (Indices page): health, size, data stream, ILM explain, aliases, all index settings and the shards
+- Index panel (Indices page): health, size, mapped fields against the limit, data stream, ILM explain, aliases, all index settings and the shards
 
 Buttons next to single items: each busy node on the Hot threads page and the drawer's Hot threads tab, each failed / unknown advisor check, the shard explanation, the pipeline panel and the index panel.
 
@@ -427,10 +427,11 @@ Each check covers the whole cluster (fixed thresholds):
 | SLM policy failing | the last failure is newer than the last success | warning |
 | No successful SLM snapshot in 24h | last success > 24h ago (policies that succeeded at least once) | warning |
 | SLM not running | operation mode not RUNNING while policies exist | warning |
+| Legacy index templates | any `_template` except the built-in ones (name starting with a dot) | info |
 | Failed transforms / ML jobs / CCR followers | state failed (CCR: a fatal error); no check for a feature the license does not include | warning |
 | Elasticsearch health report indicators | red / yellow / unknown | critical / warning / info |
 
-Data: the node stats, health, shards, indices, snapshots and jobs samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, the ILM data of the ILM page (explain of the managed indices, policies, status), `_ssl/certificates`, `_license` and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
+Data: the node stats, health, shards, indices, snapshots and jobs samples, plus the advisor data type (default every 5 minutes): `_health_report?verbose=false` (the light one meant for polling), `_cluster/settings` with the defaults it needs, the ILM data of the ILM page (explain of the managed indices, policies, status), `_ssl/certificates`, `_license`, the legacy templates (`_template`, names and index patterns only) and, at most every 10 minutes, the voting exclusions from the answering node's own cluster state (`_cluster/state/metadata?local`). "Health report details" asks `_health_report/<indicator>?verbose=true` for the indicators that are not green (on demand, again with each new advisor sample) and shows cause, action, affected resources and the docs link. The card is read again with each node stats update. Endpoints: `/advisor` (`refresh` fetches the advisor data again), `/advisor/health_details`.
 
 The detailed health cards are in a collapsible "Health details" section, open when the page loads. The "License" card shows type, status, expiry date and days left. The full-width "TLS certificates" card is a table of the certificates of the node that answered (`_ssl/certificates`: every node can have its own): subject, source files, expiry date and days left, soonest expiry first, rows under 30 days in red; hover for issuer, serial and private key.
 
@@ -514,7 +515,7 @@ Indices of the cluster (`GET _cat/indices` and `GET _data_stream`, hidden ones i
 - "Indexing / search rates" (off by default, remembered): adds the index rates data type (`_stats/indexing,search`, counters only, polled in the background unless it is off); indexing docs/s counts primaries, search queries/s all shard copies; the first refresh has no rates yet
 - search (index or data stream name), health filter, sort by size / docs / indexing rate / search rate, first 100 / 500 / 1000 / 5000 (filtering, sorting and the limit are done by the backend on its sample)
 - columns: health, name (write index tagged), data stream, status, primaries / replicas, docs, deleted docs, size, primaries size, rates, created
-- click an index: panel with health / size, its data stream, ILM (policy, phase / action / step, since when, failed step and its error), key settings, aliases, its shards (state, node, size), all settings. Settings, aliases and ILM explain are asked on click; index row and shards come from the shared samples
+- click an index: panel with health / size, mapped fields against `index.mapping.total_fields.limit` (fields, objects, multi-fields and runtime fields counted from the mapping; red over 80%), its data stream, ILM (policy, phase / action / step, since when, failed step and its error), key settings, aliases, its shards (state, node, size), all settings. Settings, aliases, ILM explain and the mapping are asked on click; index row and shards come from the shared samples
 
 ### ILM page
 

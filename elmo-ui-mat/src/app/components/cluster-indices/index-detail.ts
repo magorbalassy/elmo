@@ -24,6 +24,7 @@ interface IndexDetail {
   aliases: { name: string; is_write_index?: boolean; is_hidden?: boolean; filter?: unknown; routing?: unknown }[];
   ilm: Record<string, unknown>;
   shards: Shard[];
+  fields?: { count: number; limit: number; percent: number | null } | null;
   errors: Record<string, string>;
   collected_at: number;
 }
@@ -98,6 +99,7 @@ export class IndexDetailComponent {
         `${r.docs ?? '-'} docs (${r.docs_deleted ?? 0} deleted), size ${formatBytes(r.store)} (${formatBytes(r.pri_store)} primaries), ` +
         `created ${r.created ? new Date(r.created).toISOString() : '-'}`);
     }
+    if (d.fields) parts.push(`Mapped fields: ${d.fields.count} of index.mapping.total_fields.limit ${d.fields.limit} (${d.fields.percent ?? '-'}%)`);
     if (ds) parts.push(`Data stream ${ds.name}: write index ${ds.write_index ?? '-'}, template ${ds.template ?? '-'}, ILM policy ${ds.ilm_policy ?? '-'}, generation ${ds.generation ?? '-'}`);
     for (const [part, error] of Object.entries(d.errors)) parts.push(`${part}: not available (${error})`);
     if (!d.errors['ilm']) {
