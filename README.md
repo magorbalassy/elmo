@@ -100,7 +100,7 @@ The same zip can be built locally with `dev/package.sh <version>` after `npm run
 
 ### Docker image
 
-The "Build and Push Docker Image" workflow (`.github/workflows/docker-publish.yml`) runs on a version tag and pushes the image to Docker Hub as `0.2.21`, `0.2` and `latest`;
+The "Build and Push Docker Image" workflow (`.github/workflows/docker-publish.yml`) runs on a version tag and pushes the image to Docker Hub as `0.2.22`, `0.2` and `latest`;
 started by hand on main it pushes `edge`. It also updates the Docker Hub page from [DOCKERHUB.md](DOCKERHUB.md) (how to run it, volumes, environment variables). The `DOCKER_TOKEN` secret needs the Read, Write, Delete scope for the page update.
 
 ### Helm chart
@@ -108,7 +108,7 @@ started by hand on main it pushes `edge`. It also updates the Docker Hub page fr
 The chart is in `deploy/helm/elmo`. The "Publish Helm Chart" workflow (`.github/workflows/helm-publish.yml`) runs on a version tag and pushes it to GHCR with the same version (`v0.2.16` → chart `0.2.16`, image tag `0.2.16`).
 
 ```bash
-helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.21 -n elmo --create-namespace
+helm install elmo oci://ghcr.io/magorbalassy/charts/elmo --version 0.2.22 -n elmo --create-namespace
 kubectl -n elmo port-forward svc/elmo 8000:8000
 ```
 
