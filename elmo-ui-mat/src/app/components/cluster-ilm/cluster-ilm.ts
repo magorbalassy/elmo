@@ -16,6 +16,7 @@ import { BackendService, StandardResponse } from '../../services/backend';
 import { AiChatService } from '../../services/ai-chat';
 import { formatAge, ilmRequest } from '../../shared/ai-sources';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
+import { SelectSearchComponent, matchesSearch } from '../select-search/select-search';
 import { IndexDetailComponent } from '../cluster-indices/index-detail';
 import { ClusterPolling } from '../../shared/poller';
 
@@ -69,6 +70,7 @@ const MAX_ROWS = 500;
     MatSlideToggleModule,
     MatTooltipModule,
     RefreshControlComponent,
+    SelectSearchComponent,
     IndexDetailComponent
   ],
   templateUrl: './cluster-ilm.html',
@@ -108,6 +110,8 @@ export class ClusterIlmComponent {
   });
   rows = computed(() => this.matching().slice(0, MAX_ROWS));
   usedPolicies = computed(() => (this.data()?.policies ?? []).filter(p => p.indices || p.missing));
+  policySearch = signal('');
+  shownPolicies = computed(() => this.usedPolicies().filter(p => matchesSearch(this.policySearch(), p.name)));
   unusedCount = computed(() => (this.data()?.policies.length ?? 0) - this.usedPolicies().length);
   showUnused = signal(false);
   policies = computed(() => this.showUnused() ? this.data()?.policies ?? [] : this.usedPolicies());

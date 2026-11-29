@@ -115,8 +115,9 @@
       <mat-form-field appearance="outline" class="node-select" subscriptSizing="dynamic">
         <mat-label>Node</mat-label>
         <mat-select [value]="nodeFilter()" (valueChange)="nodeFilter.set($event)">
+          <app-select-search [(value)]="nodeSearch" placeholder="Node name" />
           <mat-option value="">All nodes</mat-option>
-          @for (n of list()?.nodes ?? []; track n) { <mat-option [value]="n">{{ n }}</mat-option> }
+          @for (n of shownNodes(); track n) { <mat-option [value]="n">{{ n }}</mat-option> }
         </mat-select>
       </mat-form-field>
 

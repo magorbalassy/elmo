@@ -75,8 +75,9 @@
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Policy</mat-label>
         <mat-select [value]="policy()" (valueChange)="policy.set($event)">
+          <app-select-search [(value)]="policySearch" placeholder="Policy name" />
           <mat-option value="">All</mat-option>
-          @for (p of usedPolicies(); track p.name) { <mat-option [value]="p.name">{{ p.name }}</mat-option> }
+          @for (p of shownPolicies(); track p.name) { <mat-option [value]="p.name">{{ p.name }}</mat-option> }
         </mat-select>
       </mat-form-field>
     </div>

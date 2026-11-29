@@ -546,7 +546,7 @@ Running tasks of the cluster (`GET _tasks?detailed=true`, collected, default eve
 
 ### Hot threads page
 
-The busiest threads of the chosen nodes (`GET _nodes/{ids}/hot_threads`, idle threads ignored, 500 ms sampling), captured only on "Capture", never polled. Opening the page captures the node with the highest CPU (nodes in the picker are sorted by CPU); any nodes or "All nodes" can be picked, and "Highest CPU" goes back to the default. Threads per node: 3 / 5 / 10 (shared with the node drawer, remembered in the browser). One collapsible panel per node: nodes with busy threads first and open, idle ones collapsed. Endpoint: `GET /api/clusters/{uuid}/hot_threads?nodes=<ids>&threads=` (empty `nodes` = all), split per node by the backend. The node drawer keeps its own Hot threads tab.
+The busiest threads of the chosen nodes (`GET _nodes/{ids}/hot_threads`, idle threads ignored, 500 ms sampling), captured only on "Capture", never polled. Opening the page captures the node with the highest CPU (nodes in the picker are sorted by CPU); any nodes or "All nodes" can be picked, and "Highest CPU" goes back to the default. The picker has a search box (name or IP); "Select all N matching" adds the nodes found, and picked nodes stay picked while the search hides them. The node filters of the Shards and Tasks pages and the policy filter of the ILM page have the same search box. Threads per node: 3 / 5 / 10 (shared with the node drawer, remembered in the browser). One collapsible panel per node: nodes with busy threads first and open, idle ones collapsed. Endpoint: `GET /api/clusters/{uuid}/hot_threads?nodes=<ids>&threads=` (empty `nodes` = all), split per node by the backend. The node drawer keeps its own Hot threads tab.
 
 ### Pending tasks page
 

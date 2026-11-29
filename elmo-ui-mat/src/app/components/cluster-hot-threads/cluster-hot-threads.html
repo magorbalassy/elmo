@@ -12,8 +12,12 @@
       <mat-label>Nodes</mat-label>
       <mat-select multiple [value]="selected()" (valueChange)="select($event)">
         <mat-select-trigger>{{ selectionLabel() }}</mat-select-trigger>
+        <app-select-search [(value)]="nodeSearch" placeholder="Name or IP" />
+        @if (nodeSearch().trim()) {
+          <mat-option [value]="matching" [disabled]="!shownNodes().length">Select all {{ shownNodes().length }} matching</mat-option>
+        }
         <mat-option [value]="all">All nodes ({{ nodes().length }})</mat-option>
-        @for (n of nodes(); track n.id) {
+        @for (n of shownNodes(); track n.id) {
           <mat-option [value]="n.id">{{ n.name }} <span class="muted">CPU {{ pct(n.cpu_percent) }}</span></mat-option>
         }
       </mat-select>

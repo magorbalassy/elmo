@@ -19,6 +19,7 @@ import { ThemeService } from '../../services/theme';
 import { AiChatService } from '../../services/ai-chat';
 import { tasksRequest } from '../../shared/ai-sources';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
+import { SelectSearchComponent, matchesSearch } from '../select-search/select-search';
 import { ClusterPolling, loadSetting, saveSetting } from '../../shared/poller';
 import { escapeHtml, gridTheme } from '../../shared/grid';
 
@@ -80,7 +81,8 @@ export function formatDuration(ms?: number | null): string {
     MatSelectModule,
     MatSlideToggleModule,
     MatTooltipModule,
-    RefreshControlComponent
+    RefreshControlComponent,
+    SelectSearchComponent
   ],
   templateUrl: './cluster-tasks.html',
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -111,6 +113,8 @@ export class ClusterTasksComponent {
   theme = computed(() => gridTheme(this.themeService.isDark()));
   actions = computed(() => Object.entries(this.data()?.actions ?? {}).map(([action, count]) => ({ action, count })));
   nodes = computed(() => Object.entries(this.data()?.per_node ?? {}).map(([node, count]) => ({ node, count })));
+  nodeSearch = signal('');
+  shownNodes = computed(() => this.nodes().filter(n => matchesSearch(this.nodeSearch(), n.node)));
 
   rows = computed<TaskRow[]>(() => {
     const open = this.expanded();

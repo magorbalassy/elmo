@@ -16,6 +16,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { BackendService, StandardResponse } from '../../services/backend';
 import { ThemeService } from '../../services/theme';
 import { RefreshControlComponent } from '../refresh-control/refresh-control';
+import { SelectSearchComponent, matchesSearch } from '../select-search/select-search';
 import { ClusterPolling, formatBytes, loadSetting, saveSetting } from '../../shared/poller';
 import { escapeHtml, gridTheme } from '../../shared/grid';
 import { formatDuration } from '../cluster-tasks/cluster-tasks';
@@ -109,6 +110,7 @@ function percentBar(value?: number | null): string {
     MatSelectModule,
     MatTooltipModule,
     RefreshControlComponent,
+    SelectSearchComponent,
     ShardExplainComponent
   ],
   templateUrl: './cluster-shards.html',
@@ -133,6 +135,8 @@ export class ClusterShardsComponent {
   search = signal('');
   stateFilter = signal('');
   nodeFilter = signal('');
+  nodeSearch = signal('');
+  shownNodes = computed(() => (this.list()?.nodes ?? []).filter(n => matchesSearch(this.nodeSearch(), n)));
   limit = signal<number>(loadSetting('shards.limit', 500));
 
   summary = signal<ShardsSummary | null>(null);

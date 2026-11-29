@@ -13,11 +13,13 @@ import { BackendService, StandardResponse } from '../../services/backend';
 import { AiChatService, contextBlock } from '../../services/ai-chat';
 import { loadSetting, saveSetting } from '../../shared/poller';
 import { NodeSummary } from '../../shared/nodes';
+import { SelectSearchComponent, matchesSearch } from '../select-search/select-search';
 
 interface NodeHotThreads { id: string; name: string; text: string; busy: boolean; }
 
 const THREADS_OPTIONS = [3, 5, 10];
 const ALL = '_all';
+const MATCHING = '_matching';
 
 @Component({
   selector: 'app-cluster-hot-threads',
@@ -29,7 +31,8 @@ const ALL = '_all';
     MatFormFieldModule,
     MatSelectModule,
     MatExpansionModule,
-    MatProgressSpinnerModule
+    MatProgressSpinnerModule,
+    SelectSearchComponent
   ],
   templateUrl: './cluster-hot-threads.html',
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -41,6 +44,7 @@ export class ClusterHotThreadsComponent {
   aiChat = inject(AiChatService);
   readonly threadsOptions = THREADS_OPTIONS;
   readonly all = ALL;
+  readonly matching = MATCHING;
 
   uuid = signal('');
   threads = signal<number>(loadSetting('drawer.hotThreads', 3));
@@ -50,6 +54,9 @@ export class ClusterHotThreadsComponent {
   nodesError = signal('');
   // Selected node ids, or [ALL]
   selected = signal<string[]>([]);
+  // Search box of the node list (name or IP)
+  nodeSearch = signal('');
+  shownNodes = computed(() => this.nodes().filter(n => matchesSearch(this.nodeSearch(), n.name, n.ip)));
 
   result = signal<{ nodes: NodeHotThreads[]; at: Date } | null>(null);
   loading = signal(false);
@@ -91,11 +98,20 @@ export class ClusterHotThreadsComponent {
     });
   }
 
-  // "All nodes" and single nodes exclude each other
+  // "All nodes" and single nodes exclude each other. The select only knows the nodes shown (search), so selected
+  // nodes hidden by the search are kept; "Select all matching" adds the shown nodes.
   select(ids: string[]): void {
-    const wasAll = this.selected().includes(ALL);
-    if (ids.includes(ALL) && !wasAll) this.selected.set([ALL]);
-    else this.selected.set(ids.filter(id => id !== ALL));
+    const prev = this.selected();
+    const shown = new Set(this.shownNodes().map(n => n.id));
+    const hidden = prev.filter(id => id !== ALL && !shown.has(id));
+    if (ids.includes(MATCHING)) {
+      const kept = prev.includes(ALL) ? [] : prev;
+      this.selected.set([...new Set([...kept, ...shown])]);
+    } else if (ids.includes(ALL) && !prev.includes(ALL)) {
+      this.selected.set([ALL]);
+    } else {
+      this.selected.set([...hidden, ...ids.filter(id => id !== ALL)]);
+    }
   }
 
   selectBusiest(): void {
