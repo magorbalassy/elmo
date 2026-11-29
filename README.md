@@ -281,6 +281,8 @@ Users who must change their password (e.g. default admin/admin) are sent to the 
 
 The home page when opening the app and authenticated, contains cards with the added clusters. The cards show up immediately, the status/health/version of each card is loaded separately.
 
+Each card also shows nodes, shards (unassigned in red), heap and disk of the fullest node, indexing and search per second and the advisor's critical / warning counts (they open the Health page). Nodes and shards come from the cluster health; the rest is read from the samples Elmo has collected (never fetched for the card, "-" until there is one). Refreshed every 30 seconds. The Elasticsearch cluster name is shown only when it differs from the card title.
+
 ### Settings page
 
 Admins only (sidebar "Settings"), one tab each, in the URL (`/settings/ai`, `/settings/kubernetes`, `/settings/history`,

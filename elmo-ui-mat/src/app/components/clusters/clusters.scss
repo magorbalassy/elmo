@@ -86,6 +86,66 @@ mat-card-header {
   font-size: 0.8rem;
 }
 
+.url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.version {
+  flex-shrink: 0;
+  margin-left: 0.75rem;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--mat-sys-outline-variant);
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  font-size: 0.875rem;
+
+  .stat {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .label {
+    font-size: 0.75rem;
+  }
+
+  .value {
+    font-weight: 500;
+  }
+}
+
+.unassigned {
+  color: #c62828;
+  font-weight: 600;
+}
+
+.advisor-link {
+  cursor: pointer;
+  color: inherit;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  .critical {
+    color: #c62828;
+    font-weight: 600;
+  }
+
+  .warning {
+    color: #e65100;
+    font-weight: 600;
+  }
+}
+
 .error-text {
   color: var(--mat-sys-error);
 }

@@ -510,6 +510,31 @@ async def get_clusters_list(current_user: User = Depends(get_current_user)):
     return StandardResponse(success=True, data={"clusters": clusters})
 
 
+def card_summary(collector: Optional[ClusterCollector], health: Dict[str, Any]) -> Dict[str, Any]:
+    """Clusters page card: nodes and shards from the health just fetched, heap / disk (fullest node), rates and
+    advisor counts from the cached samples (never fetched; None when there is none)."""
+    nodes = (collector.cached("nodes") if collector else None) or {}
+    node_list = nodes.get("nodes") or []
+    totals = nodes.get("totals") or {}
+    worst = lambda key: max((n[key] for n in node_list if n.get(key) is not None), default=None)  # noqa: E731
+    counts = None
+    if collector and collector.cached("advisor") is not None:
+        result = advisor.evaluate(nodes or None, collector.cached("health"), collector.cached("shards"),
+                                  collector.cached("advisor"), snapshots=collector.cached("snapshots"),
+                                  indices=collector.cached("indices"))
+        counts = {sev: result["counts"][sev] for sev in ("critical", "warning")}
+    return {
+        "nodes": health.get("number_of_nodes"),
+        "shards": health.get("active_shards"),
+        "unassigned": health.get("unassigned_shards"),
+        "heap_max_percent": worst("heap_percent"),
+        "disk_max_percent": worst("disk_percent"),
+        "index_rate": totals.get("index_rate"),
+        "search_rate": totals.get("search_rate"),
+        "advisor": counts,
+    }
+
+
 @api_router.get("/clusters/{cluster_uuid}/status", response_model=StandardResponse)
 async def get_cluster_status(cluster_uuid: str, current_user: User = Depends(get_current_user)):
     """Live status of one cluster (connect if needed + health), at most LIST_HEALTH_TIMEOUT per call."""
@@ -533,6 +558,7 @@ async def get_cluster_status(cluster_uuid: str, current_user: User = Depends(get
             "cluster_name": cluster.cluster_name,
             "status": "connected",
             "health": health_info.get("status", "unknown"),
+            "summary": card_summary(get_collector(cluster_uuid), health_info),
         })
     except Exception as e:
         return StandardResponse(success=True, data={"cluster_uuid": cluster_uuid, "status": "error", "error": str(e)})

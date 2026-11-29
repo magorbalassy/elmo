@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -23,7 +23,22 @@ export interface Cluster {
   status?: 'loading' | 'connected' | 'error';  // loaded per cluster, after the list
   health?: 'green' | 'yellow' | 'red';
   error?: string;
+  summary?: ClusterCardSummary;
 }
+
+// Card details: health just fetched, the rest from the backend's cached samples (null when not collected yet)
+export interface ClusterCardSummary {
+  nodes: number | null;
+  shards: number | null;
+  unassigned: number | null;
+  heap_max_percent: number | null;
+  disk_max_percent: number | null;
+  index_rate: number | null;
+  search_rate: number | null;
+  advisor: { critical: number; warning: number } | null;
+}
+
+const REFRESH_MS = 30_000;
 
 @Component({
   selector: 'app-clusters',
@@ -42,7 +57,7 @@ export interface Cluster {
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './clusters.scss'
 })
-export class ClustersComponent implements OnInit {
+export class ClustersComponent implements OnInit, OnDestroy {
   backend = inject(BackendService);
   private clusterService = inject(ClusterService);
   private router = inject(Router);
@@ -52,9 +67,40 @@ export class ClustersComponent implements OnInit {
   clusters = signal<Cluster[]>([]);
   loading = signal(true);
   error = signal('');
+  private timer?: ReturnType<typeof setInterval>;
 
   ngOnInit(): void {
     this.loadClusters();
+    // Card details refresh in place (no spinner)
+    this.timer = setInterval(() => this.clusters().forEach(c => this.loadStatus(c.cluster_uuid)), REFRESH_MS);
+  }
+
+  ngOnDestroy(): void {
+    clearInterval(this.timer);
+  }
+
+  // Card title is the configured name; the Elasticsearch cluster name only when it differs
+  showClusterName(c: Cluster): boolean {
+    return !!c.cluster_name && c.cluster_name !== (c.name || c.cluster_name);
+  }
+
+  int(value: number | null | undefined): string {
+    return value == null ? '-' : value.toLocaleString();
+  }
+
+  num(value: number | null | undefined): string {
+    if (value == null) return '-';
+    if (value >= 100) return Math.round(value).toLocaleString();
+    return value >= 10 ? value.toFixed(0) : value.toFixed(1);
+  }
+
+  pct(value: number | null | undefined): string {
+    return value == null ? '-' : `${Math.round(value)}%`;
+  }
+
+  openHealth(cluster: Cluster, event: Event): void {
+    event.stopPropagation();
+    this.viewCluster(cluster);
   }
 
   loadClusters(): void {
@@ -84,11 +130,11 @@ export class ClustersComponent implements OnInit {
     this.backend.getClusterStatus(uuid).subscribe({
       next: (response) => {
         const update: Partial<Cluster> = response.success
-          ? response.data
-          : { status: 'error', error: response.error || 'Failed to load status' };
+          ? { error: undefined, summary: undefined, ...response.data }
+          : { status: 'error', error: response.error || 'Failed to load status', summary: undefined };
         this.updateCluster(uuid, update);
       },
-      error: () => this.updateCluster(uuid, { status: 'error', error: 'Failed to load status' })
+      error: () => this.updateCluster(uuid, { status: 'error', error: 'Failed to load status', summary: undefined })
     });
   }
 

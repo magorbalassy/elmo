@@ -53,17 +53,15 @@
         </mat-card-header>
 
         <mat-card-content>
+          @if (showClusterName(cluster)) {
+            <div class="info-row">
+              <span class="label">Cluster Name:</span>
+              <span class="value">{{ cluster.cluster_name }}</span>
+            </div>
+          }
           <div class="info-row">
-            <span class="label">Cluster Name:</span>
-            <span class="value">{{ cluster.cluster_name || '-' }}</span>
-          </div>
-          <div class="info-row">
-            <span class="label">URL:</span>
             <span class="value url">{{ cluster.url }}</span>
-          </div>
-          <div class="info-row">
-            <span class="label">Version:</span>
-            <span class="value">{{ cluster.version || '-' }}</span>
+            <span class="value version">{{ cluster.version ? 'v' + cluster.version : '-' }}</span>
           </div>
           <div class="info-row">
             <span class="label">Status:</span>
@@ -81,6 +79,39 @@
               <mat-chip [style.background-color]="getHealthColor(cluster.health)" class="status-chip">
                 {{ cluster.health }}
               </mat-chip>
+            </div>
+          }
+          @if (cluster.summary; as s) {
+            <div class="stats">
+              <div class="stat"><span class="label">Nodes</span><span class="value">{{ int(s.nodes) }}</span></div>
+              <div class="stat">
+                <span class="label">Shards</span>
+                <span class="value">
+                  {{ int(s.shards) }}
+                  @if (s.unassigned) {
+                    <span class="unassigned">· {{ int(s.unassigned) }} unassigned</span>
+                  }
+                </span>
+              </div>
+              <div class="stat" matTooltip="Fullest node">
+                <span class="label">Heap max</span><span class="value">{{ pct(s.heap_max_percent) }}</span>
+              </div>
+              <div class="stat" matTooltip="Fullest node">
+                <span class="label">Disk max</span><span class="value">{{ pct(s.disk_max_percent) }}</span>
+              </div>
+              <div class="stat"><span class="label">Index/s</span><span class="value">{{ num(s.index_rate) }}</span></div>
+              <div class="stat"><span class="label">Search/s</span><span class="value">{{ num(s.search_rate) }}</span></div>
+            </div>
+            <div class="info-row">
+              <span class="label">Advisor:</span>
+              @if (s.advisor; as a) {
+                <a class="advisor-link" (click)="openHealth(cluster, $event)" matTooltip="Open the Health page">
+                  <span [class.critical]="a.critical">{{ a.critical }} critical</span>,
+                  <span [class.warning]="a.warning">{{ a.warning }} warning</span>
+                </a>
+              } @else {
+                <span class="value">-</span>
+              }
             </div>
           }
           @if (cluster.error) {
