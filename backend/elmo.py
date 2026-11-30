@@ -22,10 +22,8 @@ from pydantic import BaseModel
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRouter # Add import
 
-from config import CORS_ORIGINS
 from elastic_cluster import ElasticCluster
 from es_http import ElasticCluster8, HttpCluster
 from ldap import LDAPAuthenticator
@@ -393,16 +391,7 @@ app = FastAPI(lifespan=lifespan, title="Elmo API")
 # Create API Router to scope backend routes under /api
 api_router = APIRouter(prefix="/api")
 
-# CORS only for explicitly configured origins (ELMO_CORS_ORIGINS). Not needed when the UI is
-# served by the backend or through the dev server proxy.
-if CORS_ORIGINS:
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=CORS_ORIGINS,
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["Authorization", "Content-Type"],
-    )
+# No CORS: the UI is served by the backend or through the dev server proxy (same origin).
 
 
 @app.exception_handler(RequestValidationError)

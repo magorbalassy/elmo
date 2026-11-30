@@ -30,7 +30,6 @@ Then open `http://<host>:8000` and log in with `admin` / `admin` (the password h
 | `ELMO_HOST` / `ELMO_PORT` | `0.0.0.0` / `8000` | Listen address of `start.sh`. |
 | `ELMO_SSL_CERTFILE` / `ELMO_SSL_KEYFILE` | (none) | Certificate (with the chain) and private key in PEM: serve HTTPS. Both or neither. |
 | `ELMO_SSL_KEYFILE_PASSWORD` | (none) | Password of the private key, if it has one. |
-| `ELMO_CORS_ORIGINS` | (none) | Only needed when the UI is served from another origin. |
 | `ELMO_LDAP_*` | (off) | LDAP login, see the project README. |
 | `PYTHON` | `python3` | Python used to create the venv. |
 
