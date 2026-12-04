@@ -70,7 +70,8 @@ interface NodeShards {
 
 const HOT_THREADS_OPTIONS = [3, 5, 10];
 // Groups shown on the Performance tab; thread pools and breakers have their own tab
-const CHART_GROUPS = PERF_GROUPS.filter(g => g.metrics.length);
+// Per node metrics only (no cluster-level ones)
+const CHART_GROUPS = PERF_GROUPS.filter(g => g.metrics.length).map(g => ({ ...g, metrics: g.metrics.filter(d => !d.cluster) }));
 
 // Side panel with the details of one node; polls only the data of the open tab
 @Component({

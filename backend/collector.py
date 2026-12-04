@@ -341,6 +341,7 @@ class ClusterCollector:
         self._prev_counters: Optional[Dict[str, Dict[str, Any]]] = None
         # performance: counters of the previous sample and the history (default 2 hours)
         self._perf_counters: Optional[Dict[str, Dict[str, Any]]] = None
+        self._primary_counters: Optional[Dict[str, Any]] = None
         self.perf_history = perf_stats.PerfHistory(store=history_store, cluster=cluster_uuid, kind="performance")
         self._pressure_counters: Optional[Dict[str, Dict[str, Any]]] = None
         self.pressure_history = perf_stats.PerfHistory(store=history_store, cluster=cluster_uuid, kind="pressure")
@@ -602,12 +603,29 @@ class ClusterCollector:
         return summary
 
     async def _fetch_performance(self) -> Dict[str, Any]:
-        stats = await self.cluster.get_nodes_stats(
-            metric=perf_stats.PERF_STATS_METRICS, index_metric=perf_stats.PERF_STATS_INDEX_METRICS,
-            filter_path=perf_stats.PERF_STATS_FILTER, timeout=FETCH_TIMEOUT)
+        at = time.time()
+        stats, primaries = await asyncio.gather(
+            self.cluster.get_nodes_stats(
+                metric=perf_stats.PERF_STATS_METRICS, index_metric=perf_stats.PERF_STATS_INDEX_METRICS,
+                filter_path=perf_stats.PERF_STATS_FILTER, timeout=FETCH_TIMEOUT),
+            self.cluster.get_primary_indexing(timeout=FETCH_TIMEOUT),
+            return_exceptions=True)
+        if isinstance(stats, BaseException):
+            raise stats
         summary = perf_stats.summarize_perf(stats, self._perf_counters)
         self._perf_counters = summary.pop("counters")
-        self.perf_history.add(time.time(), summary["nodes"])
+        # cluster-level primaries rate: optional, the node metrics are shown without it
+        entries = dict(summary["nodes"])
+        summary["cluster"] = None
+        if isinstance(primaries, BaseException):
+            logger.warning(f"Could not fetch primaries indexing stats of {self.cluster.cluster_name}: {primaries}")
+            self._primary_counters = None
+        else:
+            counters = perf_stats.primary_counters(primaries, at)
+            summary["cluster"] = perf_stats.primary_metrics(counters, self._primary_counters)
+            self._primary_counters = counters
+            entries[perf_stats.CLUSTER_ENTITY] = {"name": perf_stats.CLUSTER_ENTITY_NAME, "metrics": summary["cluster"]}
+        self.perf_history.add(at, entries)
         return summary
 
     async def _fetch_pressure(self) -> Dict[str, Any]:

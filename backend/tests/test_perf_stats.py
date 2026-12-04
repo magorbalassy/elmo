@@ -2,7 +2,7 @@
 import math
 import time
 
-from perf_stats import PerfHistory, summarize_perf
+from perf_stats import PerfHistory, primary_counters, primary_metrics, summarize_perf
 
 
 def node(ts, idx=0, idx_ms=0, q=0, q_ms=0, qc=(0, 0), wr_rej=0, tripped=0, rx=0, read_kb=0):
@@ -85,3 +85,15 @@ def test_history_new_metrics_and_pruning():
     assert len(h) == 1
     assert h.series(["tp.new_pool.queue"])["series"]["tp.new_pool.queue"] == {"a": [3]}
     assert not math.isnan(h._samples[0][1]["a"][h._index["tp.new_pool.queue"]])
+
+
+def test_primary_index_rate():
+    def stats(total):
+        return {"_all": {"primaries": {"indexing": {"index_total": total}}}}
+    first = primary_counters(stats(1000), 100.0)
+    assert primary_metrics(first, None) == {"primary_index_rate": None}  # first sample
+    second = primary_counters(stats(1500), 110.0)
+    assert primary_metrics(second, first) == {"primary_index_rate": 50.0}
+    deleted = primary_counters(stats(200), 120.0)  # an index was deleted: counter went down
+    assert primary_metrics(deleted, second) == {"primary_index_rate": None}
+    assert primary_metrics(primary_counters({}, 130.0), deleted) == {"primary_index_rate": None}

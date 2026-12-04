@@ -81,6 +81,18 @@
       (rowClicked)="onOverviewClicked($event)" />
   }
 
+  <div class="stat-cards">
+    @for (c of cards(); track c.key) {
+      <div class="stat-card" [matTooltip]="c.help">
+        <div class="stat-label">{{ c.label }}</div>
+        <div class="stat-value">{{ c.now }}@if (c.unit) {<span class="stat-unit">{{ c.unit }}</span>}</div>
+        <div class="stat-range">
+          <span>avg {{ c.avg }}</span><span>low {{ c.low }}</span><span>high {{ c.high }}</span>
+        </div>
+      </div>
+    }
+  </div>
+
   <div class="charts">
     @for (c of charts(); track c.def.key) {
       <div class="chart-card">

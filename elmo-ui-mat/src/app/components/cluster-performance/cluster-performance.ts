@@ -31,6 +31,7 @@ type NodeMetrics = Record<string, number | null>;
 
 interface PerfData {
   nodes: Record<string, { name: string; metrics: NodeMetrics }>;
+  cluster: NodeMetrics | null;  // cluster-level metrics (primaries indexing rate)
   keys: string[];
   history: HistoryData | null;
   poll_interval: number;
@@ -113,9 +114,11 @@ export class ClusterPerformanceComponent {
     const names = this.history.names();
     return this.metrics().map(def => {
       const perNode = Object.entries(values[def.key] ?? {}).map(([id, data]) => ({ id, data }));
+      // cluster line (sum, average or max of the nodes): the chart in cluster mode and the card's range values
+      const total = ts.map((_, i) => aggregate(perNode.map(n => n.data[i]), def.agg));
       let series: ChartSeries[];
       if (this.mode() === 'cluster') {
-        series = [{ name: 'Cluster', data: ts.map((_, i) => aggregate(perNode.map(n => n.data[i]), def.agg)) }];
+        series = [{ name: 'Cluster', data: total }];
       } else {
         // Nodes with the highest values in the shown time range
         const ranked = perNode
@@ -124,7 +127,24 @@ export class ClusterPerformanceComponent {
         const shown = this.top() ? ranked.slice(0, this.top()) : ranked;
         series = shown.map(n => ({ name: names[n.id] ?? n.id, data: n.data }));
       }
-      return { def, ts, series, format: (v: number) => formatMetric(def, v) };
+      return { def, ts, series, total, format: (v: number) => formatMetric(def, v) };
+    });
+  });
+
+  // One card per metric: the cluster value now (latest sample), and average / low / high of the cluster line
+  // over the shown time range
+  cards = computed(() => {
+    const data = this.latest();
+    const nodes = Object.values(data?.nodes ?? {});
+    return this.charts().map(({ def, total }) => {
+      const now = def.cluster ? data?.cluster?.[def.key] ?? null : aggregate(nodes.map(n => n.metrics[def.key]), def.agg);
+      const v = total.filter((x): x is number => x !== null);
+      const fmt = (x: number | null) => formatMetric(def, x);
+      return {
+        key: def.key, label: def.label, help: def.help ?? '', unit: def.bytes ? '' : def.unit, now: fmt(now),
+        avg: fmt(v.length ? v.reduce((a, b) => a + b, 0) / v.length : null),
+        low: fmt(v.length ? Math.min(...v) : null), high: fmt(v.length ? Math.max(...v) : null),
+      };
     });
   });
 
@@ -134,7 +154,7 @@ export class ClusterPerformanceComponent {
 
   columns = computed<ColDef<NodeRow>[]>(() => [
     { field: 'name', headerName: 'Node', pinned: 'left', width: 200 },
-    ...this.metrics().map((def, i): ColDef<NodeRow> => ({
+    ...this.metrics().filter(def => !def.cluster).map((def, i): ColDef<NodeRow> => ({
       colId: def.key,
       headerName: def.unit && def.unit !== '%' ? `${def.label} (${def.unit})` : def.unit === '%' ? `${def.label} %` : def.label,
       headerTooltip: def.help,

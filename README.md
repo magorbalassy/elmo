@@ -477,10 +477,11 @@ The nodes table (AG Grid, sortable, resizable columns, one row per node) has: na
 ### Performance page
 
 Charts and current values per node to find performance problems and the node causing them. One `_nodes/stats` call per interval (default 10s, polled in the background unless it is off)
-(`indices` limited to indexing, search, bulk, merge, refresh, flush and the caches, plus thread pools, JVM, breakers, fs, transport, http).
+(`indices` limited to indexing, search, bulk, merge, refresh, flush and the caches, plus thread pools, JVM, breakers, fs, transport, http),
+plus `_stats/indexing` (filtered to the primaries indexing total of all indices) for the primaries indexing rate.
 
 Groups:
-- Indexing: indexing rate and latency (ms per document), bulk rate and latency, write queue and rejections, refresh time, flushes
+- Indexing: indexing rate (primaries + replicas) and the primaries rate (cluster level, about what the clients send), latency (ms per document), bulk rate and latency, write queue and rejections, refresh time, flushes
 - Search: query / fetch rate and latency, search queue and rejections, open search contexts and scrolls
 - Thread pools: overview of all pools (active, queue, rejections, node with the longest queue; click a row for its charts)
 - JVM & GC: heap, young / old GC per second and time per second
@@ -488,6 +489,9 @@ Groups:
 - Caches: query / request cache hit ratio (in the interval), evictions, fielddata size
 - Circuit breakers: overview (highest use of the limit, trips; click a row for its charts)
 - Disk & network: disk read / write MB/s and operations (Linux), transport traffic, open HTTP connections
+
+Above the charts, one card per metric of the group with the cluster value now (sum, average or max of the nodes, as the cluster line) and the
+average, low and high of the cluster line over the shown time range.
 
 Rates, latencies and hit ratios are computed in the backend from the previous sample (ES timestamps). The charts show the top 5 / 10 / 20 nodes (highest value in the shown time range) or all nodes,
 or one cluster line (sum, average or max depending on the metric), for the range of the range picker (see "History"). Below the charts, a sortable table with the current values per node.

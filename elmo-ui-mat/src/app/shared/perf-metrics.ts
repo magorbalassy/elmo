@@ -12,6 +12,7 @@ export interface MetricDef {
   agg: Aggregate;
   bytes?: boolean;
   help?: string;
+  cluster?: boolean;  // cluster-level value (not per node): in the history as one entity, not in the node tables
 }
 
 export type PerfGroupId = 'indexing' | 'search' | 'threadpools' | 'jvm' | 'merges' | 'caches' | 'breakers' | 'io';
@@ -28,6 +29,8 @@ export const PERF_GROUPS: PerfGroup[] = [
   {
     id: 'indexing', label: 'Indexing', metrics: [
       m('index_rate', 'Indexing rate', 'docs/s', 'sum', 'Documents indexed per second (primaries + replicas)'),
+      { ...m('primary_index_rate', 'Indexing rate (primaries)', 'docs/s', 'sum',
+        'Documents indexed per second into the primaries only, without the replicas: about what the clients send'), cluster: true },
       m('index_latency_ms', 'Indexing latency', 'ms', 'avg', 'Average time per indexed document'),
       m('bulk_rate', 'Bulk requests', '/s', 'sum', 'Shard-level bulk operations per second'),
       m('bulk_latency_ms', 'Bulk latency', 'ms', 'avg', 'Average time per shard-level bulk operation'),

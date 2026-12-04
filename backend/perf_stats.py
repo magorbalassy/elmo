@@ -38,6 +38,12 @@ PERF_STATS_FILTER = [
     "nodes.*.http.current_open",
 ]
 
+# Primaries only (the node counters include the replicas): from _stats, summed over all indices
+PRIMARY_STATS_FILTER = "_all.primaries.indexing.index_total"
+# History entity of the cluster-level metrics (not a node)
+CLUSTER_ENTITY = "_cluster"
+CLUSTER_ENTITY_NAME = "Cluster (primaries)"
+
 HISTORY_SECONDS = 2 * 3600
 MB = 1024 * 1024
 
@@ -186,6 +192,20 @@ def summarize_perf(stats: Dict[str, Any], prev_counters: Optional[Dict[str, Dict
         counters[node_id] = raw_counters(n)
         nodes[node_id] = {"name": n.get("name"), "metrics": derive(n, counters[node_id], prev_counters.get(node_id))}
     return {"nodes": nodes, "counters": counters}
+
+
+def primary_counters(stats: Dict[str, Any], at: float) -> Dict[str, Any]:
+    """Primaries indexing counter from _stats (`at`: epoch seconds of the request, _stats has no timestamp)."""
+    return {"timestamp": at * 1000, "index_total": _get(stats, "_all.primaries.indexing.index_total")}
+
+
+def primary_metrics(cur: Dict[str, Any], prev: Optional[Dict[str, Any]]) -> Dict[str, Optional[float]]:
+    """Cluster-level primaries indexing rate (None without a previous sample)."""
+    t1, t0 = cur.get("timestamp"), (prev or {}).get("timestamp")
+    if not prev or t1 is None or t0 is None or t1 <= t0:
+        return {"primary_index_rate": None}
+    d = _delta(cur, prev, "index_total")
+    return {"primary_index_rate": None if d is None else round(d / ((t1 - t0) / 1000), 3)}
 
 
 class PerfHistory:

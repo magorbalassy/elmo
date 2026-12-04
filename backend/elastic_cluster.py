@@ -12,6 +12,7 @@ from elasticsearch import AsyncElasticsearch
 
 import ilm_summary
 import jobs_summary
+import perf_stats
 from gather import gather_parts
 
 logger = logging.getLogger(__name__)
@@ -235,6 +236,11 @@ class ElasticCluster:
         return _body(await self._quick(timeout).indices.stats(
             metric="indexing,search", level="indices", expand_wildcards="all",
             filter_path="indices.*.primaries.indexing.index_total,indices.*.total.search.query_total"))
+
+    async def get_primary_indexing(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        """Indexing counters of the primaries, summed over all indices (hidden ones too: data stream backing indices)."""
+        return _body(await self._quick(timeout).indices.stats(
+            metric="indexing", expand_wildcards="all", filter_path=perf_stats.PRIMARY_STATS_FILTER))
 
     async def get_index_detail(self, index: str, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Settings (flat), aliases, ILM explain and mapping of one index; a part that fails is returned as its error."""

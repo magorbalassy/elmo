@@ -14,6 +14,7 @@ from elasticsearch.exceptions import HTTP_EXCEPTIONS, ApiError
 
 import ilm_summary
 import jobs_summary
+import perf_stats
 from elastic_cluster import RECENT_SNAPSHOTS_FILTER, RUNNING_SNAPSHOTS_FILTER, build_ssl_context
 from gather import gather_parts
 
@@ -197,6 +198,10 @@ class HttpCluster:
         return await self.get("/_stats/indexing,search", {
             "level": "indices", "expand_wildcards": "all",
             "filter_path": "indices.*.primaries.indexing.index_total,indices.*.total.search.query_total"}, timeout)
+
+    async def get_primary_indexing(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return await self.get("/_stats/indexing", {"expand_wildcards": "all",
+                                                   "filter_path": perf_stats.PRIMARY_STATS_FILTER}, timeout)
 
     async def get_index_detail(self, index: str, timeout: Optional[float] = None) -> Dict[str, Any]:
         """Settings (flat), aliases, ILM explain and mapping of one index; a part that fails is returned as its error."""
